@@ -1,4 +1,4 @@
-import { FOUNDED, STATUSES, countryLabel, isicLabel } from "@/lib/mock/companies";
+import { STATUSES, countryLabel, foundedLabel, isicLabel } from "@/lib/mock/companies";
 
 // Filter model for Leads › Find companies and Unlocked.
 
@@ -33,7 +33,7 @@ export function activeFilters({ filters: f }: Search) {
   for (const code of f.isic) out.push({ key: `isic:${code}`, label: "Industry", value: isicLabel(code) });
   if (f.status !== DEFAULT_STATUS)
     out.push({ key: "status", label: "Status", value: f.status ? (STATUSES.find((s) => s.value === f.status)?.label ?? f.status) : "Any" });
-  if (f.founded) out.push({ key: "founded", label: "Founded", value: FOUNDED.find((s) => s.value === f.founded)?.label ?? f.founded });
+  if (f.founded) out.push({ key: "founded", label: "Founded", value: foundedLabel(f.founded) });
   for (const q of f.quality) out.push({ key: `quality:${q}`, label: "Data", value: QUALITY.find((x) => x.value === q)?.label ?? q });
   return out;
 }

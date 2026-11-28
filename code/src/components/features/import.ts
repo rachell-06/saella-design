@@ -104,6 +104,12 @@ export const SAMPLE_FILE = {
     // Already in "Bangkok fair leads" (l2), so uploading there shows the duplicate rule at work.
     "Rizal Srisuk,rizal.srisuk@orchidtrading.co.th,Orchid Trading,Owner,,Met again at the fair",
     "Mai Ong,mai.ong@greenlagoontrading.co.th,Green Lagoon Trading,Showroom manager,+66 2 555 0142,",
+    // Pass the import's checks but need a clean-up (Leads › Self-upload "Clean this upload", PATTERNS 9.20): the same
+    // address under another company spelling, a mistyped domain, a trailing dot, no name but a name-like address.
+    "Mei Ling Tan,meiling@orchidinteriors.sg,Orchid Interiors Pte. Ltd.,Interior designer,,",
+    "Tran Bao,tran.bao@gmial.com,Bao Long Ceramics,Buyer,,",
+    "Dewi Lestari,dewi@nusaliving.co.id.,Nusa Living,Owner,,",
+    ",somsak.chai@thaiceramichub.co.th,Thai Ceramic Hub,Buyer,,",
   ].join("\n"),
 };
 

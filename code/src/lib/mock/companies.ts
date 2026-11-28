@@ -282,6 +282,30 @@ export function ageYears(iso: string) {
   return (new Date(`${TODAY}T00:00:00`).getTime() - new Date(`${iso}T00:00:00`).getTime()) / (365.25 * 864e5);
 }
 
+/** A founded filter is a preset (FOUNDED) or a year range the agent read from a description: "from:2016" (founded in
+ *  2016 or later), "to:2009" (2009 or earlier). The registry dates companies by activate_date, so a year range is a
+ *  date range there (live app foundedRange). */
+export function foundedLabel(value: string) {
+  const preset = FOUNDED.find((f) => f.value === value);
+  if (preset) return preset.label;
+  const [kind, year] = value.split(":");
+  return kind === "from" ? `${year} or later` : kind === "to" ? `${year} or earlier` : value;
+}
+
+export function inFounded(value: string | undefined, incorporatedOn: string) {
+  if (!value) return true;
+  const preset = FOUNDED.find((f) => f.value === value);
+  if (preset) {
+    const age = ageYears(incorporatedOn);
+    return age >= preset.min && age < preset.max;
+  }
+  const [kind, year] = value.split(":");
+  const y = Number(incorporatedOn.slice(0, 4));
+  if (kind === "from") return y >= Number(year);
+  if (kind === "to") return y <= Number(year);
+  return true;
+}
+
 // Masking as the registry API does it before unlock (PRD Contacts AC-CON-B-02, BR-RULE-CON-01; live app
 // lib/companies/mask.ts): a fixed run of 5 stars whatever the length, so the mask never gives the length away.
 // Email keeps the mailbox's first and last letter and the domain; phone keeps the country code and last 2 digits;

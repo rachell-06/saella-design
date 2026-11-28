@@ -21,7 +21,7 @@
 // Send volume fail and the boards pass 15s on the first try, Retry then works.
 // Saella over the live app: the paused alert, Template view rates pooled over all templates.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDownIcon, ChevronUpIcon, CircleAlertIcon, CirclePauseIcon, InboxIcon, PlusIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
@@ -73,6 +73,7 @@ import { BOARD_COLUMNS, BoardSkeleton } from "./overview-skeletons";
 import { PeriodPicker } from "@/components/saella/period-picker";
 import { DEFAULT_SERIES, SERIES, SendTrend, SeriesPicker, type SeriesKey } from "./send-trend";
 import { STEPS, SetupGuide, type SetupStepKey } from "./setup-guide";
+import { setupActions, useSetupDone } from "@/lib/mock/setup-progress";
 
 const VIEWS = [
   { value: "campaign", label: "Campaign" },
@@ -109,11 +110,12 @@ function withBouncePreview(rows: DomainRow[]): DomainRow[] {
   });
 }
 
-// Which Get started steps the data proves done, per preview state. The mock workspace has done all six.
-function provenSteps(state: string | null): Set<SetupStepKey> {
-  if (state === "new") return new Set();
+// Which Get started steps the workspace already has, per preview state; none for ?state=new and for the first load
+// after onboarding (?tour=1). Undefined: the shared progress decides (all six, unless the workspace is fresh).
+function baseSteps(state: string | null, tour: boolean): Set<SetupStepKey> | undefined {
+  if (state === "new" || tour) return new Set();
   if (state === "empty") return new Set(["company", "data", "campaign", "template", "domain"]);
-  return new Set(STEPS.map((s) => s.key));
+  return undefined;
 }
 
 export function OverviewScreen() {
@@ -143,12 +145,23 @@ export function OverviewScreen() {
     router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
   }
 
-  // Gate (live app metrics/page.tsx): done by data or ticked by hand; the ticks are stored per workspace.
-  const proven = useMemo(() => provenSteps(state), [state]);
+  // Gate (live app metrics/page.tsx): done by data or ticked by hand. Progress and ticks are shared with the agent's
+  // guided start (lib/mock/setup-progress.ts), so a tick here moves the guide on.
+  const tour = params.get("tour") === "1";
+  const base = useMemo(() => baseSteps(state, tour), [state, tour]);
+  const { proven, marked, done } = useSetupDone(base);
   const [creating, setCreating] = useState(false);
-  const [marked, setMarked] = useState<Set<SetupStepKey>>(() => new Set());
-  const gated = STEPS.some((s) => !proven.has(s.key) && !marked.has(s.key));
+  const gated = STEPS.some((s) => !done.has(s.key));
   const neverSent = state === "new" || state === "empty";
+
+  // First load after onboarding (live AgentTourProvider ?tour=1, AC-ONB-W-02): offer the guided start once, in the
+  // agent window (guided-start.tsx), and drop the flag from the URL so a reload does not count as a new start.
+  useEffect(() => {
+    if (!tour) return;
+    setupActions.offer();
+    setParam({ tour: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the flag is in the URL
+  }, [tour]);
 
   const span = useMemo(() => resolveSpan(windowKey, from, to), [windowKey, from, to]);
   const list = useMemo(() => (neverSent ? [] : sentIn(campaigns, span, campaign?.id)), [neverSent, campaigns, span, campaign]);
@@ -204,16 +217,7 @@ export function OverviewScreen() {
           workspace={WORKSPACE.company}
           proven={proven}
           marked={marked}
-          onMark={(keys, on) =>
-            setMarked((s) => {
-              const next = new Set(s);
-              for (const k of keys) {
-                if (on) next.add(k);
-                else next.delete(k);
-              }
-              return next;
-            })
-          }
+          onMark={setupActions.mark}
         />
       </>
     );

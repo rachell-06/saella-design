@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { AgentStep } from "@/components/saella/agent-steps";
 import { addCredits, readCreditBalance, spendCredits } from "@/lib/mock/credits";
+import { runGuideAction, setupActions } from "@/lib/mock/setup-progress";
 import {
   type BillableAction,
   FLOW_STEPS,
@@ -38,6 +39,15 @@ import type { PartHandlers } from "./message-view";
 // Usage ("Agent actions") follow. Short of credits: nothing runs and a "Not enough credits" line opens Top up in place.
 // A failed or stopped turn is refunded with its own ledger row.
 
+/**
+ * A guided-start offer that was answered or replaced loses its buttons (links with an `action`), so only the latest
+ * offer can be acted on; what was said stays.
+ */
+export function retireChoices(t: Thread): Thread {
+  const live = (p: Part) => !(p.kind === "links" && p.items.some((i) => i.action));
+  return { ...t, messages: t.messages.map((m) => (m.parts.every(live) ? m : { ...m, parts: m.parts.filter(live) })) };
+}
+
 /** The ledger row for an agent charge (Billing › Usage, kind "agent"). */
 const agentEntry = (actions: readonly BillableAction[]) => ({ kind: "agent", label: `Agent actions · ${actionList(actions)}` });
 /** The charges of approvals in `parts` that ran without asking (resolve() flattens what follows them into the list). */
@@ -52,6 +62,11 @@ export type AgentChat = {
   alwaysAllowed: FlowStep[];
   setAlwaysAllowed: (steps: FlowStep[]) => void;
   patchThread: (id: string, fn: (t: Thread) => Thread) => void;
+  /**
+   * Adds a message without running a turn (the guided start speaks first, AC-AG-GS-02). Creates the thread, named
+   * `title`, when it is not there yet.
+   */
+  post: (threadId: string, role: Message["role"], parts: Part[], title?: string) => void;
   /** Sends into a thread; a new one when `threadId` is undefined or not there yet. Returns the thread's id. */
   send: (threadId: string | undefined, text: string, attachments?: SentFile[]) => string | undefined;
   stop: () => void;
@@ -113,6 +128,11 @@ export function AgentChatProvider({ children, onOpenRequest }: { children: React
       if (!t) return all;
       // Newest activity first (AC-AG-T-01).
       return [{ ...t, updatedAt: NOW, messages: [...t.messages, m] }, ...all.filter((x) => x.id !== threadId)];
+    });
+  const post = (threadId: string, role: Message["role"], parts: Part[], title = "") =>
+    setThreads((all) => {
+      const t = all.find((x) => x.id === threadId) ?? { id: threadId, title, visibility: "private" as const, updatedAt: NOW, messages: [] };
+      return [{ ...t, updatedAt: NOW, messages: [...t.messages, { id: uid("m"), role, at: NOW, parts }] }, ...all.filter((x) => x.id !== threadId)];
     });
   const setStep = (threadId: string, msgId: string, i: number, patch: Partial<AgentStep>) =>
     patchMessage(threadId, msgId, (m) => ({
@@ -211,6 +231,9 @@ export function AgentChatProvider({ children, onOpenRequest }: { children: React
           return;
         }
         const charge = { actions };
+        // The agent really searched companies for this workspace: Get started "Saella shows your data" is proven
+        // (AC-ORG-GS-08; live readGuidedProgress counts list_companies / aggregate_companies tool calls).
+        if (parts.some((p) => p.kind === "companies")) setupActions.dataShown();
         patchMessage(threadId, msgId, (m) => ({
           ...m,
           parts: [...m.parts.map((p, pi) => (pi === 0 && p.kind === "steps" ? { ...p, finished: true, charge } : p)), ...parts],
@@ -322,6 +345,7 @@ export function AgentChatProvider({ children, onOpenRequest }: { children: React
     alwaysAllowed,
     setAlwaysAllowed,
     patchThread,
+    post,
     send,
     stop,
     approve,
@@ -334,6 +358,15 @@ export function AgentChatProvider({ children, onOpenRequest }: { children: React
       onAlwaysAllow: alwaysAllow,
       onDecline: decline,
       onPrompt: (t) => void send(threadId, t),
+      // A guided-start choice reads as the user's reply, then the guide answers (guided-start.tsx).
+      onAction: (action, label) => {
+        if (busy) return;
+        if (threadId) {
+          patchThread(threadId, retireChoices);
+          post(threadId, "user", [{ kind: "text", text: label }]);
+        }
+        runGuideAction(action);
+      },
       onRetry: () => threadId && retry(threadId),
       onSplit: setSplit,
       alwaysAllowed,

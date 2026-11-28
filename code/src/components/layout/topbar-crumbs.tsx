@@ -30,7 +30,7 @@ type Ctx = {
 };
 const TopbarCrumbsContext = createContext<Ctx | null>(null);
 
-/** "Campaigns · Saella" → "Campaigns"; Leads' tabs read as Leads. */
+/** "Campaigns · Saella" → "Campaigns"; the CRM tabs read as CRM. */
 function pageName(v: Visit) {
   const name = v.title.split(" · ")[0]?.trim();
   if (v.href.startsWith("/companies") || v.href.startsWith("/contacts")) return "Leads";

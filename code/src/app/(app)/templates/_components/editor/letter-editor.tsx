@@ -51,12 +51,14 @@ import { EMAIL_PROSE, tagChipClass } from "@/components/features/email-body";
 import { KNOWN_TAGS } from "@/lib/mock/templates";
 import { MERGE_TAG_MENU_CLASS, MergeTagItems } from "@/components/features/merge-tag-items";
 import { cn } from "@/lib/utils";
+import { LetterSelectionActions, SelectionRewrite } from "./letter-selection";
 
 // The Letter body editor: rich text like the live app's EmailEditor (TipTap). Headless TipTap, Saella styling: the
 // toolbar is shadcn components only, the content uses EMAIL_PROSE (the same typography as
 // the preview). Toolbar as the live one: block style, text size, B / I / U / S, bullet and numbered list, link, image,
 // text colour, undo / redo, merge tags, attach; Write with Saella sits at its right (live app "Agent").
 // Merge tags stay plain {{tag}} text in the HTML (the send pipeline fills them); the editor only draws them as chips.
+// Selected words get the agent's toolbar (Improve, Shorten, …, Ask agent): letter-selection.tsx.
 // Not built: font family, text alignment, drag-and-drop / pasted images, resizable images, the right-click menu.
 
 /** Inline images (AC-EC-T-03, BR-RULE-EC-36): 5 MB, png / jpeg / gif / webp. */
@@ -171,6 +173,7 @@ export function LetterEditor({
   onAttach,
   trailing,
   focusImage,
+  name,
 }: {
   /** Read once: remount (key) to load different content, e.g. after Write with Saella or Undo. */
   value: string;
@@ -181,7 +184,10 @@ export function LetterEditor({
   trailing?: React.ReactNode;
   /** Select the image at `index` (counted among images) and scroll to it, e.g. from the content check. */
   focusImage?: { index: number; n: number } | null;
+  /** The template's name, for the selection toolbar's Ask agent. */
+  name?: string;
 }) {
+  const hostRef = useRef<HTMLDivElement>(null);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -196,6 +202,7 @@ export function LetterEditor({
       FontSize,
       Placeholder.configure({ placeholder: "Write your email…" }),
       MergeTagChips,
+      SelectionRewrite,
     ],
     content: value,
     editable: !disabled,
@@ -247,7 +254,7 @@ export function LetterEditor({
   }, [editor, focusImage]);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={hostRef} className="relative flex flex-col gap-3">
       {/* No box of its own (fewer nested outlines): a hairline under the toolbar. */}
       <div className="sticky top-0 z-10 flex items-start gap-2 border-b bg-background pb-1.5">
         {editor ? <Toolbar editor={editor} disabled={disabled} onAttach={onAttach} /> : <div className="h-7 flex-1" />}
@@ -257,6 +264,8 @@ export function LetterEditor({
       <div className="email-canvas w-full rounded-lg border p-6">
         <EditorContent editor={editor} />
       </div>
+      {/* Select words: Improve, Shorten, … Ask agent (letter-selection.tsx). */}
+      {editor && <LetterSelectionActions editor={editor} host={hostRef} name={name} />}
     </div>
   );
 }

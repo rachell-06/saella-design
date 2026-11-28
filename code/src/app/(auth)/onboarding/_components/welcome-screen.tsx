@@ -56,7 +56,7 @@ export function WelcomeScreen() {
     if (isPreview) return;
     const s = readSession();
     if (!s) router.replace("/login");
-    else if (s.onboarded) router.replace("/overview");
+    else if (s.onboarded) router.replace("/agent");
   }, [isPreview, router]);
 
   function leave(to: "open" | "company") {

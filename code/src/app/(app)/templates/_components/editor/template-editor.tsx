@@ -822,6 +822,7 @@ function Editor({ id }: { id: string }) {
                 disabled={readOnly}
                 onAttach={() => fileRef.current?.click()}
                 focusImage={letterImage}
+                name={doc.name.trim() || undefined}
                 trailing={
                   <>{!readOnly && writeButton}</>
                 }

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BellIcon,
+  BotIcon,
   Building2Icon,
   ChevronsUpDownIcon,
   CreditCardIcon,
@@ -23,13 +24,18 @@ import {
   MailIcon,
   MonitorIcon,
   MoonIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   SettingsIcon,
   Share2Icon,
   AtSignIcon,
   SunIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { SidebarCredits } from "@/components/layout/sidebar-credits";
+import { Hint } from "@/components/saella/hint";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { type LiveAgent, openAgentDock, useAgentDock, useLiveAgents } from "@/lib/mock/agent-status";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -53,12 +59,15 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarTrigger,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
 
 // Same entries as the live app's DashboardSidebar (Repo), grouped under labels like Studio Admin's nav. Overview has
 // no label: it is the home of the app.
-/** `match`: other route prefixes that also highlight this entry (Leads covers /companies and /contacts). */
+/** `match`: other route prefixes that also highlight this entry (CRM covers /companies and /contacts). */
 /** `matchRe`: a route shape that also highlights it (a batch report sits under its template). */
 /** `keywords`: other words people search for in the command palette (Ctrl K): old names, tab names, sub-pages. */
 type NavItem = {
@@ -70,24 +79,26 @@ type NavItem = {
   exact?: boolean;
   keywords?: string[];
 };
-export const navGroups: { label?: string; items: NavItem[] }[] = [
-  // Grouped by product area: email outreach (campaigns, templates and the leads they go to) and social posting. The
-  // agent opens from the launcher, not the nav.
+/** Social isn't live yet (boss, 2026-11-26): set false to hide the Social group from the menu and search (Ctrl K). The
+ *  screens stay reachable by URL. Not merged into Campaigns. */
+export const SOCIAL_IN_MENU = true;
+
+/** The product area for companies and contacts (was "Leads"; boss, 2026-11-26). Routes stay /companies, /contacts. */
+export const CRM_LABEL = "Leads";
+
+const groups: { label?: string; items: NavItem[] }[] = [
+  // Grouped by product area: email outreach (campaigns, templates and the CRM they go to) and social posting. The
+  // agent has its own page above Overview; the launcher opens it in place elsewhere.
   {
-    items: [{ href: "/overview", label: "Overview", icon: LineChartIcon, keywords: ["Home", "Dashboard"] }],
+    items: [
+      { href: "/overview", label: "Overview", icon: LineChartIcon, keywords: ["Home", "Dashboard"] },
+    ],
   },
   {
     label: "Email outreach",
     items: [
-      // Leads first: find who to write to, then campaigns and templates. Companies and Contacts are one "Leads" entry with
-      // tabs (leads-tabs.tsx).
-      {
-        href: "/companies",
-        label: "Leads",
-        icon: Building2Icon,
-        match: ["/contacts"],
-        keywords: ["Companies"],
-      },
+      // Campaigns always first (boss, 2026-11-26), then Templates, then CRM. Companies and Contacts are one "CRM"
+      // entry with tabs (leads-tabs.tsx); "Leads" stays a search word for the old name.
       { href: "/campaigns", label: "Campaigns", icon: MailIcon, keywords: ["Email campaigns"] },
       {
         href: "/templates",
@@ -95,6 +106,13 @@ export const navGroups: { label?: string; items: NavItem[] }[] = [
         icon: LayoutTemplateIcon,
         matchRe: /^\/batches\/(?!new(?:\/|$))[^/]+\/report/,
         keywords: ["Emails", "Batches", "Reports", "Automation", "Follow-up"],
+      },
+      {
+        href: "/companies",
+        label: CRM_LABEL,
+        icon: Building2Icon,
+        match: ["/contacts"],
+        keywords: ["Leads", "Companies", "Contacts"],
       },
     ],
   },
@@ -108,20 +126,25 @@ export const navGroups: { label?: string; items: NavItem[] }[] = [
     ],
   },
 ];
+export const navGroups = SOCIAL_IN_MENU ? groups : groups.filter((g) => g.label !== "Social");
+// The agent's own page: one prompt runs the whole outreach job (decisions.md). It sits above the nav as its own
+// button (Rox "New Command", Unify "New chat"), not as one more row; the floating launcher still opens the agent in
+// place on every other screen (PRD-03 AC-AG-C: panel + full tab).
+const AGENT_ITEM: NavItem = { href: "/agent", label: "Agent", icon: BotIcon, keywords: ["Ask the agent", "AI", "Tasks"] };
 // Settings lives in the account menu, not the nav; search (Ctrl K) still lists it.
 const SETTINGS_ITEM: NavItem = {
   href: "/settings",
   label: "Settings",
   icon: SettingsIcon,
 };
-export const navItems = [...navGroups.flatMap((g) => g.items), SETTINGS_ITEM];
+export const navItems = [AGENT_ITEM, ...navGroups.flatMap((g) => g.items), SETTINGS_ITEM];
 
 /** Tabs and sub-pages the command palette (Ctrl K) opens directly: "billing" goes to Billing, "contacts" to
  *  Self-upload, not to their parent page. `parent` is shown next to the label. */
 export const subPages: (NavItem & { parent: string })[] = [
-  { href: "/companies", label: "Find companies", parent: "Leads", icon: SearchIcon, keywords: ["Search companies"] },
-  { href: "/companies/unlocked", label: "Unlocked", parent: "Leads", icon: LockOpenIcon, keywords: ["Unlocked companies"] },
-  { href: "/contacts", label: "Self-upload", parent: "Leads", icon: UploadIcon, keywords: ["Contacts", "Import", "Upload"] },
+  { href: "/companies", label: "Find companies", parent: CRM_LABEL, icon: SearchIcon, keywords: ["Search companies", "Leads"] },
+  { href: "/companies/unlocked", label: "Unlocked", parent: CRM_LABEL, icon: LockOpenIcon, keywords: ["Unlocked companies", "Leads"] },
+  { href: "/contacts", label: "Self-upload", parent: CRM_LABEL, icon: UploadIcon, keywords: ["Contacts", "Import", "Upload", "Leads"] },
   { href: "/settings/profile", label: "Profile", parent: "Settings", icon: UserIcon, keywords: ["Account", "Password"] },
   { href: "/settings/notifications", label: "Notifications", parent: "Settings", icon: BellIcon, keywords: ["Emails", "Alerts"] },
   { href: "/settings/language", label: "Language", parent: "Settings", icon: LanguagesIcon },
@@ -140,7 +163,106 @@ export type AppSidebarUser = {
 };
 
 function RouteNavGroups() {
-  return <NavGroups current={usePathname()} />;
+  const current = usePathname();
+  return (
+    <>
+      <AgentButton current={current} />
+      <NavGroups current={current} />
+    </>
+  );
+}
+
+/**
+ * The way into the agent, set apart from the nav: a bordered button with the agent's face (Saella mini). No orange
+ * fill, so it doesn't compete with the selected nav row. Under it, one small row per agent that is live right now
+ * (working: spinner; waiting for you: dot), only while something is live. Collapsed to icons, only the face's
+ * "thinking" state and the tooltip say it.
+ */
+/**
+ * With an /agent run going and the user on another page, the Agent button and its live row open the run docked beside
+ * the page (Apollo's AI Assistant) instead of leaving it; once the dock is open, they go to /agent (like Expand).
+ */
+function useOpenRunDock(current: string) {
+  const dock = useAgentDock();
+  return (e: React.MouseEvent) => {
+    if (!dock.available || dock.open || current === "/agent") return;
+    e.preventDefault();
+    openAgentDock();
+  };
+}
+
+function AgentButton({ current }: { current: string }) {
+  const live = useLiveAgents();
+  const openDock = useOpenRunDock(current);
+  const working = live.some((a) => a.state === "working");
+  const waiting = !working && live.some((a) => a.state === "needs-you");
+  return (
+    <SidebarGroup className="pt-0">
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            asChild
+            isActive={current === AGENT_ITEM.href}
+            tooltip={working ? "Agent · working" : waiting ? "Agent · needs you" : AGENT_ITEM.label}
+            // A primary outline, no fill, black text (designer 2026-11-28; was a peach fill with primary text), with the
+            // landing page CTA's effects: the streak (btn-shine, here in a primary tint so it shows on white) and the label
+            // that rolls up on hover, its copy sliding in from below (LP ui/Button.tsx). No fill at rest, on /agent too
+            // (designer 2026-11-28); the peach tint only on hover.
+            className="group/agent btn-shine btn-shine-primary h-10 border border-primary bg-transparent font-medium text-foreground group-data-[collapsible=icon]:p-1.5! hover:bg-primary-subtle hover:text-foreground data-active:bg-transparent data-active:text-foreground data-active:hover:bg-primary-subtle data-active:hover:text-foreground"
+          >
+            <Link href={AGENT_ITEM.href} onClick={openDock}>
+              {/* The same 16px line icon in the text colour as the other rows (designer 2026-11-28; was the orange mascot). */}
+              <AGENT_ITEM.icon aria-hidden />
+              <span className="relative flex flex-col justify-center overflow-hidden py-1">
+                <span className="transition-[translate,opacity] duration-200 ease-out group-hover/agent:-translate-y-full group-hover/agent:opacity-0 group-focus-visible/agent:-translate-y-full group-focus-visible/agent:opacity-0 motion-reduce:transition-none motion-reduce:translate-y-0! motion-reduce:opacity-100!">
+                  {AGENT_ITEM.label}
+                </span>
+                <span
+                  aria-hidden
+                  className="absolute inset-0 flex items-center translate-y-full opacity-0 transition-[translate,opacity] duration-200 ease-out group-hover/agent:translate-y-0 group-hover/agent:opacity-100 group-focus-visible/agent:translate-y-0 group-focus-visible/agent:opacity-100 motion-reduce:hidden"
+                >
+                  {AGENT_ITEM.label}
+                </span>
+              </span>
+            </Link>
+          </SidebarMenuButton>
+          {/* The rows carry the status (the button no longer has its own spinner or dot). */}
+          {live.length > 0 && (
+            <SidebarMenuSub aria-label="Live agents" className="mt-1">
+              {live.map((a) => (
+                <LiveAgentRow key={a.id} agent={a} onClick={a.id === "agent-page" ? openDock : undefined} />
+              ))}
+            </SidebarMenuSub>
+          )}
+        </SidebarMenuItem>
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+}
+
+/** "Email hotels about the new tiles" with a spinner (working) or a dot (needs you); the state is said in words to
+ *  screen readers and with the full name on hover. Opens where the agent works. */
+function LiveAgentRow({ agent, onClick }: { agent: LiveAgent; onClick?: (e: React.MouseEvent) => void }) {
+  const state = agent.state === "working" ? "Working" : "Needs you";
+  return (
+    <SidebarMenuSubItem>
+      <SidebarMenuSubButton asChild size="sm" className="text-muted-foreground hover:text-foreground">
+        <Link href={agent.href} onClick={onClick}>
+          {agent.state === "working" ? (
+            <Spinner aria-hidden className="size-3! text-muted-foreground" />
+          ) : (
+            <span aria-hidden className="flex size-3 shrink-0 items-center justify-center">
+              <span className="size-2 rounded-full bg-brand" />
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate" title={`${agent.title} · ${state}`}>
+            {agent.title}
+            <span className="sr-only"> · {state}</span>
+          </span>
+        </Link>
+      </SidebarMenuSubButton>
+    </SidebarMenuSubItem>
+  );
 }
 
 function NavGroups({ current }: { current: string }) {
@@ -178,50 +300,89 @@ function NavItems({ items, current }: { items: NavItem[]; current: string }) {
   ));
 }
 
+/** The quick search (Ctrl K, search-command.tsx) listens for this; the sidebar's search icon sends it. Lives here
+ *  because search-command already imports this file. */
+export const OPEN_SEARCH_EVENT = "saella:open-search";
+export function openSearch() {
+  window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
+}
+
 export function AppSidebar({
   user,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   user: AppSidebarUser;
 }) {
+  const { setOpen, toggleSidebar } = useSidebar();
   return (
     <Sidebar {...props}>
+      {/* Gemini's header. Expanded: the logo home, then Search (Ctrl K) and Close sidebar. Collapsed to the rail: only the
+          Saella mark; hovering or focusing it swaps in the open icon, and clicking opens the sidebar (the rest of the
+          rail doesn't open it). Ctrl+B toggles too. */}
       <SidebarHeader>
-        {/* The collapse toggle sits beside the logo when open; collapsed to icons, the toggle takes the logo's place. */}
-        <SidebarMenu className="flex-row items-center gap-1">
-          <SidebarMenuItem className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-            <SidebarMenuButton size="lg" asChild>
-              <Link href="/overview">
-                <Image
-                  src="/brand/saella-mark.png"
-                  alt=""
-                  width={32}
-                  height={16}
-                  className="w-8"
-                />
-                <span className="font-heading text-base font-semibold tracking-title text-foreground">
-                  Saella
-                </span>
+        <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:hidden">
+          <SidebarMenuItem className="min-w-0 flex-1">
+            {/* The logo is a link home, not a menu row: no hover fill (designer 2026-11-27). */}
+            <SidebarMenuButton size="lg" className="hover:bg-transparent active:bg-transparent" asChild>
+              {/* Home is the agent (conversation first, boss 2026-11-26); Overview stays in the menu. */}
+              <Link href="/agent">
+                <Image src="/brand/saella-mark.png" alt="" width={32} height={16} className="w-8" />
+                <span className="font-heading text-base font-semibold tracking-title text-foreground">Saella</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <SidebarTrigger className="shrink-0 text-muted-foreground group-data-[collapsible=icon]:mx-auto" />
+          <Hint label="Search">
+            <Button variant="ghost" size="icon-sm" aria-label="Search" onClick={openSearch} className="text-muted-foreground">
+              <SearchIcon />
+            </Button>
+          </Hint>
+          <Hint label="Close sidebar">
+            <Button variant="ghost" size="icon-sm" aria-label="Close sidebar" onClick={toggleSidebar} className="text-muted-foreground">
+              <PanelLeftCloseIcon />
+            </Button>
+          </Hint>
+        </SidebarMenu>
+        <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              size="lg"
+              tooltip="Open sidebar"
+              aria-label="Open sidebar"
+              onClick={() => setOpen(true)}
+              className="group/logo justify-center"
+            >
+              <Image
+                src="/brand/saella-mark.png"
+                alt=""
+                width={32}
+                height={16}
+                className="w-8 group-hover/logo:hidden group-focus-visible/logo:hidden"
+              />
+              <PanelLeftOpenIcon aria-hidden className="hidden text-muted-foreground group-hover/logo:block group-focus-visible/logo:block" />
+            </SidebarMenuButton>
+          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
 
-      {/* No "Ask the agent" entry here: the agent opens from the floating launcher and from search (Ctrl K). */}
+      {/* "Agent" opens the agent's page; "Ask the agent" in place stays on the floating launcher and search (Ctrl K). */}
       <SidebarContent>
         {/* The route is only known at request time on dynamic routes (cacheComponents), so the part that reads it
             suspends on its own; the fallback is the same list without a highlight. */}
         <nav aria-label="Main" className="flex flex-col">
-          <Suspense fallback={<NavGroups current="" />}>
+          <Suspense
+            fallback={
+              <>
+                <AgentButton current="" />
+                <NavGroups current="" />
+              </>
+            }
+          >
             <RouteNavGroups />
           </Suspense>
         </nav>
       </SidebarContent>
 
       <SidebarFooter>
-        <SidebarCredits />
         <SidebarMenu>
           <SidebarMenuItem>
             <AccountMenu user={user} />

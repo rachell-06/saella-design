@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -51,7 +51,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { contactKey, fmt, formatDate } from "@/lib/mock/contacts";
+import { type Contact, contactKey, fmt, formatDate, getContacts, normalizeTags, removeContacts, restoreContacts, updateContacts } from "@/lib/mock/contacts";
+import { type CleanFix, STEP_MS, checkUpload, readSessionUpload, rememberUpload, useSessionUpload } from "@/lib/mock/lead-agent";
+import { useAgentRun } from "@/lib/use-agent-run";
+import { type LeadsTask, LeadsAgentMenu } from "@/components/features/leads-agent-menu";
+import { CleanUploadDialog } from "./clean-upload-dialog";
 import { slowDelay, slowModeOf } from "@/lib/mock/delay";
 import { ImportDialog } from "@/components/features/import-dialog";
 import { type BookContact, addContact, deleteContact, editContact, invalidReason, isInvalid, useContactBook } from "./contact-book";
@@ -86,6 +90,10 @@ import {
 // table on its own. ?slow=1 simulates a large book (count 1.5s, table 8s); ?slow=fail fails the table once.
 // Layout from Studio Admin /dashboard/users: one Card; header = title + count, search and Filter; filter chips; the
 // table flush in the card with numbered paging. Add / Upload in the page header.
+// In-tab agent (PATTERNS 9.20): "Run with agent" at the end of the tab row (LeadsAgentMenu) › "Clean this upload" checks the
+// contacts of this session's last upload for the same address twice, mistyped addresses and missing names, previews
+// the changes and applies only what the user keeps; Undo in the toast. No upload yet: it opens the upload and checks
+// once that closes. Picked on another tab, it arrives as ?task=clean.
 
 /** 50 a page, no Rows per page. */
 const PAGE_SIZES = [50];
@@ -108,6 +116,18 @@ export function ContactsScreen() {
     const t = window.setTimeout(() => setImporting(true), 0);
     return () => window.clearTimeout(t);
   }, [importPreview]);
+  // The book as it was when the upload opened: what the import then adds or updates is "this upload".
+  const beforeUpload = useRef<ReadonlySet<Contact>>(new Set());
+  useEffect(() => {
+    if (importing) beforeUpload.current = new Set(getContacts());
+  }, [importing]);
+  // Kept for the session (lead-agent.ts), so the agent menu on the other Leads tabs knows about it.
+  const lastUpload = useSessionUpload();
+  // "Clean this upload" picked before any upload: check the upload once its dialog closes.
+  const cleanAfterUpload = useRef(false);
+  const cleanRun = useAgentRun();
+  const [cleaning, setCleaning] = useState(false);
+  const [fixes, setFixes] = useState<CleanFix[]>([]);
   const [editing, setEditing] = useState<BookContact | "new" | null>(null);
   const [toDelete, setToDelete] = useState<BookContact | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(params.get("contact"));
@@ -306,6 +326,79 @@ export function ContactsScreen() {
       Add contact
     </Button>
   );
+  const startClean = () => {
+    const upload = readSessionUpload();
+    if (!upload) {
+      cleanAfterUpload.current = true;
+      setImporting(true);
+      return;
+    }
+    const ids = new Set(upload);
+    const book = getContacts();
+    const found = checkUpload(book.filter((c) => ids.has(c.id)), book);
+    setFixes(found);
+    setCleaning(true);
+    cleanRun.start([
+      { title: "Check for duplicates", ms: STEP_MS },
+      { title: "Check email addresses", ms: STEP_MS },
+      { title: "Check names", ms: STEP_MS },
+    ], "Clean this upload");
+  };
+  const applyClean = (kept: CleanFix[]) => {
+    const book = getContacts();
+    const touched = new Set(kept.flatMap((f) => (f.kind === "duplicate" ? [f.contact.id, f.into.id] : [f.contact.id])));
+    const originals = book.filter((c) => touched.has(c.id));
+    for (const f of kept) {
+      if (f.kind === "duplicate") {
+        const drop = f.contact;
+        // The kept contact gains the other's tags and fills its blanks; the twin goes.
+        updateContacts([f.into.id], (c) => ({
+          ...c,
+          firstName: c.firstName || drop.firstName,
+          lastName: c.lastName || drop.lastName,
+          position: c.position || drop.position,
+          phone: c.phone || drop.phone,
+          tags: normalizeTags([...c.tags, ...drop.tags]),
+        }));
+        removeContacts([drop.id]);
+      } else if (f.kind === "email") updateContacts([f.contact.id], (c) => ({ ...c, email: f.email }));
+      else updateContacts([f.contact.id], (c) => ({ ...c, firstName: f.firstName, lastName: f.lastName }));
+    }
+    const upload = lastUpload;
+    setCleaning(false);
+    cleanRun.reset();
+    rememberUpload(null);
+    toast.success(`${fmt(kept.length)} ${kept.length === 1 ? "change" : "changes"} applied`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          restoreContacts(originals);
+          rememberUpload(upload);
+          toast.success("Changes undone");
+        },
+      },
+    });
+  };
+  const runTask = (task: LeadsTask) => {
+    if (task === "clean") startClean();
+  };
+  // A task picked on another Leads tab: run it once on arrival, then drop it from the URL.
+  // A tick after mount, as the ?import= preview does (a dialog opened during hydration breaks it).
+  const arrivedTask = params.get("task");
+  useEffect(() => {
+    if (!arrivedTask) return;
+    const t = window.setTimeout(() => {
+      const rest = new URLSearchParams(params.toString());
+      rest.delete("task");
+      rest.delete("text");
+      const qs = rest.toString();
+      router.replace(qs ? `/contacts?${qs}` : "/contacts", { scroll: false });
+      if (arrivedTask === "clean") startClean();
+    }, 0);
+    return () => window.clearTimeout(t);
+    // Once per arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrivedTask]);
   const uploadButton = (
     <Button size="sm" onClick={() => setImporting(true)}>
       <UploadIcon data-icon="inline-start" />
@@ -329,7 +422,8 @@ export function ContactsScreen() {
           )
         }
       />
-      <LeadsTabs />
+      {/* The agent menu sits at the end of the tab row on all three Leads tabs, apart from Add / Upload. */}
+      <LeadsTabs action={<LeadsAgentMenu tab="upload" onRun={runTask} />} />
 
       {previewState === "error" ? (
         <Alert variant="destructive">
@@ -454,11 +548,34 @@ export function ContactsScreen() {
 
       <ImportDialog
         open={importing}
-        onOpenChange={setImporting}
+        onOpenChange={(o) => {
+          setImporting(o);
+          if (o || !cleanAfterUpload.current) return;
+          cleanAfterUpload.current = false;
+          // Picked "Clean this upload" with nothing uploaded: the check follows the upload (cancelled: nothing).
+          if (readSessionUpload()) window.setTimeout(startClean, 0);
+        }}
         preview={importPreview}
         // The dialog ends on its own result screen (R9), so no toast here; "View contacts" filters by the upload's tags.
-        onImported={() => undefined}
+        // What the import added or updated is the upload "Clean this upload" checks.
+        onImported={() => {
+          const ids = getContacts()
+            .filter((c) => !beforeUpload.current.has(c))
+            .map((c) => c.id);
+          rememberUpload(ids);
+        }}
         onViewContacts={(t) => applyFilters({ ...NO_CONTACT_FILTERS, tags: t })}
+      />
+      <CleanUploadDialog
+        open={cleaning}
+        onOpenChange={(o) => {
+          setCleaning(o);
+          if (!o) cleanRun.reset();
+        }}
+        run={cleanRun}
+        uploadCount={lastUpload?.length ?? 0}
+        fixes={fixes}
+        onApply={applyClean}
       />
       <ContactSheet
         contact={viewing}

@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-// Leads = Companies + Contacts under one sidebar entry: "Find companies" searches Saella's
-// company data, "Contacts" is your own contact book, grouped by tag (decisions.md). The routes stay /companies and
-// /contacts so every existing link keeps working; these tabs are links between them.
+// CRM (was "Leads", renamed 2026-11-26) = Companies + Contacts under one sidebar entry: "Find companies" searches
+// Saella's company data, "Self-upload" is your own contact book, grouped by tag (decisions.md). The routes stay
+// /companies and /contacts so every existing link keeps working; these tabs are links between them.
 export const LEADS_TITLE = "Leads";
 export const LEADS_DESCRIPTION = "Discover new companies and manage your own contacts.";
 
@@ -16,7 +16,11 @@ const TABS = [
   { href: "/contacts", label: "Self-upload" },
 ] as const;
 
-export function LeadsTabs() {
+/**
+ * `action`: the CRM agent menu ("Run with agent"), at the right end of the tab row: it covers all of CRM, so it
+ * sits with the tabs, in the same place on each, apart from the page's own buttons (designer 2026-11-26).
+ */
+export function LeadsTabs({ action }: { action?: React.ReactNode } = {}) {
   const pathname = usePathname();
   const current = pathname.startsWith("/contacts")
     ? "/contacts"
@@ -24,7 +28,7 @@ export function LeadsTabs() {
       ? "/companies/unlocked"
       : "/companies";
   // Links between pages, not Tabs: tabs need panels; these change the route. Same look as line tabs.
-  return (
+  const tabs = (
     <nav aria-label="Leads" className="flex h-8 w-fit items-center gap-1 p-[3px]">
       {TABS.map((t) => (
         <Link
@@ -37,5 +41,12 @@ export function LeadsTabs() {
         </Link>
       ))}
     </nav>
+  );
+  if (!action) return tabs;
+  return (
+    <div className="flex items-center justify-between gap-4">
+      {tabs}
+      {action}
+    </div>
   );
 }

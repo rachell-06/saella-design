@@ -1,7 +1,7 @@
 "use client";
 
 import { TreeSelect } from "@/components/saella/tree-select";
-import { COUNTRIES, FOUNDED, ISIC, STATUSES, isicLabel } from "@/lib/mock/companies";
+import { COUNTRIES, FOUNDED, ISIC, STATUSES, foundedLabel, isicLabel } from "@/lib/mock/companies";
 import { FilterCheckList, FilterField, FilterPopover, FilterSelect } from "@/components/saella/filter-popover";
 import { DEFAULT_FILTERS, DEFAULT_STATUS, type Filters, QUALITY } from "./searches";
 
@@ -48,7 +48,12 @@ export function FiltersPopover({
         label="Founded"
         allLabel="Any founding date"
         value={filters.founded}
-        options={FOUNDED}
+        // A year range the agent set ("2016 or later") stays pickable next to the presets until changed.
+        options={
+          filters.founded && !FOUNDED.some((x) => x.value === filters.founded)
+            ? [...FOUNDED, { value: filters.founded, label: foundedLabel(filters.founded) }]
+            : FOUNDED
+        }
         onChange={(founded) => onChange((f) => ({ ...f, founded }))}
       />
       <FilterField label="Industry">

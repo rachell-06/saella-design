@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlusIcon, SearchIcon } from "lucide-react";
-import { navItems, subPages } from "@/components/layout/app-sidebar";
+import { OPEN_SEARCH_EVENT, navItems, subPages } from "@/components/layout/app-sidebar";
 import { SaellaMini } from "@/components/saella/saella-mini";
+import { TextHighlight } from "@/components/saella/text-highlight";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -16,12 +17,24 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { cn } from "@/lib/utils";
 
 // Quick search (pattern from Studio Admin). Opens with Ctrl+K / ⌘K (Studio Admin uses J; K is what most tools use);
-// no visible box in the top bar. Lists pages from the sidebar plus common actions.
-export function SearchCommand({ onAskAgent, showTrigger = true }: { onAskAgent?: () => void; showTrigger?: boolean }) {
+// openSearch() (the sidebar's search icon) opens it too. No visible box in the top bar. Lists pages from the sidebar plus common actions.
+export function SearchCommand({
+  onAskAgent,
+  showTrigger = true,
+  triggerClassName,
+}: {
+  onAskAgent?: () => void;
+  showTrigger?: boolean;
+  triggerClassName?: string;
+}) {
   const [open, setOpen] = useState(false);
+  // What's typed, only to mark it in the results (cmdk still does the matching).
+  const [query, setQuery] = useState("");
   const router = useRouter();
 
   useEffect(() => {
@@ -31,8 +44,13 @@ export function SearchCommand({ onAskAgent, showTrigger = true }: { onAskAgent?:
         setOpen((o) => !o);
       }
     };
+    const onOpen = () => setOpen(true);
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN_SEARCH_EVENT, onOpen);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_SEARCH_EVENT, onOpen);
+    };
   }, []);
 
   const go = (href: string) => {
@@ -46,21 +64,40 @@ export function SearchCommand({ onAskAgent, showTrigger = true }: { onAskAgent?:
       <Button
         variant="outline"
         onClick={() => setOpen(true)}
-        className="w-full max-w-64 justify-start font-normal text-subtle-foreground"
+        className={cn("w-full max-w-64 justify-start font-normal text-subtle-foreground", triggerClassName)}
       >
         <SearchIcon data-icon="inline-start" />
-        Search
+        Search Saella…
         <KbdGroup className="ml-auto">
           <Kbd>Ctrl</Kbd>
           <Kbd>K</Kbd>
         </KbdGroup>
       </Button>
       )}
-      <CommandDialog open={open} onOpenChange={setOpen} title="Search" description="Go to a page or run an action">
+      <CommandDialog
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o);
+          if (!o) setQuery("");
+        }}
+        title="Search"
+        description="Go to a page or run an action"
+      >
         <Command>
-          <CommandInput placeholder="Search pages and actions…" />
+          <CommandInput placeholder="Search pages and actions…" value={query} onValueChange={setQuery} />
           <CommandList>
-            <CommandEmpty>Nothing matches. Try a page name like “Leads”.</CommandEmpty>
+            {/* Nothing found, after Beautiful UI's SearchList (MIT): an icon, what happened, what to try. */}
+            <CommandEmpty className="py-0">
+              <Empty className="gap-3 border-0 py-8 md:py-8 animate-in fade-in duration-300 motion-reduce:animate-none">
+                <EmptyHeader className="gap-1">
+                  <EmptyMedia variant="icon">
+                    <SearchIcon />
+                  </EmptyMedia>
+                  <EmptyTitle className="text-sm">No results</EmptyTitle>
+                  <EmptyDescription>Try a page name, like “Campaigns”.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </CommandEmpty>
             <CommandGroup heading="Actions">
               <CommandItem
                 onSelect={() => {
@@ -70,11 +107,11 @@ export function SearchCommand({ onAskAgent, showTrigger = true }: { onAskAgent?:
               >
                 {/* The agent's face, as on the launcher (DESIGN.md §2: the agent is Saella mini, not ✨). */}
                 <SaellaMini size={20} className="-mx-0.5 size-5" />
-                Ask the agent
+                <TextHighlight text="Ask the agent" query={query} />
               </CommandItem>
               <CommandItem onSelect={() => go("/campaigns/new")}>
                 <PlusIcon />
-                New campaign
+                <TextHighlight text="New campaign" query={query} />
               </CommandItem>
             </CommandGroup>
             <CommandSeparator />
@@ -82,10 +119,10 @@ export function SearchCommand({ onAskAgent, showTrigger = true }: { onAskAgent?:
               {navItems.map((item) => (
                 <CommandItem key={item.href} keywords={item.keywords} onSelect={() => go(item.href)}>
                   <item.icon />
-                  {item.label}
+                  <TextHighlight text={item.label} query={query} />
                 </CommandItem>
               ))}
-              {/* Tabs and sub-pages (Leads tabs, Settings pages), straight to the page asked for. */}
+              {/* Tabs and sub-pages (CRM tabs, Settings pages), straight to the page asked for. */}
               {subPages.map((item) => (
                 <CommandItem
                   key={`${item.parent}-${item.href}`}
@@ -94,7 +131,7 @@ export function SearchCommand({ onAskAgent, showTrigger = true }: { onAskAgent?:
                   onSelect={() => go(item.href)}
                 >
                   <item.icon />
-                  {item.label}
+                  <TextHighlight text={item.label} query={query} />
                   <span className="ml-auto text-xs text-muted-foreground">{item.parent}</span>
                 </CommandItem>
               ))}

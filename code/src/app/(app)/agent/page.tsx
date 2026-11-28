@@ -1,27 +1,11 @@
-"use client";
+import type { Metadata } from "next";
+import { AgentWorkspace } from "./_components/agent-workspace";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { openAgent } from "@/components/features/agent-chat/agent-chat-provider";
+export const metadata: Metadata = { title: "Agent · Saella" };
 
-// The agent has no page of its own (PATTERNS 9.4): it lives in the panel on every screen. Old links and bookmarks to
-// /agent land here: open the panel and go back to the page the person came from, or Overview.
-export default function AgentRedirect() {
-  const router = useRouter();
-  useEffect(() => {
-    openAgent();
-    router.replace(previousInAppPath() ?? "/overview");
-  }, [router]);
-  return null;
-}
-
-/** The page that linked here, when it is one of ours and not /agent itself. */
-function previousInAppPath() {
-  try {
-    const from = new URL(document.referrer);
-    if (from.origin !== window.location.origin || from.pathname === "/agent") return null;
-    return from.pathname + from.search;
-  } catch {
-    return null;
-  }
+// The agent's own page (decisions.md "Agent: trang riêng /agent"): one prompt runs the whole outreach job, with a stop
+// for the user's OK before credits are spent or anything is sent (PATTERNS 9.4). The side panel stays on every other
+// screen for help in place.
+export default function AgentPage() {
+  return <AgentWorkspace />;
 }

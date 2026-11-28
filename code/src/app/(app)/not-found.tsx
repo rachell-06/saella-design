@@ -16,7 +16,7 @@ export default function NotFound() {
       </EmptyHeader>
       <EmptyContent>
         <Button size="sm" asChild>
-          <Link href="/overview">Go to Overview</Link>
+          <Link href="/agent">Go to Agent</Link>
         </Button>
       </EmptyContent>
     </Empty>

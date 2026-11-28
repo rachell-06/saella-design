@@ -367,6 +367,17 @@ export function removeContacts(ids: string[]) {
   setState((s) => ({ contacts: s.contacts.filter((c) => !set.has(c.id)) }));
 }
 
+/** Put these contacts back as they were: edited ones in place, removed ones re-added (Undo of an agent clean-up,
+ *  PATTERNS 9.20). Backend: needs a restore endpoint; the live app has no undo for contacts (PATTERNS 9.10). */
+export function restoreContacts(originals: Contact[]) {
+  const byId = new Map(originals.map((c) => [c.id, c]));
+  setState((s) => {
+    const present = new Set(s.contacts.map((c) => c.id));
+    const back = originals.filter((c) => !present.has(c.id));
+    return { contacts: [...back, ...s.contacts.map((c) => byId.get(c.id) ?? c)].sort(byNewest) };
+  });
+}
+
 export function formatDate(iso: string) {
   return new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

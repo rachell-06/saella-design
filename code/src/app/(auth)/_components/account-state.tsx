@@ -112,7 +112,7 @@ export function AccountStatePanel({ initial, email }: { initial: AccountState; e
           <Button
             disabled={busy !== null}
             aria-busy={busy === "join" || undefined}
-            onClick={() => run("join", () => router.push("/overview"))}
+            onClick={() => run("join", () => router.push("/agent"))}
           >
             {busy === "join" && <Spinner data-icon="inline-start" />}
             Join {ORG}

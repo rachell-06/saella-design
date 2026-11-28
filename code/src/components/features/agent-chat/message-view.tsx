@@ -69,6 +69,8 @@ export type PartHandlers = {
   onAlwaysAllow: (approvalId: string) => void;
   onDecline: (approvalId: string) => void;
   onPrompt: (text: string) => void;
+  /** A guided-start choice (links item `action`); `label` is said on the user's behalf. */
+  onAction?: (action: string, label: string) => void;
   onRetry: () => void;
   /** A large live send: first TEST_SEND_SIZE or everyone (R18). */
   onSplit: (approvalId: string, split: SendSplit) => void;
@@ -395,7 +397,12 @@ function PartView({ part: p, handlers, busy }: { part: Part; handlers: PartHandl
             ) : (
               <Bubble key={l.label} variant="outline">
                 <BubbleContent asChild>
-                  <button type="button" disabled={busy} onClick={() => l.prompt && handlers.onPrompt(l.prompt)} className="disabled:opacity-50">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => (l.action ? handlers.onAction?.(l.action, l.label) : l.prompt && handlers.onPrompt(l.prompt))}
+                    className="disabled:opacity-50"
+                  >
                     {l.label}
                   </button>
                 </BubbleContent>

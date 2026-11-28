@@ -1,0 +1,107 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { HistoryIcon, Maximize2Icon, SquarePenIcon, XIcon } from "lucide-react";
+import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
+import { Hint } from "@/components/saella/hint";
+import { Button } from "@/components/ui/button";
+import { TASK_TITLE } from "@/lib/mock/agent-run";
+import { closeAgentDetail, closeAgentDock, useDockPrefill } from "@/lib/mock/agent-status";
+import { useAgentRun } from "./agent-run-provider";
+import { StepTracker } from "./step-tracker";
+import { StartView } from "./start-view";
+import { AGENT_MENUS } from "./prompt-menus";
+import { AskCard, ComposerNote, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
+
+// The /agent agent minimised, docked on the right of every other page (Apollo's AI Assistant). It is the app's one
+// agent chat: the top bar's "Ask the agent", Ctrl K and openAgent() from other screens open it. With no run yet it shows
+// the compact start (the question, the composer, the suggestion lines) and Send starts the run right here. With a run
+// it shows the same thread as /agent, still running, so the user keeps talking while looking at the real page.
+// Header: History (the task list on /agent), New task (back to the start here), Expand (the centred /agent view, same
+// state) and × (hides the dock, the run goes on). Same parts as the page, narrower: the cards drop columns below 28rem
+// (container queries in result-cards.tsx); the question card and the composer sit at the bottom.
+export function AgentDock() {
+  const run = useAgentRun();
+  const router = useRouter();
+  const prefill = useDockPrefill();
+  const toAgentPage = () => {
+    closeAgentDock();
+    router.push("/agent");
+  };
+  const hasRun = run.s.mode === "run";
+  return (
+    <aside aria-label="Agent" className="flex w-[26rem] shrink-0 flex-col border-l bg-muted/60">
+      <header className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-4">
+        <h2 className="min-w-0 flex-1 truncate pl-1 text-sm font-medium">{run.s.job ? TASK_TITLE : "Agent"}</h2>
+        <Hint label="History">
+          <Button variant="ghost" size="icon-sm" aria-label="History" onClick={toAgentPage}>
+            <HistoryIcon />
+          </Button>
+        </Hint>
+        {hasRun && (
+          <Hint label="New task">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="New task"
+              onClick={() => {
+                closeAgentDetail();
+                run.newTask();
+              }}
+            >
+              <SquarePenIcon />
+            </Button>
+          </Hint>
+        )}
+        <Hint label="Expand">
+          <Button variant="ghost" size="icon-sm" aria-label="Expand" onClick={toAgentPage}>
+            <Maximize2Icon />
+          </Button>
+        </Hint>
+        <Hint label="Close">
+          <Button variant="ghost" size="icon-sm" aria-label="Close agent" onClick={closeAgentDock}>
+            <XIcon />
+          </Button>
+        </Hint>
+      </header>
+      {hasRun ? (
+        // The question card and the composer float over the thread's bottom, as on /agent (ThreadView `footer`).
+        <ThreadView
+          run={run}
+          column={DOCK_COLUMN}
+          footerClassName="pb-2"
+          footer={
+            <>
+              <StepTracker run={run} />
+              <AskCard run={run} />
+              <DockComposer key={prefill.n} initialText={prefill.text} onSend={(t) => run.handleText(t)} ask={!!run.s.ask} />
+              <ComposerNote />
+            </>
+          }
+        />
+      ) : (
+        <StartView key={prefill.n} compact initialText={prefill.text} onStart={run.start} />
+      )}
+    </aside>
+  );
+}
+
+/** The thread's composer; holds its own text so openAgent({ prompt }) can fill it while a run is open. */
+function DockComposer({ initialText, onSend, ask }: { initialText: string; onSend: (t: string) => void; ask: boolean }) {
+  const [text, setText] = useState(initialText);
+  useComposeInChat(setText);
+  return (
+    <ChatComposer
+      busy={false}
+      text={text}
+      onTextChange={setText}
+      onSend={onSend}
+      onStop={() => {}}
+      placeholder={ask ? "Type your answer" : "Ask or change anything"}
+      inline
+      surfaceClassName={FLOAT_COMPOSER}
+      menus={AGENT_MENUS}
+    />
+  );
+}

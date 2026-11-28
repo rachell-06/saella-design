@@ -20,7 +20,8 @@
 //   checking     Review: the per-recipient check is still running (Send waits)
 //   check-error  Review: the per-recipient check failed (Try again)
 //   badtag       Review: the subject uses {{first_name}}, a tag Saella doesn't know (blocks Send)
-// Also ?step=0..3; ?source=contacts&tags=hotel,fair (the agent's hand-over: sets the Tag filter, ticks no one).
+// Also ?step=0..3; ?source=contacts&tags=hotel,fair (the agent's hand-over: sets the Tag filter, ticks no one);
+// ?companies=co1,co2 (Leads › "Email these", PATTERNS 9.20: those unlocked companies come picked, whatever the template).
 
 import { type ReactNode, useMemo, useState } from "react";
 import Link from "next/link";
@@ -260,6 +261,7 @@ function Wizard() {
   const seedTags = (params.get("tags") ?? params.get("tag"))?.split(",").filter(Boolean) ?? [];
   // Unlocked companies: no filter at first; search, the picks. The campaign's matches come selected.
   const { unlocked, balance } = useUnlocks();
+  const [handoff] = useState(() => new Set((params.get("companies") ?? "").split(",").filter((id) => unlocked.has(id))));
   const [companyFilters, setCompanyFilters] = useState<AudienceFilters>(() =>
     resumed?.companyFilters ?? NO_AUDIENCE_FILTERS,
   );
@@ -267,7 +269,9 @@ function Wizard() {
   const [pickedIds, setPickedIds] = useState<Set<string>>(() =>
     resumed
       ? new Set(resumed.pickedIds)
-      : campaignMatches(templateId, unlocked),
+      : handoff.size > 0
+        ? new Set(handoff)
+        : campaignMatches(templateId, unlocked),
   );
 
   const pool = useMemo(
@@ -343,10 +347,12 @@ function Wizard() {
   const lockedOnly = showLockedOnly && lockedRows.length > 0;
   const companyRows = useMemo(
     () => [
-      ...(lockedOnly ? [] : matched.rows.filter((c) => campaignSet.has(c.id))),
+      // Handed-over picks first, so the user sees who they are.
+      ...(lockedOnly ? [] : matched.rows.filter((c) => handoff.has(c.id))),
+      ...(lockedOnly ? [] : matched.rows.filter((c) => campaignSet.has(c.id) && !handoff.has(c.id))),
       ...filterCompanies(lockedRows, companyFilters, companyQuery),
     ],
-    [lockedOnly, campaignSet, matched.rows, lockedRows, companyFilters, companyQuery],
+    [lockedOnly, campaignSet, handoff, matched.rows, lockedRows, companyFilters, companyQuery],
   );
   const companySelected = useMemo(() => new Set([...pickedIds, ...unlockIds]), [pickedIds, unlockIds]);
   /** One selection in the table, kept as two: free picks and locked ones to unlock. */
@@ -457,7 +463,7 @@ function Wizard() {
     setSenderId(defaultSenderFor(id, pool)?.id);
     // A new template starts a fresh pick with no filter.
     setCompanyFilters(NO_AUDIENCE_FILTERS);
-    setPickedIds(campaignMatches(id, unlocked));
+    setPickedIds(handoff.size > 0 ? new Set(handoff) : campaignMatches(id, unlocked));
     setUnlockIds(new Set());
   }
 

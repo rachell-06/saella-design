@@ -133,7 +133,8 @@ export type Part =
       remainderOf?: TestSendResult;
     }
   | { kind: "companies"; total: number; rows: { name: string; city: string; industry: string }[]; href: string }
-  | { kind: "links"; items: { label: string; href?: string; prompt?: string }[] }
+  /** Each item navigates (`href`), asks the agent (`prompt`) or runs a guided-start choice (`action`, setup-progress.ts). */
+  | { kind: "links"; items: { label: string; href?: string; prompt?: string; action?: string }[] }
   /** `refunded`: credits given back because the turn failed (PATTERNS 9.18), said inside the alert. */
   | { kind: "error"; text: string; refunded?: number }
   /** The turn (or an approval) was refused before running: the balance is short of `cost` (PRD-03 AC-AG-W-01/02). */
@@ -561,7 +562,7 @@ export function threadTitle(text: string): string | undefined {
   if (/dashboard|chart|graph/.test(t)) return "Campaign dashboard";
   if (/export|download|excel|spreadsheet|xlsx|csv/.test(t)) return `${HOTEL_NAME} as Excel`;
   if (/\bsend\b|launch/.test(t)) return "Reminder to hotel contacts";
-  if (/how|perform|result|report|did|doing/.test(t)) return `${HOTEL_NAME} results`;
+  if (/\bhow\b|perform|result|report|did|doing/.test(t)) return `${HOTEL_NAME} results`;
   if (/find|compan|buyer|hotel|distribut|lead/.test(t)) return "Hotels in Vietnam";
   if (/campaign|set up|template|write|architect/.test(t)) return "Architects in Singapore";
   return undefined;
@@ -611,7 +612,7 @@ export function planReply(text: string, gates: FlowStep[]): Script {
       charges: [],
     };
   }
-  if (/how|perform|result|report|did|doing/.test(t)) {
+  if (/\bhow\b|perform|result|report|did|doing/.test(t)) {
     const found = findHotel();
     if ("missing" in found) return { steps: [{ title: `Find campaign “${HOTEL_NAME}”`, ms: 600 }], parts: missingParts(found.missing), charges: QUESTION };
     return {

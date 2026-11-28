@@ -318,6 +318,8 @@ export type FilterChip = {
   value?: string;
   /** Further values of the same filter: "+N", the names in a tooltip. */
   more?: string[];
+  /** Set by the agent from a description (PATTERNS 9.20): a dashed edge, "Set by the agent" on hover. */
+  byAgent?: boolean;
   onRemove: () => void;
 };
 
@@ -330,15 +332,18 @@ export function FilterChips({
   chips,
   onClearAll,
   action,
+  trailing,
   className,
 }: {
   chips: FilterChip[];
   onClearAll?: () => void;
   action?: { label: string; onClick: () => void };
+  /** After Clear all: the agent's Undo and its one-line note (PATTERNS 9.20). Keeps the row up even with no chips. */
+  trailing?: React.ReactNode;
   /** Placement only (padding, border) where the row sits inside a card. */
   className?: string;
 }) {
-  if (chips.length === 0 && !action) return null;
+  if (chips.length === 0 && !action && !trailing) return null;
   // Several values of one filter read "Tag: [fair ×] [hotel ×]": the label once, then a chip per value. One value keeps
   // "Label: value ×".
   const groups: { label: string; chips: FilterChip[] }[] = [];
@@ -348,6 +353,17 @@ export function FilterChips({
     else groups.push({ label: chip.label, chips: [chip] });
   });
   const chipClass = "h-6 max-w-80 gap-1 rounded-md border-primary-soft bg-primary-subtle pr-0.5 font-medium text-foreground";
+  // The lightest mark that still reads: the same chip with a dashed brand edge, named on hover and for screen readers.
+  const agentClass = "border-dashed border-brand/70";
+  const mark = (chip: FilterChip, badge: React.ReactElement) =>
+    chip.byAgent ? (
+      <Hint key={chip.key} label="Set by the agent">
+        {badge}
+      </Hint>
+    ) : (
+      badge
+    );
+  const agentNote = (chip: FilterChip) => chip.byAgent && <span className="sr-only">, set by the agent</span>;
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
       {groups
@@ -355,22 +371,28 @@ export function FilterChips({
         .map((g) => (
           <span key={`group:${g.label}`} className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm text-muted-foreground">{g.label}:</span>
-            {g.chips.map((chip) => (
-              <Badge key={chip.key} variant="outline" className={chipClass}>
-                <span className="truncate">{chip.value}</span>
-                <ChipRemove label={`Remove ${chip.label.toLowerCase()} ${chip.value}`} onClick={chip.onRemove} className="hover:bg-primary-soft" />
-              </Badge>
-            ))}
+            {g.chips.map((chip) =>
+              mark(
+                chip,
+                <Badge key={chip.key} variant="outline" className={cn(chipClass, chip.byAgent && agentClass)}>
+                  <span className="truncate">{chip.value}</span>
+                  {agentNote(chip)}
+                  <ChipRemove label={`Remove ${chip.label.toLowerCase()} ${chip.value}`} onClick={chip.onRemove} className="hover:bg-primary-soft" />
+                </Badge>
+              )
+            )}
           </span>
         ))}
       {groups
         .filter((g) => g.chips.length === 1)
         .map((g) => g.chips[0])
-        .map((chip) => (
+        .map((chip) =>
+        mark(
+        chip,
         <Badge
           key={chip.key}
           variant="outline"
-          className={chipClass}
+          className={cn(chipClass, chip.byAgent && agentClass)}
         >
           {chip.value !== undefined ? (
             <>
@@ -387,13 +409,15 @@ export function FilterChips({
           ) : (
             chip.label
           )}
+          {agentNote(chip)}
           <ChipRemove
             label={`Remove ${chip.label.toLowerCase()}${chip.value !== undefined ? ` ${chip.value}` : ""}`}
             onClick={chip.onRemove}
             className="hover:bg-primary-soft"
           />
         </Badge>
-      ))}
+        )
+      )}
       {action ? (
         <Button variant="ghost" size="sm" onClick={action.onClick}>
           {action.label}
@@ -406,6 +430,7 @@ export function FilterChips({
           </Button>
         )
       )}
+      {trailing}
     </div>
   );
 }

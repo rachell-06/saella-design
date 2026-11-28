@@ -220,7 +220,8 @@ export function LoginScreen() {
       return router.push("/onboarding");
     }
     saveSession({ email: address, onboarded: true });
-    router.push("/overview");
+    // Signed in: the agent is home (conversation first, 2026-11-26).
+    router.push("/agent");
   }
 
   function verify(value = code) {

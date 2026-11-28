@@ -33,69 +33,11 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { openAgent } from "@/components/features/agent-chat/agent-chat-provider";
 import { Hint } from "@/components/saella/hint";
+import { STEPS, type SetupStepKey } from "@/lib/mock/setup-progress";
 import { cn } from "@/lib/utils";
 
-export type SetupStepKey = "company" | "data" | "campaign" | "template" | "domain" | "send";
-
-// "Show me" hands a turn to the agent in the live app; here it opens the agent panel with that turn as the first
-// message (openAgent; the full page /agent is gone).
-const SEE_DATA_TURN =
-  "Show me the companies in my target country and the industries I focus on.";
-
-export const STEPS: {
-  key: SetupStepKey;
-  label: string;
-  desc: string;
-  cta: string;
-  /** Where the button goes; a step with `prompt` opens the agent panel instead. */
-  href?: string;
-  prompt?: string;
-  implies?: SetupStepKey[];
-}[] = [
-  {
-    key: "company",
-    label: "Add company details",
-    desc: "Your company, target countries and industries.",
-    cta: "Add details",
-    href: "/settings/workspace",
-  },
-  {
-    key: "data",
-    label: "Saella shows your data",
-    desc: "See the companies matching your countries and industries.",
-    cta: "Show me",
-    prompt: SEE_DATA_TURN,
-  },
-  {
-    key: "campaign",
-    label: "Create the campaign",
-    desc: "One container for the audience, its templates and its sends.",
-    cta: "Create campaign",
-    href: "/campaigns",
-    implies: ["template"],
-  },
-  {
-    key: "template",
-    label: "Design the email",
-    desc: "Write it yourself or let Saella design it, then edit in place.",
-    cta: "Design email",
-    href: "/templates",
-  },
-  {
-    key: "domain",
-    label: "Verify domain & sender",
-    desc: "Add the DNS records and confirm the address you send from.",
-    cta: "Verify",
-    href: "/settings/domain",
-  },
-  {
-    key: "send",
-    label: "Send your first 50",
-    desc: "Start small: a first batch of about 50 recipients.",
-    cta: "Prepare the send",
-    href: "/batches/new",
-  },
-];
+// The steps are the one list the agent's guided start reads too (lib/mock/setup-progress.ts, PRD AC-ORG-GS-08).
+export { STEPS, type SetupStepKey } from "@/lib/mock/setup-progress";
 
 export function SetupGuide({
   workspace,
@@ -119,6 +61,9 @@ export function SetupGuide({
     .map((k) => STEPS.find((s) => s.key === k)!.label);
 
   return (
+    // While the floating agent is open (guided start), the guide makes room for it so the current step's button is
+    // never under the chat: right padding = the window's inset minus the page's own 24px padding.
+    <div className="pr-[max(0px,calc(var(--agent-float-inset,0px)-1.5rem))] transition-[padding] duration-150 motion-reduce:transition-none">
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 pt-2">
       <div className="flex flex-col gap-1">
         <h2 className="font-heading text-2xl font-normal tracking-tight">
@@ -250,6 +195,7 @@ export function SetupGuide({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
     </div>
   );
 }
