@@ -177,3 +177,13 @@
 @media (prefers-reduced-motion: reduce) {
   .btn-shine::after { display: none; }
 }
+
+/* Sidebar peek (app-shell): opened by hovering the rail, it floats over the page instead of pushing it. The gap keeps
+   the rail's width; the panel gets the raised shadow so it reads as a layer. */
+[data-peek] [data-slot="sidebar-gap"] {
+  width: var(--sidebar-width-icon);
+}
+[data-peek] [data-slot="sidebar-container"] {
+  z-index: 30;
+  box-shadow: var(--shadow-raise);
+}

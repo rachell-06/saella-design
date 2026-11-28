@@ -30,8 +30,8 @@ import { PixelLoader } from "./work-log";
 export function AgentWorkspace() {
   const run = useAgentRun();
   const { s } = run;
-  // Closed by default (designer 2026-11-27): the chat gets the room; the user opens the list from the header when needed.
-  const [tasksOpen, setTasksOpen] = useState(false);
+  // Open by default (designer 2026-11-28; was closed): the user hides it from its header when they don't need it.
+  const [tasksOpen, setTasksOpen] = useState(true);
   // While a detail shows, the task list steps aside for room; its toggle still brings it back for that detail.
   const [tasksBeside, setTasksBeside] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);

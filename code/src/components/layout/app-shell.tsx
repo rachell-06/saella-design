@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { AgentDock } from "@/app/(app)/agent/_components/agent-dock";
@@ -40,11 +40,15 @@ export function AppShell({
   defaultAgentOpen?: boolean;
   children: React.ReactNode;
 }) {
-  // Collapsed to the icon rail by default; the user's last choice (shadcn's sidebar_state cookie) wins once on the
-  // client. The server and the first client render use the default, so hydration matches.
-  const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(null);
-  const savedOpen = useSyncExternalStore(noSubscribe, readSidebarCookie, () => false);
-  const sidebarOpen = sidebarChoice ?? savedOpen;
+  // The sidebar is always the icon rail; hovering it opens the full sidebar over the page (designer 2026-11-28, no
+  // open/close button any more): a short delay so passing the pointer across doesn't flash it, a short grace on leave.
+  // It floats (data-peek, globals.css) instead of pushing the page. Ctrl+B opens and closes it the same way.
+  const [peek, setPeek] = useState(false);
+  const peekTimer = useRef<number | undefined>(undefined);
+  const hoverPeek = (on: boolean) => {
+    window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => setPeek(on), on ? 150 : 250);
+  };
   // The Agent page is the agent itself (PRD-03 AC-AG-C): no dock or "Ask the agent" over it.
   const onAgentPage = usePathname() === "/agent";
   const dock = useAgentDock();
@@ -93,13 +97,20 @@ export function AppShell({
       >
         Skip to content
       </a>
-      {/* Gemini's sidebar: expanded it pushes the page; collapsed it is the icon rail, opened from the logo mark or
-          Ctrl+B (app-sidebar.tsx). */}
-      <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarChoice}>
+      <SidebarProvider
+        open={peek}
+        onOpenChange={(v) => {
+          window.clearTimeout(peekTimer.current);
+          setPeek(v);
+        }}
+        data-peek={peek ? "" : undefined}
+      >
         <AppSidebar
           variant="sidebar"
           collapsible="icon"
           user={user}
+          onMouseEnter={() => hoverPeek(true)}
+          onMouseLeave={() => hoverPeek(false)}
         />
         <SidebarInset className="h-svh min-w-0 overflow-hidden md:peer-data-[variant=inset]:h-[calc(100svh-1rem)] md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:shadow-none">
           <ResizablePanelGroup
@@ -114,7 +125,7 @@ export function AppShell({
               {/* Centered content like Studio Admin: header contents and the page share a 1536px max width; the header bar and
                   its bottom line stay full width so the line meets the sidebar. */}
               <header className="flex h-12 shrink-0 border-b">
-                <div className="mx-auto flex w-full max-w-screen-2xl items-center gap-2 px-4 lg:px-6">
+                <div className={cn("mx-auto flex w-full items-center gap-2 px-4 lg:px-6", !onAgentPage && "max-w-screen-2xl")}>
                   {/* Top bar: the way back on the left (back button + parent pages); the sidebar toggle lives in the sidebar;
                       Ctrl+K opens quick search. */}
                   <TopbarCrumbs />
@@ -146,7 +157,9 @@ export function AppShell({
               <div className="relative flex min-h-0 min-w-0 flex-1">
               <div id="page-content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none">
                 {/* Full width up to 1536px (DESIGN.md). Beside the dock the page keeps room on the right for its ×. */}
-                <div className={cn("mx-auto flex w-full max-w-screen-2xl flex-col gap-4 p-4 md:gap-6 md:p-6", dockShown && "md:pr-14")}>
+                {/* /agent is an app surface, not a document: it fills the width on wide screens (designer 2026-11-28), its task
+                    list against the sidebar and the chat taking the rest; other pages keep the 1536px column. */}
+                <div className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6", !onAgentPage && "max-w-screen-2xl", dockShown && "md:pr-14")}>
                   {children}
                 </div>
               </div>
@@ -176,12 +189,6 @@ export function AppShell({
       </TopbarCrumbsProvider>
     </AgentRunProvider>
   );
-}
-
-const noSubscribe = () => () => {};
-/** shadcn's SidebarProvider writes "sidebar_state=true|false" on every toggle (components/ui/sidebar.tsx). */
-function readSidebarCookie() {
-  return /(?:^|;\s*)sidebar_state=true(?:;|$)/.test(document.cookie);
 }
 
 /** The event openAgent() dispatches (components/features/agent-chat/agent-chat-provider.tsx). */

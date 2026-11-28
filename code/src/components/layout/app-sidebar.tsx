@@ -24,16 +24,12 @@ import {
   MailIcon,
   MonitorIcon,
   MoonIcon,
-  PanelLeftCloseIcon,
-  PanelLeftOpenIcon,
   SettingsIcon,
   Share2Icon,
   AtSignIcon,
   SunIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { Hint } from "@/components/saella/hint";
-import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { type LiveAgent, openAgentDock, useAgentDock, useLiveAgents } from "@/lib/mock/agent-status";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -62,7 +58,6 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
-  useSidebar,
 } from "@/components/ui/sidebar";
 
 // Same entries as the live app's DashboardSidebar (Repo), grouped under labels like Studio Admin's nav. Overview has
@@ -313,12 +308,11 @@ export function AppSidebar({
 }: React.ComponentProps<typeof Sidebar> & {
   user: AppSidebarUser;
 }) {
-  const { setOpen, toggleSidebar } = useSidebar();
   return (
     <Sidebar {...props}>
-      {/* Gemini's header. Expanded: the logo home, then Search (Ctrl K) and Close sidebar. Collapsed to the rail: only the
-          Saella mark; hovering or focusing it swaps in the open icon, and clicking opens the sidebar (the rest of the
-          rail doesn't open it). Ctrl+B toggles too. */}
+      {/* Header: the logo home only (designer 2026-11-28: no Search or open/close buttons; search is the top bar's,
+          Ctrl K). Collapsed to the rail it is just the Saella mark. Hovering the rail opens the sidebar over the page
+          (app-shell); Ctrl+B too. */}
       <SidebarHeader>
         <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:hidden">
           <SidebarMenuItem className="min-w-0 flex-1">
@@ -331,34 +325,13 @@ export function AppSidebar({
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <Hint label="Search">
-            <Button variant="ghost" size="icon-sm" aria-label="Search" onClick={openSearch} className="text-muted-foreground">
-              <SearchIcon />
-            </Button>
-          </Hint>
-          <Hint label="Close sidebar">
-            <Button variant="ghost" size="icon-sm" aria-label="Close sidebar" onClick={toggleSidebar} className="text-muted-foreground">
-              <PanelLeftCloseIcon />
-            </Button>
-          </Hint>
         </SidebarMenu>
         <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
           <SidebarMenuItem>
-            <SidebarMenuButton
-              size="lg"
-              tooltip="Open sidebar"
-              aria-label="Open sidebar"
-              onClick={() => setOpen(true)}
-              className="group/logo justify-center"
-            >
-              <Image
-                src="/brand/saella-mark.png"
-                alt=""
-                width={32}
-                height={16}
-                className="w-8 group-hover/logo:hidden group-focus-visible/logo:hidden"
-              />
-              <PanelLeftOpenIcon aria-hidden className="hidden text-muted-foreground group-hover/logo:block group-focus-visible/logo:block" />
+            <SidebarMenuButton size="lg" className="justify-center hover:bg-transparent active:bg-transparent" asChild>
+              <Link href="/agent" aria-label="Saella home">
+                <Image src="/brand/saella-mark.png" alt="" width={32} height={16} className="w-8" />
+              </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
