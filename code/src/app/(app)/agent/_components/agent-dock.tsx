@@ -2,26 +2,34 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { HistoryIcon, Maximize2Icon, SquarePenIcon, XIcon } from "lucide-react";
+import { HistoryIcon, Maximize2Icon, Minimize2Icon, SquarePenIcon, XIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import { TASK_TITLE } from "@/lib/mock/agent-run";
 import { closeAgentDetail, closeAgentDock, useDockPrefill } from "@/lib/mock/agent-status";
+import { cn } from "@/lib/utils";
 import { useAgentRun } from "./agent-run-provider";
 import { StepTracker } from "./step-tracker";
 import { StartView } from "./start-view";
 import { AGENT_MENUS } from "./prompt-menus";
-import { AskCard, ComposerNote, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
+import { AskCard, COLUMN, ComposerNote, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
 
 // The /agent agent minimised, docked on the right of every other page (Apollo's AI Assistant). It is the app's one
 // agent chat: the top bar's "Ask the agent", Ctrl K and openAgent() from other screens open it. With no run yet it shows
 // the compact start (the question, the composer, the suggestion lines) and Send starts the run right here. With a run
 // it shows the same thread as /agent, still running, so the user keeps talking while looking at the real page.
-// Header: History (the task list on /agent), New task (back to the start here), Expand (the centred /agent view, same
-// state) and × (hides the dock, the run goes on). Same parts as the page, narrower: the cards drop columns below 28rem
+// Header: History (the task list on /agent), New task (back to the start here), Expand / Collapse and × (hides the
+// dock, the run goes on). Expand (designer 2026-11-30) widens the dock over the page's area, right here: no move to
+// /agent, the URL and the page underneath stay; the thread and the start take the /agent page's column. Same parts as the page, narrower: the cards drop columns below 28rem
 // (container queries in result-cards.tsx); the question card and the composer sit at the bottom.
-export function AgentDock() {
+export function AgentDock({
+  expanded = false,
+  onExpandedChange,
+}: {
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
+}) {
   const run = useAgentRun();
   const router = useRouter();
   const prefill = useDockPrefill();
@@ -31,7 +39,10 @@ export function AgentDock() {
   };
   const hasRun = run.s.mode === "run";
   return (
-    <aside aria-label="Agent" className="flex w-[26rem] shrink-0 flex-col border-l bg-muted/60">
+    <aside
+      aria-label="Agent"
+      className={cn("flex flex-col", expanded ? "min-w-0 flex-1 bg-background" : "w-[26rem] shrink-0 border-l bg-muted/60")}
+    >
       <header className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-4">
         <h2 className="min-w-0 flex-1 truncate pl-1 text-sm font-medium">{run.s.job ? TASK_TITLE : "Agent"}</h2>
         <Hint label="History">
@@ -54,13 +65,26 @@ export function AgentDock() {
             </Button>
           </Hint>
         )}
-        <Hint label="Expand">
-          <Button variant="ghost" size="icon-sm" aria-label="Expand" onClick={toAgentPage}>
-            <Maximize2Icon />
+        <Hint label={expanded ? "Collapse" : "Expand"}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={expanded ? "Collapse agent" : "Expand agent"}
+            onClick={() => onExpandedChange?.(!expanded)}
+          >
+            {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
           </Button>
         </Hint>
         <Hint label="Close">
-          <Button variant="ghost" size="icon-sm" aria-label="Close agent" onClick={closeAgentDock}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close agent"
+            onClick={() => {
+              onExpandedChange?.(false);
+              closeAgentDock();
+            }}
+          >
             <XIcon />
           </Button>
         </Hint>
@@ -69,7 +93,7 @@ export function AgentDock() {
         // The question card and the composer float over the thread's bottom, as on /agent (ThreadView `footer`).
         <ThreadView
           run={run}
-          column={DOCK_COLUMN}
+          column={expanded ? COLUMN : DOCK_COLUMN}
           footerClassName="pb-2"
           footer={
             <>
@@ -81,7 +105,7 @@ export function AgentDock() {
           }
         />
       ) : (
-        <StartView key={prefill.n} compact initialText={prefill.text} onStart={run.start} />
+        <StartView key={prefill.n} compact={!expanded} initialText={prefill.text} onStart={run.start} />
       )}
     </aside>
   );

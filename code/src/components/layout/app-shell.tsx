@@ -12,8 +12,8 @@ import {
 import { NotificationsMenu } from "@/components/layout/notifications-menu";
 import { SearchCommand } from "@/components/layout/search-command";
 import { TopbarCredits } from "@/components/layout/sidebar-credits";
-import { Hint } from "@/components/saella/hint";
 import { SaellaMini } from "@/components/saella/saella-mini";
+import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -50,9 +50,14 @@ export function AppShell({
     peekTimer.current = window.setTimeout(() => setPeek(on), on ? 150 : 250);
   };
   // The Agent page is the agent itself (PRD-03 AC-AG-C): no dock or "Ask the agent" over it.
-  const onAgentPage = usePathname() === "/agent";
+  const pathname = usePathname();
+  const onAgentPage = pathname === "/agent";
   const dock = useAgentDock();
   const dockShown = dock.open && !onAgentPage;
+  // Expand on the dock (designer 2026-11-30): the agent widens over this page's area instead of moving to /agent; the
+  // URL and the page stay. Tied to the page it was expanded on, so going to another page or closing the dock ends it.
+  const [expandedOn, setExpandedOn] = useState<string | null>(null);
+  const dockExpanded = dockShown && expandedOn === pathname;
   const launcherRef = useRef<HTMLButtonElement>(null);
   const router = useRouter();
   // × on the page beside the dock (designer 2026-11-28): the page was opened from the agent, so closing it goes back to
@@ -132,29 +137,47 @@ export function AppShell({
                   {/* Apollo's top bar: one search across the app (Ctrl K). Agent actions sit on each page ("Execute
                       with AI" in the page header) and the Agent page opens from the sidebar. */}
                   <SearchCommand onAskAgent={askAgent} triggerClassName="max-w-md" />
-                  {/* Apollo's right side: credits, the agent, notifications (designer 2026-11-27). "Ask the agent"
-                      opens and closes the dock (pressed while it shows); it hides on /agent, which is the agent. */}
+                  {/* "Ask the agent" right after the search (designer 2026-11-30): the two ways to start something sit
+                      together. It opens and closes the dock (pressed while it shows); it hides on /agent, which is the
+                      agent. */}
+                  {!onAgentPage && (
+                    <Button
+                      ref={launcherRef}
+                      aria-pressed={dockShown}
+                      onClick={() => {
+                        setExpandedOn(null);
+                        if (dockShown) closeAgentDock();
+                        else openAgentDock();
+                      }}
+                      // Solid ink, after Apollo's "AI Assistant" (designer 2026-11-30; the brand-tint AI button read too
+                      // faint here): stands apart from the outline controls without taking the page's one solid
+                      // orange. Icon: Saella mini; same height as the search beside it.
+                      className="border-transparent bg-foreground text-background hover:bg-foreground/85 hover:text-background aria-pressed:bg-foreground/80"
+                    >
+                      {/* Saella mini on her disc (designer 2026-11-30): the disc keeps her white face and ink lines readable on the
+                          ink button. On the white button (dark theme) no disc: her lines take the button's dark text and her
+                          face the light colour, as on a light page. --mini-ink is resolved on the span, before the svg
+                          redefines --background. */}
+                      <span className="flex dark:[--mini-ink:var(--background)]">
+                        <SaellaMini
+                          size={22}
+                          aria-hidden
+                          className="-mx-0.5 size-[22px] dark:text-(--mini-ink) dark:[--background:var(--foreground)] dark:[--primary-soft:transparent]"
+                        />
+                      </span>
+                      Ask the agent
+                    </Button>
+                  )}
+                  {/* Right side: credits and notifications. */}
                   <div className="ml-auto flex items-center gap-2">
                     <TopbarCredits />
-                    {!onAgentPage && (
-                      <Button
-                        ref={launcherRef}
-                        variant="outline"
-                        size="sm"
-                        aria-pressed={dockShown}
-                        onClick={() => (dockShown ? closeAgentDock() : openAgentDock())}
-                        className="aria-pressed:bg-muted"
-                      >
-                        <SaellaMini size={20} badge={false} aria-hidden className="size-5" />
-                        Ask the agent
-                      </Button>
-                    )}
                     <NotificationsMenu />
                   </div>
                 </div>
               </header>
               <div className="flex min-h-0 flex-1">
-              <div className="relative flex min-h-0 min-w-0 flex-1">
+              {/* Hidden, not unmounted, while the dock is expanded over it: the page keeps its scroll and state. */}
+              <div className={cn("relative flex min-h-0 min-w-0 flex-1", dockExpanded && "hidden")}>
               <div id="page-content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none">
                 {/* Full width up to 1536px (DESIGN.md). Beside the dock the page keeps room on the right for its ×. */}
                 {/* /agent is an app surface, not a document: it fills the width on wide screens (designer 2026-11-28), its task
@@ -180,7 +203,7 @@ export function AppShell({
                 </Hint>
               )}
               </div>
-              {dockShown && <AgentDock />}
+              {dockShown && <AgentDock expanded={dockExpanded} onExpandedChange={(v) => setExpandedOn(v ? pathname : null)} />}
               </div>
             </ResizablePanel>
           </ResizablePanelGroup>

@@ -106,7 +106,7 @@ export function SearchCommand({
                 }}
               >
                 {/* The agent's face, as on the launcher (DESIGN.md §2: the agent is Saella mini, not ✨). */}
-                <SaellaMini size={20} className="-mx-0.5 size-5" />
+                <SaellaMini size={20} badge={false} aria-hidden className="-mx-0.5 size-5" />
                 <TextHighlight text="Ask the agent" query={query} />
               </CommandItem>
               <CommandItem onSelect={() => go("/campaigns/new")}>

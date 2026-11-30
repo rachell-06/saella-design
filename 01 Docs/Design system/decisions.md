@@ -84,6 +84,8 @@ Những chỗ bản mới **cố ý khác** app thật (Repo). Đọc Repo gặp
 - Địa chỉ không có màn nào: màn "Page not found" nằm trong khung app (sidebar, agent vẫn còn) thay trang 404 trần.
 - Khung app có link "Skip to content" (phím Tab đầu tiên) và vùng `nav` "Main" cho sidebar (designer 2026-11-18).
 - Agent mở thành panel bên phải kéo rộng 320–900px từ nút nổi "Ask the agent"; gương mặt agent là Saella mini.
+- **Ask the agent cạnh ô Search; Expand mở rộng tại chỗ** (người dùng chốt 2026-11-30): nút "Ask the agent" dời từ bên phải sang ngay sau ô Search trên thanh trên; Expand trên dock agent cho dock phủ vùng nội dung ngay trên trang đang mở (URL giữ nguyên, Collapse về lại dock), không chuyển sang `/agent` nữa.
+- **Trang chủ Agent theo Gemini** (người dùng chốt 2026-11-30): nền glow brand nhẹ, Saella mini nhấp nhô trên câu hỏi, ô nhập bo tròn nổi, 3 dòng gợi ý icon + chữ thay cho "What I noticed".
 
 ### Số liệu
 - Biểu đồ tròn cho tỉ lệ → chỉ con số, mỗi tỉ lệ một cột; chỉ Bounce và Delivery có ngưỡng (DESIGN.md mục 2 "Số liệu", PATTERNS 9.7).

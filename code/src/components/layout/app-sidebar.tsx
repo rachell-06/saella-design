@@ -6,7 +6,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BellIcon,
-  BotIcon,
   Building2Icon,
   ChevronsUpDownIcon,
   CreditCardIcon,
@@ -30,6 +29,7 @@ import {
   SunIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
+import { SaellaMini } from "@/components/saella/saella-mini";
 import { Spinner } from "@/components/ui/spinner";
 import { type LiveAgent, openAgentDock, useAgentDock, useLiveAgents } from "@/lib/mock/agent-status";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -68,7 +68,7 @@ import {
 type NavItem = {
   href: string;
   label: string;
-  icon: typeof MailIcon;
+  icon: typeof MailIcon | typeof AgentIcon;
   match?: string[];
   matchRe?: RegExp;
   exact?: boolean;
@@ -125,7 +125,12 @@ export const navGroups = SOCIAL_IN_MENU ? groups : groups.filter((g) => g.label 
 // The agent's own page: one prompt runs the whole outreach job (decisions.md). It sits above the nav as its own
 // button (Rox "New Command", Unify "New chat"), not as one more row; the floating launcher still opens the agent in
 // place on every other screen (PRD-03 AC-AG-C: panel + full tab).
-const AGENT_ITEM: NavItem = { href: "/agent", label: "Agent", icon: BotIcon, keywords: ["Ask the agent", "AI", "Tasks"] };
+// The agent's icon is Saella mini, as on "Ask the agent" (designer 2026-11-30): 20px (size-5!, over the menu button's
+// 16px icons) so her face reads.
+function AgentIcon(props: React.ComponentProps<"svg">) {
+  return <SaellaMini size={20} badge={false} {...props} className="size-5!" />;
+}
+const AGENT_ITEM: NavItem = { href: "/agent", label: "Agent", icon: AgentIcon, keywords: ["Ask the agent", "AI", "Tasks"] };
 // Settings lives in the account menu, not the nav; search (Ctrl K) still lists it.
 const SETTINGS_ITEM: NavItem = {
   href: "/settings",

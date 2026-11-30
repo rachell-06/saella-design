@@ -260,7 +260,7 @@ Font **Geist** (`next/font`). The UI has three languages: **English, Tiáº¿ng Viá
 | Popover, menu, toast | `shadow-card` |
 | Dialog, sheet, command palette | `shadow-float`; `deep` overlay at 40% |
 
-No glow, no colored shadows.
+No glow, no colored shadows. One exception: the agent's start page (`/agent`, before a task) has one soft brand wash behind the question and composer, after Gemini (designer 2026-11-30); nowhere else.
 
 ## 7. Motion and icons
 

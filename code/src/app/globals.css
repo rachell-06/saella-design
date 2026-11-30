@@ -95,12 +95,27 @@
     transform-origin: 50% 100%;
     animation: saella-mini-tilt 1.6s var(--ease-standard-curve) infinite alternate;
   }
+  /* The agent's start page (start-view.tsx, designer 2026-11-30): she floats gently over the question and tilts her
+     head when hovered. */
+  .saella-mini-float {
+    animation: saella-mini-float 3.2s ease-in-out infinite alternate;
+  }
+  .saella-mini-float:hover .saella-mini-head {
+    transform-origin: 50% 100%;
+    animation: saella-mini-tilt 0.5s var(--ease-standard-curve) 2 alternate;
+  }
   @media (prefers-reduced-motion: reduce) {
     .saella-mini .saella-mini-eyes,
-    .saella-mini .saella-mini-head {
+    .saella-mini .saella-mini-head,
+    .saella-mini-float,
+    .saella-mini-float:hover .saella-mini-head {
       animation: none;
     }
   }
+}
+@keyframes saella-mini-float {
+  from { transform: translateY(0); }
+  to { transform: translateY(-6px); }
 }
 @keyframes saella-mini-blink {
   0%, 94%, 100% { transform: scaleY(1); }
