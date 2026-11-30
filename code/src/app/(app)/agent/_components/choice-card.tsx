@@ -207,13 +207,19 @@ export function StepCount({ at, of }: { at: number; of: number }) {
 
 /**
  * Keys while the card is live (not while typing): 1, 2… select an option, Enter continues. Enter on another focused
- * button or link is left to it.
+ * button or link is left to it. `onTab`: Tab in the empty composer takes the recommended option (designer 2026-11-30,
+ * as the start page's grey example); Tab anywhere else still moves focus.
  */
-export function useChoiceKeys(active: boolean, onKey: (index: number) => void, onEnter?: () => void) {
+export function useChoiceKeys(active: boolean, onKey: (index: number) => void, onEnter?: () => void, onTab?: () => void) {
   useEffect(() => {
     if (!active) return;
     const handler = (ev: KeyboardEvent) => {
       const el = ev.target as HTMLElement | null;
+      if (onTab && ev.key === "Tab" && !ev.shiftKey && el instanceof HTMLTextAreaElement && !el.value.trim()) {
+        ev.preventDefault();
+        onTab();
+        return;
+      }
       if (el?.closest("input, textarea, [contenteditable=true], [role=dialog]") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if (ev.key === "Enter") {
         if (!onEnter || el?.closest("a, button:not([role=radio])")) return;
@@ -229,7 +235,7 @@ export function useChoiceKeys(active: boolean, onKey: (index: number) => void, o
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [active, onKey, onEnter]);
+  }, [active, onKey, onEnter, onTab]);
 }
 
 /**
@@ -318,24 +324,35 @@ export function ChoiceShell({
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
   const picked = options.find((o) => o.value === value && !o.blocked);
-  const ready = value === OTHER ? text.trim() !== "" : !!picked;
   const submit = () => {
     if (value === OTHER && text.trim()) onOther(text.trim());
     else if (picked) onPick(picked);
   };
-  // Picking an option clears the typed answer; typing clears the pick (ApprovalCard).
-  const choose = (v: string) => {
-    setValue(v);
-    setText("");
+  // No Continue (designer 2026-11-30, as Claude's question card): a click on an option, its number key, or Tab in the
+  // empty composer for the recommended one answers at once. The arrow keys only move between options (Enter answers),
+  // so walking the list doesn't send the first one it lands on.
+  const arrowing = useRef(false);
+  const pickValue = (v: string) => {
+    const o = options.find((x) => x.value === v && !x.blocked);
+    if (o) onPick(o);
   };
-  // 1, 2 select an option (not a blocked one); the next number goes to "Something else…". Enter continues.
+  const choose = (v: string) => {
+    setText("");
+    if (arrowing.current) {
+      arrowing.current = false;
+      setValue(v);
+    } else pickValue(v);
+  };
+  const recommended = options.find((o) => o.recommended && !o.blocked);
+  // 1, 2 answer with an option (not a blocked one); the next number goes to "Something else…". Enter answers.
   useChoiceKeys(
     !folded,
     (i) => {
-      if (i < options.length && !options[i].blocked) choose(options[i].value);
+      if (i < options.length && !options[i].blocked) pickValue(options[i].value);
       if (i === options.length) field.current?.focus();
     },
-    submit
+    submit,
+    recommended ? () => onPick(recommended) : undefined
   );
   return (
     <ActionCard
@@ -345,14 +362,18 @@ export function ChoiceShell({
       className={className}
       bodyClassName="gap-1.5 pb-1.5"
       lead={step && <StepCount at={step.at} of={step.of} />}
-      footer={
-        <Button size="sm" disabled={!ready} onClick={submit}>
-          Continue
-        </Button>
-      }
     >
       <GlideRows className="-mx-1">
-        <RadioGroup aria-label={title} value={value === OTHER ? "" : value} onValueChange={choose} className="gap-0">
+        <RadioGroup
+          aria-label={title}
+          value={value === OTHER ? "" : value}
+          onValueChange={choose}
+          onKeyDown={(e) => {
+            if (e.key.startsWith("Arrow")) arrowing.current = true;
+            if (e.key === "Enter") submit();
+          }}
+          className="gap-0"
+        >
           {options.map((o, i) => (
             <ChoiceRow key={o.value} id={`${id}-${i}`} {...o} />
           ))}

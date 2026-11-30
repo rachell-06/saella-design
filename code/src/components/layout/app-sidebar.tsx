@@ -208,7 +208,7 @@ function AgentButton({ current }: { current: string }) {
             // landing page CTA's effects: the streak (btn-shine, here in a primary tint so it shows on white) and the label
             // that rolls up on hover, its copy sliding in from below (LP ui/Button.tsx). No fill at rest, on /agent too
             // (designer 2026-11-28); the peach tint only on hover.
-            className="group/agent btn-shine btn-shine-primary h-10 border border-primary bg-transparent font-medium text-foreground group-data-[collapsible=icon]:p-1.5! hover:bg-primary-subtle hover:text-foreground data-active:bg-transparent data-active:text-foreground data-active:hover:bg-primary-subtle data-active:hover:text-foreground"
+            className="group/agent btn-shine btn-shine-primary h-10 border border-transparent bg-transparent data-active:border-primary font-medium text-foreground group-data-[collapsible=icon]:p-1.5! hover:bg-primary-subtle hover:text-foreground data-active:bg-transparent data-active:text-foreground data-active:hover:bg-primary-subtle data-active:hover:text-foreground"
           >
             <Link href={AGENT_ITEM.href} onClick={openDock}>
               {/* The same 16px line icon in the text colour as the other rows (designer 2026-11-28; was the orange mascot). */}

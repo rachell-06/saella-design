@@ -6,11 +6,11 @@ import { HistoryIcon, Maximize2Icon, Minimize2Icon, SquarePenIcon, XIcon } from 
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
-import { TASK_TITLE } from "@/lib/mock/agent-run";
 import { closeAgentDetail, closeAgentDock, useDockPrefill } from "@/lib/mock/agent-status";
 import { cn } from "@/lib/utils";
 import { useAgentRun } from "./agent-run-provider";
 import { StepTracker } from "./step-tracker";
+import { threadTitle } from "./run-model";
 import { StartView } from "./start-view";
 import { AGENT_MENUS } from "./prompt-menus";
 import { AskCard, COLUMN, ComposerNote, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
@@ -41,10 +41,11 @@ export function AgentDock({
   return (
     <aside
       aria-label="Agent"
-      className={cn("flex flex-col", expanded ? "min-w-0 flex-1 bg-background" : "w-[26rem] shrink-0 border-l bg-muted/60")}
+      // Same ground as the /agent chat (bg-muted/60) whether docked or expanded (designer 2026-11-30).
+      className={cn("flex flex-col bg-muted/60", expanded ? "min-w-0 flex-1" : "w-[26rem] shrink-0 border-l")}
     >
       <header className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate pl-1 text-sm font-medium">{run.s.job ? TASK_TITLE : "Agent"}</h2>
+        <h2 className="min-w-0 flex-1 truncate pl-1 text-sm font-medium">{threadTitle(run.s) ?? "Agent"}</h2>
         <Hint label="History">
           <Button variant="ghost" size="icon-sm" aria-label="History" onClick={toAgentPage}>
             <HistoryIcon />
@@ -99,13 +100,13 @@ export function AgentDock({
             <>
               <StepTracker run={run} />
               <AskCard run={run} />
-              <DockComposer key={prefill.n} initialText={prefill.text} onSend={(t) => run.handleText(t)} ask={!!run.s.ask} />
+              <DockComposer key={prefill.n} initialText={prefill.text} onSend={(t) => run.handleText(t)} ask={!!run.s.ask || !!run.s.leads?.awaiting} />
               <ComposerNote />
             </>
           }
         />
       ) : (
-        <StartView key={prefill.n} compact={!expanded} initialText={prefill.text} onStart={run.start} />
+        <StartView key={prefill.n} compact={!expanded} initialText={prefill.text} onStart={run.start} onAsk={run.askPage} />
       )}
     </aside>
   );

@@ -11,11 +11,16 @@ import {
   SCHEDULE_AT,
   SCOPES,
   SEND_LIMIT,
+  TASK_TITLE,
   WITH_EMAIL,
   type Scope,
   type ScopeKey,
   type SeqKey,
 } from "@/lib/mock/agent-run";
+import type { AgentFilters, CleanFix } from "@/lib/mock/lead-agent";
+import type { Contact } from "@/lib/mock/contacts";
+import type { LeadsSession } from "./leads-session";
+import type { AnswerLink, AnswerTable, PageFollow, PageSession } from "./page-answers";
 import { listCounts } from "./list-edits";
 
 // The scripted run behind /agent: plain state plus pure helpers, so the screen only renders and the hook only ticks.
@@ -47,8 +52,9 @@ export type AltRow = ({ kind: "link" } & Alternative) | { kind: "act"; id: Sugge
 
 /** Where a say line got its facts, shown as a small source chip after its first sentence (only real Saella sources). */
 export type SourceKey = "registry" | "instructions";
-/** The questions, each asked when the run gets to it: the area, the unlock, what to write. */
-export type Ask = "scope" | "unlock" | "seq";
+/** The questions, each asked when the run gets to it: the area, the unlock, what to write. `leads`: which task, in a
+ *  Leads session (leads-session.ts); `leadsWho`: which companies to look for, as ready descriptions. */
+export type Ask = "scope" | "unlock" | "seq" | "leads" | "leadsWho";
 /** The questions every run asks, in the order it asks them. */
 export const ASK_ORDER: Ask[] = ["scope", "unlock", "seq"];
 /** A piece of work between two questions: one line in the thread, live while it runs, one result line once done. `retry`
@@ -75,7 +81,29 @@ export type Entry =
   /** The send paused on an error (mailbox demo); `fixed` once reconnected. */
   | { id: number; t: "halt"; fixed?: boolean }
   /** The run's last line once it's over: time and credits (PATTERNS 9.18). */
-  | { id: number; t: "closing"; text: string };
+  | { id: number; t: "closing"; text: string }
+  // ---- a Leads session's cards (leads-session.ts, leads-cards.tsx) ----
+  /** Companies the agent found for these filters, with the way into Find companies. */
+  | { id: number; t: "companies"; filters: AgentFilters; notes?: string[]; at?: number }
+  /** Unlock the locked ones of these companies before emailing them: asked first, with the cost (PATTERNS 9.18). */
+  | { id: number; t: "leadsUnlock"; ids: string[]; outcome?: "yes" | "no"; unlocked?: number; cost?: number; at?: number }
+  /** Companies ready to email: the hand-off to New batch with them picked. */
+  | { id: number; t: "batch"; ids: string[]; at?: number }
+  /** The clean-up the agent proposes for the last upload; `originals` keep what Undo puts back. */
+  | {
+      id: number;
+      t: "clean";
+      fixes: CleanFix[];
+      upload: string[];
+      outcome?: "applied" | "skipped" | "undone";
+      applied?: number;
+      originals?: Contact[];
+      at?: number;
+    }
+  // ---- a page answer's card (page-answers.ts): a small table and/or the way to the page ----
+  | { id: number; t: "pageCard"; table?: AnswerTable; link?: AnswerLink; at?: number }
+  /** The answer's follow-ups (Gemini): shown on the latest answer only; a proposal's question stays once answered. */
+  | ({ id: number; t: "pageFollow"; at?: number } & PageFollow);
 
 /** The answer to the unlock question: unlock every locked email, or keep to the ones already unlocked. */
 export type Unlock = "all" | "kept";
@@ -133,6 +161,10 @@ export type RunState = {
   retried: number;
   /** Day 1 rows past today's send limit, queued for tomorrow (limit demo). */
   deferred: number;
+  /** A Leads session ("Run with agent" on a Leads tab), not the outreach job. */
+  leads: LeadsSession | null;
+  /** A question about the page beside the dock (page-answers.ts), not the outreach job. */
+  page: PageSession | null;
 };
 
 export const freshRun = (): RunState => ({
@@ -175,7 +207,13 @@ export const freshRun = (): RunState => ({
   bounce: null,
   retried: 0,
   deferred: 0,
+  leads: null,
+  page: null,
 });
+
+/** The chat's name in the dock, on /agent and in the sidebar: the outreach job's, the Leads session's first ask, or
+ *  the page question asked. */
+export const threadTitle = (s: RunState): string | undefined => (s.job ? TASK_TITLE : (s.leads?.title ?? s.page?.title ?? undefined));
 
 export const scopeOf = (s: RunState): Scope => SCOPES[s.scope ?? "dn"];
 export const seqCount = (s: RunState): 1 | 3 => (s.seq === "one" ? 1 : 3);
@@ -408,13 +446,14 @@ const upper = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 /** The agent's last words, by how the send ended; `lead` goes first in the same message (what just happened). */
 function closingSay(s: RunState, lead?: string) {
+  // The question that used to end here ("Anything else I can do?") is now the what-next block's lead (nextSteps).
   const last = s.deferred
-    ? "Anything else I can do meanwhile?"
+    ? `The rest goes out ${SEND_LIMIT.resets}.`
     : s.gate === "now"
-      ? "That's everything for now. I'll tell you as soon as more hotels reply. Anything else I can do?"
+      ? "That's everything for now. I'll tell you as soon as more hotels reply."
       : s.gate === "schedule"
-        ? `All set: ${day1Word(s)} goes out ${SCHEDULE_AT}. Want to change anything before then?`
-        : "I've kept the campaign as a draft, so nothing has been sent. Want to change anything first?";
+        ? `All set: ${day1Word(s)} goes out ${SCHEDULE_AT}.`
+        : "I've kept the campaign as a draft, so nothing has been sent.";
   return lead ? `${lead}\n\n${last}` : last;
 }
 
@@ -424,7 +463,33 @@ export function finishRun(s: RunState, now: number, lead?: string): RunState {
   const ms = Math.max(0, now - s.startedAt);
   const head = s.deferred ? `${n(s.sent)} of ${n(recipients(s))} sent today · ${n(s.deferred)} queued for ${SEND_LIMIT.resets}` : `Done${s.gate !== "now" ? " · not sent" : ""}`;
   const text = `${head} · ${duration(ms)} · ${s.credits ? `${plural(s.credits, "credit")} used` : "No credits used"}`;
-  return push({ ...s, done: true, endedAt: now }, { t: "say", text: closingSay(s, lead) }, { t: "closing", text });
+  return push({ ...s, done: true, endedAt: now }, { t: "say", text: closingSay(s, lead) }, { t: "closing", text }, nextSteps(s));
+}
+
+/**
+ * What next, once the job is over (designer 2026-11-30, Gemini's follow-ups, as the dock's page answers): actions that
+ * open the real screen where the next step happens, picked by how the send ended. Never something the app can't do.
+ */
+function nextSteps(s: RunState): NewEntry {
+  const go = (key: string, text: string, say: string, label: string, href: string) => ({ key, text, reply: { say, link: { label, href } } });
+  const more = go("more", "Find hotels in another area", "Find companies lists every hotel Saella has; set the area and industry there, or tell me where and I'll start a new task.", "Open Find companies", "/companies");
+  const items =
+    s.gate === "draft"
+      ? [
+          go("draft", "Open the draft campaign", "Your draft is in Campaigns: change the emails or the audience, then send it from there.", "Open Campaigns", "/campaigns"),
+          more,
+        ]
+      : s.gate === "schedule"
+        ? [
+            go("scheduled", "Review the scheduled send", "The send waits in Campaigns until it goes out; you can change the time or the emails before then.", "Open Campaigns", "/campaigns"),
+            more,
+          ]
+        : [
+            go("overview", "Watch opens and replies on Overview", "Overview counts this send with the rest of the week: opens, replies and who wants to meet.", "Open Overview", "/overview?window=7"),
+            go("campaign", "Open the campaign", "The campaign keeps its emails and every batch sent; the follow-ups go out from there.", "Open Campaigns", "/campaigns"),
+            more,
+          ];
+  return { t: "pageFollow", form: "actions", lead: "What would you like to do next?", items };
 }
 
 /** Day 1 is out to everyone (after any retry): the agent proposes Day 4 for its own OK, or the run ends with one email. */

@@ -11,11 +11,20 @@ import {
   InputGroupText,
   InputGroupTextarea,
 } from "@/components/ui/input-group";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { SentFile } from "./data";
 import { FileAttachment, kindOf } from "./file-attachment";
 import {
-  type PromptMenuGroup,
   type PromptMenuItem,
   type PromptMenus,
   PromptMenuPopover,
@@ -28,14 +37,11 @@ import {
 // The agent's composer, in the side panel and on the /agent page: sending, Stop and attachments. Images, PDF, Word and Excel up to 5 MB, for this turn only
 // (PRD-03 AC-AG-A-01/02/04); a pasted image attaches too. Enter sends, Shift+Enter adds a line. With `menus`, `/` opens
 // the commands and `@` the mentions (prompt-menu.tsx).
-// The agent's own composers (with `menus`) follow Beautiful UI's PromptBar (MIT): + opens one menu with Attach a file
-// and the things to mention, a picked "@Name" shows as a chip in the text, a mic dictates where the browser can (Web
+// The agent's own composers (with `menus`) follow Beautiful UI's PromptBar (MIT): a picked "@Name" shows as a chip in the
+// text, a mic dictates where the browser can (Web
 // Speech API), and Send stays neutral until there is something to send. No model picker: Saella has one agent.
 const MAX_BYTES = 5 * 1024 * 1024;
 const ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx";
-const ATTACH: PromptMenuItem = { value: "attach", label: "Attach a file", insert: "", icon: PaperclipIcon };
-/** Untouched, + shows the first few of each kind to mention, like `@` does. */
-const PLUS_PREVIEW = 4;
 
 export function ChatComposer({
   busy,
@@ -50,6 +56,7 @@ export function ChatComposer({
   inline: inlineProp,
   surfaceClassName,
   menus,
+  ghost,
 }: {
   busy: boolean;
   /** e.g. rate limited: say why in the composer's hint. */
@@ -71,6 +78,9 @@ export function ChatComposer({
   surfaceClassName?: string;
   /** Opt-in `/` commands and `@` mentions: the agent's own composers only. */
   menus?: PromptMenus;
+  /** Grey text shown right after what's typed, e.g. an example of what to add ("hotels in Da Nang"); Tab or → at the
+   *  end takes it. The caller decides when it shows (the /agent start, after a job's opening words). */
+  ghost?: string;
 }) {
   const [ownText, setOwnText] = useState("");
   const text = controlledText ?? ownText;
@@ -105,44 +115,37 @@ export function ChatComposer({
   const taId = useId();
   const menuId = useId();
   const getTa = () => document.getElementById(taId) as HTMLTextAreaElement | null;
-  // + : Attach a file and the things to mention, in one menu (PromptBar). Typing closes it.
+  // + : a short menu like Claude's and ChatGPT's (designer 2026-11-30): Attach a file, then one row per kind to mention
+  // (Lists, Campaigns, Templates), each opening its items to the side. The `@` menu in the text is separate.
   const [plusOpen, setPlusOpen] = useState(false);
-  const plusGroups: PromptMenuGroup[] = menus
-    ? [{ heading: "", items: [ATTACH] }, ...menus.mentions.map((g) => ({ ...g, items: g.items.slice(0, PLUS_PREVIEW) }))]
-    : [];
   const [caret, setCaret] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [hl, setHl] = useState({ key: "", value: "" });
   const tokens = menus ? mentionTokens(menus) : [];
-  const token = menus && focused && caret !== null && !plusOpen ? promptToken(text.slice(0, caret)) : null;
-  const groups = plusOpen ? plusGroups : menus && token ? promptMatches(menus, token) : [];
+  const token = menus && focused && caret !== null ? promptToken(text.slice(0, caret)) : null;
+  const groups = menus && token ? promptMatches(menus, token) : [];
   const flat = groups.flatMap((g) => g.items);
-  const menuOpen = plusOpen || (!!token && token.start !== dismissed && flat.length > 0);
-  const menuKey = plusOpen ? "plus" : token ? `${token.kind}${token.start}:${token.query}` : "";
-  const closeMenu = () => (plusOpen ? setPlusOpen(false) : token && setDismissed(token.start));
+  const menuOpen = !!token && token.start !== dismissed && flat.length > 0;
+  const menuKey = token ? `${token.kind}${token.start}:${token.query}` : "";
+  const closeMenu = () => token && setDismissed(token.start);
   const active = (hl.key === menuKey && flat.find((i) => i.value === hl.value)) || flat[0];
   const move = (d: 1 | -1) => {
     const next = flat[(flat.indexOf(active) + d + flat.length) % flat.length];
     setHl({ key: menuKey, value: next.value });
   };
-  const pick = (item: PromptMenuItem) => {
-    if (item === ATTACH) {
-      setPlusOpen(false);
-      fileRef.current?.click();
-      return;
-    }
-    // From +, the mention goes in at the caret (a space before it if the word there isn't done).
-    const at = plusOpen ? (caret ?? text.length) : token?.start;
-    if (at === undefined || (!plusOpen && caret === null)) return;
+  // `fromPlus`: picked in the + menu, it goes in at the caret (a space before it if the word there isn't done); from
+  // the `@` / `/` menu it replaces the token being typed.
+  const pick = (item: PromptMenuItem, fromPlus = false) => {
+    const at = fromPlus ? (caret ?? text.length) : token?.start;
+    if (at === undefined || (!fromPlus && caret === null)) return;
     const before = text.slice(0, at);
-    const after = text.slice(plusOpen ? at : caret!);
-    const lead = plusOpen && before && !/\s$/.test(before) ? " " : "";
+    const after = text.slice(fromPlus ? at : caret!);
+    const lead = fromPlus && before && !/\s$/.test(before) ? " " : "";
     const insert = lead + (after.startsWith(" ") ? item.insert.trimEnd() : item.insert);
     const pos = at + insert.length;
     setText(before + insert + after);
     setCaret(pos);
-    setPlusOpen(false);
     requestAnimationFrame(() => {
       const el = document.getElementById(taId) as HTMLTextAreaElement | null;
       el?.focus();
@@ -214,22 +217,45 @@ export function ChatComposer({
   };
 
   const attachButton = menus ? (
-    <InputGroupButton
-      size="icon-sm"
-      aria-label="Attach a file or mention"
-      aria-haspopup="listbox"
-      aria-expanded={plusOpen}
-      // Focus stays in the textarea, so the arrows and Enter drive the menu.
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        setPlusOpen((o) => !o);
-        if (document.activeElement !== getTa()) getTa()?.focus();
-      }}
-      disabled={busy || Boolean(disabled)}
-      className={cn("text-muted-foreground hover:text-foreground", plusOpen && "bg-muted text-foreground")}
-    >
-      <PlusIcon className={cn("transition-transform duration-200 ease-emphasized motion-reduce:transition-none", plusOpen && "rotate-45")} />
-    </InputGroupButton>
+    <DropdownMenu open={plusOpen} onOpenChange={setPlusOpen}>
+      <DropdownMenuTrigger asChild>
+        <InputGroupButton
+          size="icon-sm"
+          aria-label="Add a file or something to mention"
+          disabled={busy || Boolean(disabled)}
+          className={cn("text-muted-foreground hover:text-foreground", plusOpen && "bg-muted text-foreground")}
+        >
+          <PlusIcon className={cn("transition-transform duration-200 ease-emphasized motion-reduce:transition-none", plusOpen && "rotate-45")} />
+        </InputGroupButton>
+      </DropdownMenuTrigger>
+      {/* Back to the text after a pick (pick() puts the caret after the mention), not to the + button. */}
+      <DropdownMenuContent align="start" className="w-56" onCloseAutoFocus={(e) => e.preventDefault()}>
+        <DropdownMenuItem onSelect={() => fileRef.current?.click()}>
+          <PaperclipIcon />
+          Attach a file
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {menus.mentions.map((g) => {
+          const Icon = g.items[0]?.icon;
+          return (
+            <DropdownMenuSub key={g.heading}>
+              <DropdownMenuSubTrigger disabled={!g.items.length}>
+                {Icon && <Icon />}
+                {g.heading}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-h-72 w-60 overflow-y-auto">
+                {g.items.map((i) => (
+                  <DropdownMenuItem key={i.value} onSelect={() => pick(i, true)}>
+                    {i.icon && <i.icon />}
+                    <span className="truncate">{i.label}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   ) : (
     <InputGroupButton
       size="icon-sm"
@@ -304,6 +330,7 @@ export function ChatComposer({
         </InputGroupAddon>
       )}
       {menus && <MentionChips textareaId={taId} text={text} tokens={tokens} />}
+      {ghost && !menuOpen && <GhostText textareaId={taId} text={text} ghost={ghost} />}
       <InputGroupTextarea
         ref={textareaRef}
         id={taId}
@@ -319,7 +346,6 @@ export function ChatComposer({
         onChange={(e) => {
           setText(e.target.value);
           setCaret(e.target.selectionStart);
-          setPlusOpen(false);
           if (!promptToken(e.target.value.slice(0, e.target.selectionStart))) setDismissed(null);
         }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
@@ -351,6 +377,14 @@ export function ChatComposer({
               return;
             }
           }
+          // The grey example after the text: Tab, or → at the very end, takes it.
+          const ta = e.currentTarget;
+          const atEnd = ta.selectionStart === text.length && ta.selectionEnd === text.length;
+          if (ghost && !menuOpen && atEnd && (e.key === "Tab" || e.key === "ArrowRight") && !e.shiftKey) {
+            e.preventDefault();
+            setText(text + ghost);
+            return;
+          }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             send();
@@ -378,14 +412,13 @@ export function ChatComposer({
   return (
     <PromptMenuPopover
       open={menuOpen}
-      kind={plusOpen ? "mention" : (token?.kind ?? "command")}
+      kind={token?.kind ?? "command"}
       groups={groups}
       active={active?.value ?? ""}
       menuId={menuId}
       onActive={(value) => setHl({ key: menuKey, value })}
-      onPick={pick}
+      onPick={(i) => pick(i)}
       onClose={closeMenu}
-      footer={plusOpen ? "Or type @ to mention, / for a command" : undefined}
     >
       {box}
     </PromptMenuPopover>
@@ -408,10 +441,43 @@ function MentionChips({ textareaId, text, tokens }: { textareaId: string; text: 
   const ref = useRef<HTMLDivElement>(null);
   const runs = splitMentions(text, tokens);
   const any = runs.some((r) => r.mention);
+  useMirror(ref, textareaId, any, text);
+  if (!any) return null;
+  return (
+    <div ref={ref} aria-hidden className="pointer-events-none absolute box-border overflow-hidden break-words whitespace-pre-wrap text-transparent">
+      {runs.map((r, i) =>
+        r.mention ? (
+          <span key={i} className="rounded-sm bg-foreground/7 ring-2 ring-foreground/7">
+            {r.text}
+          </span>
+        ) : (
+          r.text
+        )
+      )}
+      {"​"}
+    </div>
+  );
+}
+
+/** The grey example after the typed text, on the same kind of mirror: the typed part transparent, then the example
+ *  and a small "Tab" key. */
+function GhostText({ textareaId, text, ghost }: { textareaId: string; text: string; ghost: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useMirror(ref, textareaId, true, text);
+  return (
+    <div ref={ref} aria-hidden className="pointer-events-none absolute box-border overflow-hidden break-words whitespace-pre-wrap text-transparent">
+      {text}
+      <span className="text-subtle-foreground">{ghost}</span>
+    </div>
+  );
+}
+
+/** Keeps a mirror `ref` on the textarea's box and type (position, size, padding, font, scroll). */
+function useMirror(ref: React.RefObject<HTMLDivElement | null>, textareaId: string, on: boolean, text: string) {
   useLayoutEffect(() => {
     const ta = document.getElementById(textareaId) as HTMLTextAreaElement | null;
     const el = ref.current;
-    if (!ta || !el || !any) return;
+    if (!ta || !el || !on) return;
     const sync = () => {
       const cs = getComputedStyle(ta);
       for (const k of MIRRORED) el.style.setProperty(k, cs.getPropertyValue(k));
@@ -429,22 +495,7 @@ function MentionChips({ textareaId, text, tokens }: { textareaId: string; text: 
       ro.disconnect();
       ta.removeEventListener("scroll", sync);
     };
-  }, [textareaId, any, text]);
-  if (!any) return null;
-  return (
-    <div ref={ref} aria-hidden className="pointer-events-none absolute box-border overflow-hidden break-words whitespace-pre-wrap text-transparent">
-      {runs.map((r, i) =>
-        r.mention ? (
-          <span key={i} className="rounded-sm bg-foreground/7 ring-2 ring-foreground/7">
-            {r.text}
-          </span>
-        ) : (
-          r.text
-        )
-      )}
-      {"\u200b"}
-    </div>
-  );
+  }, [ref, textareaId, on, text]);
 }
 const MIRRORED = [
   "font-family",

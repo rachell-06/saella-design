@@ -49,25 +49,40 @@ type Head = {
  *  because they open something; cards that ask for an OK stay flat with a hairline. One
  *  action at the foot: "Open …" shows the object in full in the detail panel on the left of /agent (PATTERNS 9.19). */
 function ResultCard({ head, children }: { head: Head; children?: React.ReactNode }) {
-  const Icon = head.icon;
   return (
-    <section aria-label={head.label} className="flex flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-card transition-[translate,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-raise motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+    <ResultShell {...head} footer={<OpenLink card={head.kind}>{head.view}</OpenLink>}>
+      {children}
+    </ResultShell>
+  );
+}
+
+/** The result card's frame, for any object the agent made or found (the outreach run's cards, a Leads session's
+ *  companies): the icon tile, the title with its number, the muted meta line, the preview, one action at the foot. */
+export function ResultShell({
+  icon: Icon,
+  title,
+  meta,
+  badge,
+  label,
+  footer,
+  children,
+}: Pick<Head, "icon" | "title" | "meta" | "badge" | "label"> & { footer?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <section aria-label={label} className="flex flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-card transition-[translate,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-raise motion-reduce:transition-none motion-reduce:hover:translate-y-0">
       <header className="flex items-start gap-3 p-3">
         <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-lg border text-muted-foreground">
           <Icon className="size-4" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium tabular-nums">
-            <span className="truncate">{head.title}</span>
-            {head.badge}
+            <span className="truncate">{title}</span>
+            {badge}
           </h3>
-          {head.meta && <p className="truncate text-sm text-muted-foreground tabular-nums">{head.meta}</p>}
+          {meta && <p className="truncate text-sm text-muted-foreground tabular-nums">{meta}</p>}
         </div>
       </header>
       {children && <div className="border-t">{children}</div>}
-      <footer className="border-t px-3 py-2.5">
-        <OpenLink card={head.kind}>{head.view}</OpenLink>
-      </footer>
+      {footer && <footer className="border-t px-3 py-2.5">{footer}</footer>}
     </section>
   );
 }

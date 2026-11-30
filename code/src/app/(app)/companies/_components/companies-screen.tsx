@@ -11,13 +11,9 @@ import { PageHeader } from "@/components/layout/page-header";
 import { FilterChips } from "@/components/saella/filter-popover";
 import { Hint } from "@/components/saella/hint";
 import { SelectionBar } from "@/components/saella/selection-bar";
-import { AgentRunBar } from "@/components/saella/agent-run-bar";
-import { type LeadsTask, LeadsAgentMenu } from "@/components/features/leads-agent-menu";
+import { LeadsAgentButton } from "@/components/features/leads-agent-button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import { TopUpDialog } from "@/components/features/top-up-dialog";
-import { useAgentRun } from "@/lib/use-agent-run";
-import { type AgentFilters, STEP_MS, commonFilters, describeSearch, findCompaniesHref, looksLikeDescription } from "@/lib/mock/lead-agent";
-import { creditsUsd } from "@/lib/mock/pricing";
+import { type AgentFilters, describeSearch, looksLikeDescription, toCompanyQuery } from "@/lib/mock/lead-agent";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,10 +24,10 @@ import { CompaniesTable, type CompaniesTableHandle } from "./companies-table";
 import { CompanySheet } from "./company-sheet";
 import { DescribeOffer } from "./describe-offer";
 import { FiltersPopover } from "./filters-popover";
-import { type Company, companies as allCompanies, inFounded } from "@/lib/mock/companies";
+import { type Company, matchCompanies } from "@/lib/mock/companies";
 import { ExportDialog } from "./export-dialog";
 import { type UnlockAsk, UnlockDialog } from "@/components/features/unlock-dialog";
-import { hasContact, quoteUnlock, unlockCompanies, useUnlocks } from "@/lib/mock/unlocks";
+import { quoteUnlock, unlockCompanies, useUnlocks } from "@/lib/mock/unlocks";
 import { readCreditBalance } from "@/lib/mock/credits";
 import {
   DEFAULT_FILTERS,
@@ -57,18 +53,23 @@ import {
 // unlock one company at once; a selection gets "Unlock · N credits", priced and confirmed first. Already unlocked
 // costs nothing; short of credits → nothing unlocked, "Not enough credits" tops up in place (PATTERNS 9.18).
 // Preview: ?state=low-credits (balance 5), ?state=no-unlocks.
-// In-tab agent (PATTERNS 9.20, lib/mock/lead-agent.ts): one way in, "Run with agent" at the end of the tab row
-// (LeadsAgentMenu): describe → filters (marked chips, one Undo), email the selection (unlock, asked first → New batch),
-// find more like the unlocked ones (shared filters → Find companies). The search box still offers a typed description
-// as filters. Another tab's pick arrives as ?task=describe|email|more (&text=) and runs here once. ?by=agent marks the
-// URL's filters as the agent's.
+// Agent (PATTERNS 9.20): "Run with agent" at the end of the tab row opens the agent dock with a new chat about this tab
+// and its selection (LeadsAgentButton); results come back as cards in that chat, whose "Open in Find companies" links
+// here with ?by=agent, which marks the URL's filters as the agent's (one Undo). The search box offers a typed
+// description as filters (DescribeOffer).
 
 const NO_ROWS: Company[] = [];
 const NO_UNLOCKS: ReadonlySet<string> = new Set();
 
 /** "all" = Leads › Find companies (/companies); "unlocked" = Leads › Unlocked (/companies/unlocked): the same
- *  search and table, limited to companies the workspace has unlocked. */
+ *  search and table, limited to companies the workspace has unlocked. The screen starts from the URL's filters, so a
+ *  new URL (the agent's "Open in Find companies" from the dock, on this same page) starts it again. */
 export function CompaniesScreen({ view = "all" }: { view?: "all" | "unlocked" }) {
+  const key = useSearchParams().toString();
+  return <CompaniesView key={key} view={view} />;
+}
+
+function CompaniesView({ view }: { view: "all" | "unlocked" }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -112,9 +113,6 @@ export function CompaniesScreen({ view = "all" }: { view?: "all" | "unlocked" })
   // Preview ?state=no-unlocks: a workspace that hasn't unlocked anything yet (the empty Unlocked view).
   const unlocked = previewState === "no-unlocks" ? NO_UNLOCKS : storedUnlocked;
   const balance = previewState === "low-credits" ? 5 : storedBalance;
-  const run = useAgentRun();
-  const [runKind, setRunKind] = useState<RunKind | null>(null);
-  const [topUp, setTopUp] = useState(false);
   // Describe instead of filter: the agent reads the box once typing pauses (Find companies only).
   const [readQuery, setReadQuery] = useState(query);
   useEffect(() => {
@@ -126,7 +124,6 @@ export function CompaniesScreen({ view = "all" }: { view?: "all" | "unlocked" })
   const offer =
     described && readQuery === query && dismissedFor !== query && looksLikeDescription(query, described) ? described : null;
   const searchAnchor = useRef<HTMLDivElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
 
   const search: Search = { query, filters };
   const matches = useMemo(() => filterCompanies({ query, filters }), [filters, query]);
@@ -210,93 +207,6 @@ export function CompaniesScreen({ view = "all" }: { view?: "all" | "unlocked" })
     setAsk({ kind: "confirm", cost: q.cost, balance, ...details });
   };
 
-  // Find companies › "Email these": unlock the ones with an email (asked first, cost and balance after), then New batch
-  // with them picked. Lists aren't a Saella object (decisions.md "Leads › Contacts"), so the hand-over is the picks.
-  const startEmail = () => {
-    const q = quoteUnlock(selected, unlocked);
-    const targets = selected.filter(hasContact);
-    const ids = targets.map((c) => c.id).join(",");
-    setRunKind({ kind: "email", count: targets.length, cost: q.cost, noEmail: q.nothingToUnlock, selection });
-    setSelection({});
-    run.start([
-      ...(q.cost > 0
-        ? [
-            {
-              title: `Unlock ${countOf(q.fresh.length)}`,
-              ms: STEP_MS,
-              gate: true,
-              run: () => unlockCompanies(q.fresh, readCreditBalance()),
-            },
-          ]
-        : []),
-      { title: "Open New batch", ms: STEP_MS, run: () => router.push(`/batches/new?companies=${ids}`) },
-    ], "Email the selected companies");
-  };
-  // Unlocked › "Find more like these": the selection, or the whole list on screen.
-  const startMoreLike = () => {
-    const group = selected.length > 0 ? selected : rows;
-    let found: AgentFilters | null = null;
-    setRunKind({ kind: "more", count: group.length, selection });
-    setSelection({});
-    run.start([
-      { title: `Read ${countOf(group.length)}`, ms: STEP_MS, run: () => void (found = commonFilters(group)) },
-      { title: "Find what they share", ms: STEP_MS, run: () => found !== null },
-      {
-        title: "Open Find companies",
-        ms: STEP_MS,
-        run: () => {
-          if (found) router.push(findCompaniesHref(found));
-        },
-      },
-    ], "Find similar companies");
-  };
-  /** Close the run. Nothing done (cancelled, stopped, failed): the selection comes back as it was. */
-  const endRun = () => {
-    if (runKind && run.phase !== "done" && !(runKind.kind === "email" && runKind.cost > 0 && run.steps[0]?.status === "done"))
-      setSelection(runKind.selection);
-    run.reset();
-    setRunKind(null);
-  };
-  /** The header menu's describe field: filters straight away when the text reads as filters, else into the search
-   *  box, where the offer says what couldn't be used. Empty: the search box takes the caret. */
-  const describe = (text?: string) => {
-    const d = text ? describeSearch(text) : null;
-    if (d?.mapped) {
-      const next: Search = { query: "", filters: toFilters(d.filters) };
-      setAgentChange({ before: { query: "", filters }, marks: marksOf(next), notes: d.notes });
-      applySearch(next);
-      return;
-    }
-    if (text) {
-      setDismissedFor(null);
-      setQuery(text);
-    }
-    window.setTimeout(() => searchInput.current?.focus(), 0);
-  };
-  const runTask = (task: LeadsTask, text?: string) => {
-    if (task === "describe") describe(text);
-    else if (task === "email") startEmail();
-    else if (task === "more") startMoreLike();
-  };
-  // A task picked on another Leads tab: run it once on arrival, then drop it from the URL.
-  // A tick after mount (not during hydration); cleared and re-armed by Strict Mode, so it runs once.
-  const arrivedTask = params.get("task") as LeadsTask | null;
-  useEffect(() => {
-    if (!arrivedTask) return;
-    const t = window.setTimeout(() => {
-      const text = params.get("text") ?? undefined;
-      const rest = new URLSearchParams(params.toString());
-      rest.delete("task");
-      rest.delete("text");
-      const qs = rest.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-      if (arrivedTask === "describe" && view === "all") describe(text);
-      else if (arrivedTask === "more" && view === "unlocked" && rows.length > 0) startMoreLike();
-    }, 0);
-    return () => window.clearTimeout(t);
-    // Once per arrival; the handlers read this render's rows and filters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [arrivedTask]);
 
   const columns = createCompaniesColumns({
     unlocked,
@@ -323,13 +233,8 @@ export function CompaniesScreen({ view = "all" }: { view?: "all" | "unlocked" })
       <PageHeader title={LEADS_TITLE} description={LEADS_DESCRIPTION} />
       <LeadsTabs
         action={
-          <LeadsAgentMenu
-            tab={view === "unlocked" ? "unlocked" : "find"}
-            selected={selected.length}
-            selectedWithEmail={selected.filter(hasContact).length}
-            listed={rows.length}
-            busy={run.active}
-            onRun={runTask}
+          <LeadsAgentButton
+            context={{ tab: view === "unlocked" ? "unlocked" : "find", selected: selected.map((c) => c.id), listed: rows.map((c) => c.id) }}
           />
         }
       />
@@ -348,7 +253,6 @@ export function CompaniesScreen({ view = "all" }: { view?: "all" | "unlocked" })
                     <SearchIcon className="size-3.5" />
                   </InputGroupAddon>
                   <InputGroupInput
-                    ref={searchInput}
                     type="search"
                     className="h-7"
                     aria-label={view === "all" ? "Search or describe companies" : "Search companies"}
@@ -541,7 +445,7 @@ export function CompaniesScreen({ view = "all" }: { view?: "all" | "unlocked" })
 
       {/* Selection actions float under the table: a flex child below the card, so the card shrinks and its paging row
           is never covered. */}
-      {selected.length > 0 && !run.active && (
+      {selected.length > 0 && (
         <SelectionBar count={selected.length} label="Selected companies" onClear={() => setSelection({})}>
           {view === "all" ? (
             <>
@@ -567,31 +471,6 @@ export function CompaniesScreen({ view = "all" }: { view?: "all" | "unlocked" })
           )}
         </SelectionBar>
       )}
-      {run.active && runKind && (
-        <AgentRunBar
-          label={runKind.kind === "email" ? "Agent: email the selected companies" : "Agent: find similar companies"}
-          steps={run.steps}
-          onStop={run.phase === "running" ? run.stop : undefined}
-        >
-          <RunRow
-            run={run}
-            kind={runKind}
-            balance={balance}
-            onTopUp={() => setTopUp(true)}
-            onClose={endRun}
-            onViewUnlocked={() => {
-              endRun();
-              router.push("/companies/unlocked");
-            }}
-          />
-        </AgentRunBar>
-      )}
-      <TopUpDialog
-        open={topUp}
-        onOpenChange={setTopUp}
-        need={runKind?.kind === "email" ? Math.max(0, runKind.cost - balance) : 0}
-        balance={balance}
-      />
 
       <CompanySheet
         company={open}
@@ -611,120 +490,10 @@ export function CompaniesScreen({ view = "all" }: { view?: "all" | "unlocked" })
 }
 
 type AgentChange = { before: Search; marks: Record<string, string>; notes: string[] };
-/** The run under the table, and the selection it started from (given back when nothing was done). */
-type RunKind = ({ kind: "email"; count: number; cost: number; noEmail: number } | { kind: "more"; count: number }) & {
-  selection: RowSelectionState;
-};
-
-const countOf = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "company" : "companies"}`;
 
 /** Chip key → value, for the chips the agent set (a chip keeps the mark while its value is the agent's). */
 function marksOf(s: Search) {
   return Object.fromEntries(activeFilters(s).map((a) => [a.key, a.value]));
-}
-
-/** The agent's filters on the screen's model: status left alone stays the Active default. */
-function toFilters(f: AgentFilters): Filters {
-  return {
-    ...DEFAULT_FILTERS,
-    country: f.country,
-    isic: [...f.isic],
-    founded: f.founded,
-    quality: [...f.quality],
-    status: f.status === undefined ? DEFAULT_STATUS : f.status === "any" ? undefined : f.status,
-  };
-}
-
-/** The row under the run's steps: the OK it waits for (with the cost), or how it ended. */
-function RunRow({
-  run,
-  kind,
-  balance,
-  onTopUp,
-  onClose,
-  onViewUnlocked,
-}: {
-  run: ReturnType<typeof useAgentRun>;
-  kind: RunKind;
-  balance: number;
-  onTopUp: () => void;
-  onClose: () => void;
-  onViewUnlocked: () => void;
-}) {
-  const close = (
-    <Button variant="ghost" size="sm" className="ml-auto" onClick={onClose}>
-      Close
-    </Button>
-  );
-  if (run.phase === "waiting" && kind.kind === "email") {
-    const n = (x: number) => x.toLocaleString("en-US");
-    const credits = `${n(kind.cost)} ${kind.cost === 1 ? "credit" : "credits"}`;
-    if (kind.cost > balance)
-      return (
-        <>
-          <p className="tabular-nums">
-            Not enough credits: needs {n(kind.cost)}, you have {n(balance)}.
-          </p>
-          <span className="ml-auto flex gap-2">
-            <Button variant="ghost" size="sm" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button size="sm" onClick={onTopUp}>
-              Top up credits
-            </Button>
-          </span>
-        </>
-      );
-    return (
-      <>
-        <p className="tabular-nums">
-          Costs <span className="font-medium">{credits}</span>
-          <span className="text-muted-foreground"> ({creditsUsd(kind.cost)})</span>
-          {kind.noEmail > 0 && <span className="text-muted-foreground"> · {n(kind.noEmail)} with no email skipped</span>}
-        </p>
-        <span className="ml-auto flex gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button size="sm" onClick={run.approve}>
-            Unlock and continue
-          </Button>
-        </span>
-      </>
-    );
-  }
-  if (run.phase === "stopped") {
-    const unlockedFirst = kind.kind === "email" && kind.cost > 0 && run.steps[0]?.status === "done";
-    return (
-      <>
-        <p>{unlockedFirst ? "Stopped after the unlock." : "Stopped. Nothing was changed."}</p>
-        {unlockedFirst && (
-          <Button variant="outline" size="sm" className="ml-auto" onClick={onViewUnlocked}>
-            View unlocked
-          </Button>
-        )}
-        {unlockedFirst ? (
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            Close
-          </Button>
-        ) : (
-          close
-        )}
-      </>
-    );
-  }
-  if (run.phase === "failed")
-    return (
-      <>
-        <p>
-          {kind.kind === "email"
-            ? "Not enough credits. Nothing was unlocked."
-            : "Too little in common. Select a closer group."}
-        </p>
-        {close}
-      </>
-    );
-  return null;
 }
 
 /** This URL without the preview ?state=. */
@@ -735,18 +504,12 @@ function withoutState(pathname: string, params: URLSearchParams) {
   return qs ? `${pathname}?${qs}` : pathname;
 }
 
-/** Filters run before the table (patterns §1), so the agent and the URL share one matcher. */
+/** Filters run before the table (patterns §1), through the one matcher the agent's counts use too. */
 function filterCompanies({ query, filters }: Search) {
-  const q = query.trim().toLowerCase();
-  return allCompanies.filter((c) => {
-    if (q && ![c.name, c.representative ?? "", c.registrationNo, c.email ?? ""].some((f) => f.toLowerCase().includes(q))) return false;
-    if (filters.country && c.country !== filters.country) return false;
-    if (filters.isic.length && !filters.isic.includes(c.isic)) return false;
-    if (filters.status && c.status !== filters.status) return false;
-    if (!inFounded(filters.founded, c.incorporatedOn)) return false;
-    if (filters.quality.includes("email") && !c.email) return false;
-    if (filters.quality.includes("phone") && !c.phone) return false;
-    if (filters.quality.includes("fdi") && !c.fdi) return false;
-    return true;
-  });
+  return matchCompanies({ query, ...filters });
+}
+
+/** The agent's filters on the screen's model (lead-agent.ts toCompanyQuery: status left alone stays Active). */
+function toFilters(f: AgentFilters): Filters {
+  return toCompanyQuery(f);
 }

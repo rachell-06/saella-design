@@ -1,19 +1,28 @@
-// The in-tab agent on Leads (agent-first, approach 2; PATTERNS 9.20): the agent works inside each tab and its output
-// lands in the tab's own controls, not in a chat. Mocked in the front end, deterministic:
+// The Leads agent (agent-first, approach 2; PATTERNS 9.20): "Run with agent" on a Leads tab starts a chat in the agent
+// dock, and its answers come back as cards in that chat (app/(app)/agent/_components/leads-session.ts). Mocked in the
+// front end, deterministic:
 // - describeSearch: a plain-language description → Find companies' real filters (Apollo "describe your audience").
-// - commonFilters: what a group of unlocked companies share → filters for "Find more like these".
+// - commonFilters: what a group of unlocked companies share → filters for "Find similar companies".
 // - checkUpload: duplicates, malformed emails and missing names in the contacts just uploaded → proposed fixes.
-// - STEP_MS: how long each mocked step runs, slow enough to follow.
 // Saella has no per-lead reasons, sources, job titles or fit scores: nothing here invents them.
 // Backend: describeSearch and commonFilters are one agent call each (registry fields only: country, ISIC, status,
 // founded, data); checkUpload is the import preflight (PRD Contacts: invalid, typo, role addresses) run on saved rows.
 
 import { useSyncExternalStore } from "react";
-import { type Company, FOUNDED, ISIC, type CountryCode, ageYears, countryLabel, foundedLabel, isicLabel } from "@/lib/mock/companies";
-import type { Contact } from "@/lib/mock/contacts";
-
-/** One mocked step of an agent run. */
-export const STEP_MS = 1200;
+import {
+  type Company,
+  type CompanyQuery,
+  DEFAULT_COMPANY_STATUS,
+  FOUNDED,
+  ISIC,
+  type CountryCode,
+  ageYears,
+  countryLabel,
+  foundedLabel,
+  isicLabel,
+  matchCompanies,
+} from "@/lib/mock/companies";
+import { type Contact, getContacts, normalizeTags, removeContacts, updateContacts } from "@/lib/mock/contacts";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Describe → filters
@@ -198,10 +207,11 @@ export function describeSearch(input: string): Described {
   if (unknown.length) notes.push(`No filter for “${unknown.join(" ")}”`);
 
   const mapped = Boolean(filters.country || filters.isic.length || filters.status || filters.founded || filters.quality.length);
-  return { filters, mapped, notes, summary: summarize(filters) };
+  return { filters, mapped, notes, summary: filtersSummary(filters) };
 }
 
-function summarize(f: AgentFilters) {
+/** "Hotels & resorts · Vietnam · Founded 2016 or later": the filters in reading order. */
+export function filtersSummary(f: AgentFilters) {
   const parts: string[] = [];
   if (f.isic.length) parts.push(f.isic.length > 2 ? `${isicLabel(f.isic[0])} +${f.isic.length - 1}` : f.isic.map(isicLabel).join(", "));
   if (f.country) parts.push(countryLabel(f.country));
@@ -258,10 +268,27 @@ export function commonFilters(rows: Company[]): AgentFilters | null {
   return out.country || out.isic.length || out.founded || out.quality.length > 1 ? out : null;
 }
 
+/** The agent's filters as a registry search: status left alone stays the Active default, "any" lists every status. */
+export function toCompanyQuery(f: AgentFilters): CompanyQuery {
+  return {
+    country: f.country,
+    isic: [...f.isic],
+    founded: f.founded,
+    quality: [...f.quality],
+    status: f.status === undefined ? DEFAULT_COMPANY_STATUS : f.status === "any" ? undefined : f.status,
+  };
+}
+
+/** What Find companies lists for these filters: the matches not unlocked yet (unlocked ones are on Unlocked). */
+export function agentMatches(f: AgentFilters, unlocked: ReadonlySet<string>) {
+  return matchCompanies(toCompanyQuery(f)).filter((c) => !unlocked.has(c.id));
+}
+
 /** Find companies' URL for these filters, marked as set by the agent (the screen shows them with Undo). */
 export function findCompaniesHref(f: AgentFilters) {
   const q = new URLSearchParams();
   if (f.country) q.set("country", f.country);
+  if (f.status) q.set("status", f.status);
   if (f.isic.length) q.set("isic", f.isic.join(","));
   if (f.founded) q.set("founded", f.founded);
   if (f.quality.length) q.set("data", f.quality.join(","));
@@ -338,9 +365,34 @@ export function checkUpload(upload: Contact[], book: Contact[]): CleanFix[] {
   return fixes;
 }
 
+/**
+ * Apply the fixes the user kept: a duplicate folds into the contact kept (its tags, its blanks filled) and goes; a
+ * mistyped address and a missing name are set. Returns the contacts as they were, for Undo (restoreContacts).
+ */
+export function applyCleanFixes(kept: CleanFix[]): Contact[] {
+  const touched = new Set(kept.flatMap((f) => (f.kind === "duplicate" ? [f.contact.id, f.into.id] : [f.contact.id])));
+  const originals = getContacts().filter((c) => touched.has(c.id));
+  for (const f of kept) {
+    if (f.kind === "duplicate") {
+      const drop = f.contact;
+      updateContacts([f.into.id], (c) => ({
+        ...c,
+        firstName: c.firstName || drop.firstName,
+        lastName: c.lastName || drop.lastName,
+        position: c.position || drop.position,
+        phone: c.phone || drop.phone,
+        tags: normalizeTags([...c.tags, ...drop.tags]),
+      }));
+      removeContacts([drop.id]);
+    } else if (f.kind === "email") updateContacts([f.contact.id], (c) => ({ ...c, email: f.email }));
+    else updateContacts([f.contact.id], (c) => ({ ...c, firstName: f.firstName, lastName: f.lastName }));
+  }
+  return originals;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
-// This session's last upload: the contacts "Clean this upload" checks. Kept outside Self-upload so the Leads agent
-// menu on the other tabs knows whether there is one (backend: the last import job of this user).
+// This session's last upload: the contacts "Clean this upload" checks. Kept outside Self-upload so the agent knows
+// whether there is one from any Leads tab (backend: the last import job of this user).
 
 let sessionUpload: readonly string[] | null = null;
 const uploadListeners = new Set<() => void>();

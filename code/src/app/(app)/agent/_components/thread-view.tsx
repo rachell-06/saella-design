@@ -24,6 +24,8 @@ import { ChoiceShell } from "./choice-card";
 import { SourceChips } from "./context-cards";
 import { FollowUpCard, GateCard, QuyNhonCard, RestCard, UnlockAsk } from "./gate-card";
 import { BounceCard, MailboxCard } from "./issue-cards";
+import { BatchCard, CleanCard, CompaniesCard, LeadsAsk, LeadsUnlockCard, LeadsWhoAsk } from "./leads-cards";
+import { PageCard, PageFollowView } from "./page-cards";
 import { PointsLine, ReplyCard, ResultCardView } from "./result-cards";
 import { AGENT_MENUS } from "./prompt-menus";
 import { ASK_ORDER, type AltRow, type Entry, suggestions } from "./run-model";
@@ -366,7 +368,8 @@ function ago(at: number, now: number) {
 
 /** The quiet line under the floating composer (Gemini's "Gemini can make mistakes"), designer 2026-11-27. */
 export function ComposerNote() {
-  return <p className="text-center text-xs text-muted-foreground">The agent can make mistakes. It asks before it spends credits or sends.</p>;
+  // One line even in the dock (designer 2026-11-30).
+  return <p className="truncate text-center text-xs text-muted-foreground">Can make mistakes. Asks before spending or sending.</p>;
 }
 
 /** "Edit" on a message of the user's: puts its words back in the chat's composer (the page's or the dock's). */
@@ -530,6 +533,17 @@ function EntryView({ e, run, live, follow }: { e: Entry; run: AgentRun; live: bo
   if (e.t === "qn") body = <QuyNhonCard s={s} onAnswer={run.quyNhon} />;
   if (e.t === "bounce") body = <BounceCard s={s} outcome={e.outcome} cost={e.cost} onDecide={run.decideBounce} />;
   if (e.t === "halt") body = <MailboxCard s={s} fixed={e.fixed} onReconnect={run.reconnect} />;
+  if (e.t === "companies") body = <CompaniesCard e={e} />;
+  if (e.t === "batch") body = <BatchCard e={e} />;
+  if (e.t === "leadsUnlock") body = <LeadsUnlockCard e={e} onDecide={(yes) => run.decideLeadsUnlock(e.id, yes)} />;
+  if (e.t === "clean") body = <CleanCard e={e} onDecide={(kept) => run.decideClean(e.id, kept)} onUndo={() => run.undoClean(e.id)} />;
+  if (e.t === "pageCard") body = <PageCard e={e} />;
+  if (e.t === "pageFollow") {
+    // Held back until the answer before it has streamed in (useStream: about 4ms a character).
+    const said = s.feed.findLast((x) => x.t === "say" && x.id < e.id);
+    const delay = fresh && said?.t === "say" ? Math.min(2500, said.text.length * 4) + 150 : 0;
+    body = <PageFollowView e={e} lead={<Inline text={e.lead} />} latest={e.id === s.feed.at(-1)?.id} delay={delay} onPick={run.followPage} />;
+  }
   if (e.t === "closing")
     body = (
       <p className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums">
@@ -562,6 +576,9 @@ function EntryView({ e, run, live, follow }: { e: Entry; run: AgentRun; live: bo
 export function AskCard({ run }: { run: AgentRun }) {
   const { s } = run;
   if (!s.ask || s.dismissed || s.mode !== "run") return null;
+  // A Leads session asks one thing: which task (leads-cards.tsx).
+  if (s.ask === "leads") return <LeadsAsk run={run} />;
+  if (s.ask === "leadsWho") return <LeadsWhoAsk run={run} />;
   const onOther = (text: string) => run.answerText(text, "pill");
   // The run always asks the same three, in this order: each card says where it sits ("2 / 3").
   const step = { at: ASK_ORDER.indexOf(s.ask) + 1, of: ASK_ORDER.length };

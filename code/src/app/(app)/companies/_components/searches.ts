@@ -1,4 +1,4 @@
-import { STATUSES, countryLabel, foundedLabel, isicLabel } from "@/lib/mock/companies";
+import { DEFAULT_COMPANY_STATUS, STATUSES, countryLabel, foundedLabel, isicLabel } from "@/lib/mock/companies";
 
 // Filter model for Leads › Find companies and Unlocked.
 
@@ -22,7 +22,7 @@ export const EMPTY_FILTERS: Filters = { isic: [], quality: [] };
 /** Leads › Find companies and Unlocked start on Active companies. It is the default, so it shows no chip and
  *  doesn't count on the Filter button; Clear all and removing the Status chip come back to it.
  *  "Any status" (status undefined, ?status=any) lists them all and shows as "Status: Any", counted like any filter. */
-export const DEFAULT_STATUS = "active";
+export const DEFAULT_STATUS = DEFAULT_COMPANY_STATUS;
 export const DEFAULT_FILTERS: Filters = { ...EMPTY_FILTERS, status: DEFAULT_STATUS };
 
 /** One chip per active filter value, in toolbar order. `key` is what `withoutFilter` removes. The search is no chip:

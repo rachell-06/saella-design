@@ -306,6 +306,36 @@ export function inFounded(value: string | undefined, incorporatedOn: string) {
   return true;
 }
 
+/** Find companies and Unlocked start on Active companies (searches.ts DEFAULT_STATUS). */
+export const DEFAULT_COMPANY_STATUS = "active";
+
+/** One search over the registry: the search box (name, representative, tax code, email) and the filters. `status`
+ *  undefined = any status. */
+export type CompanyQuery = {
+  query?: string;
+  country?: string;
+  isic: string[];
+  status?: string;
+  founded?: string;
+  quality: ("email" | "phone" | "fdi")[];
+};
+
+/** The one matcher behind Find companies, Unlocked and the agent's counts, so they always agree. */
+export function matchCompanies(f: CompanyQuery) {
+  const q = (f.query ?? "").trim().toLowerCase();
+  return companies.filter((c) => {
+    if (q && ![c.name, c.representative ?? "", c.registrationNo, c.email ?? ""].some((x) => x.toLowerCase().includes(q))) return false;
+    if (f.country && c.country !== f.country) return false;
+    if (f.isic.length && !f.isic.includes(c.isic)) return false;
+    if (f.status && c.status !== f.status) return false;
+    if (!inFounded(f.founded, c.incorporatedOn)) return false;
+    if (f.quality.includes("email") && !c.email) return false;
+    if (f.quality.includes("phone") && !c.phone) return false;
+    if (f.quality.includes("fdi") && !c.fdi) return false;
+    return true;
+  });
+}
+
 // Masking as the registry API does it before unlock (PRD Contacts AC-CON-B-02, BR-RULE-CON-01; live app
 // lib/companies/mask.ts): a fixed run of 5 stars whatever the length, so the mask never gives the length away.
 // Email keeps the mailbox's first and last letter and the domain; phone keeps the country code and last 2 digits;

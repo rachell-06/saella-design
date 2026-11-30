@@ -33,6 +33,9 @@ const subscribe = (l: () => void) => {
 };
 const getSnapshot = () => state;
 
+/** The unlocked ids now, outside React (the agent's counts at the moment it answers). */
+export const readUnlocked = () => state.unlocked;
+
 export function useUnlocks() {
   const { unlocked } = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   return { unlocked, balance: useCreditBalance() };

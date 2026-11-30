@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { AgentDock } from "@/app/(app)/agent/_components/agent-dock";
 import { AgentRunProvider } from "@/app/(app)/agent/_components/agent-run-provider";
+import { AgentLauncher } from "@/components/layout/agent-panel";
 import {
   AppSidebar,
   type AppSidebarUser,
@@ -131,9 +132,6 @@ export function AppShell({
                   its bottom line stay full width so the line meets the sidebar. */}
               <header className="flex h-12 shrink-0 border-b">
                 <div className={cn("mx-auto flex w-full items-center gap-2 px-4 lg:px-6", !onAgentPage && "max-w-screen-2xl")}>
-                  {/* Top bar: the way back on the left (back button + parent pages); the sidebar toggle lives in the sidebar;
-                      Ctrl+K opens quick search. */}
-                  <TopbarCrumbs />
                   {/* Apollo's top bar: one search across the app (Ctrl K). Agent actions sit on each page ("Execute
                       with AI" in the page header) and the Agent page opens from the sidebar. */}
                   <SearchCommand onAskAgent={askAgent} triggerClassName="max-w-md" />
@@ -183,6 +181,9 @@ export function AppShell({
                 {/* /agent is an app surface, not a document: it fills the width on wide screens (designer 2026-11-28), its task
                     list against the sidebar and the chat taking the rest; other pages keep the 1536px column. */}
                 <div className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6", !onAgentPage && "max-w-screen-2xl", dockShown && "md:pr-14")}>
+                  {/* The way back (← previous page, or the parents) sits at the top of the page, above its title (designer
+                      2026-11-30), not in the top bar: there it pushed the search around. */}
+                  <TopbarCrumbs className="-mb-2 md:-mb-4" />
                   {children}
                 </div>
               </div>
@@ -203,6 +204,17 @@ export function AppShell({
                 </Hint>
               )}
               </div>
+              {/* The floating "Ask the agent" bubble, bottom right (designer 2026-11-30, back again): same agent and dock
+                  as the top bar's button. Hidden while the dock shows (it sits there) and on /agent, which is the agent. */}
+              {!onAgentPage && !dockShown && (
+                <AgentLauncher
+                  onClick={() => {
+                    setExpandedOn(null);
+                    openAgentDock();
+                  }}
+                  className="fixed right-6 bottom-6 z-40"
+                />
+              )}
               {dockShown && <AgentDock expanded={dockExpanded} onExpandedChange={(v) => setExpandedOn(v ? pathname : null)} />}
               </div>
             </ResizablePanel>

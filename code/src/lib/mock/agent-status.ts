@@ -2,10 +2,10 @@
 
 import { useSyncExternalStore } from "react";
 
-// What the agents are doing right now, for the sidebar: the Agent button and, under it, one small row per agent that
-// is live (working or waiting for you). Two writers: the /agent page (setAgentStatus, its one run) and the in-tab runs
-// on CRM (setLiveRun, lib/use-agent-run.ts). Anything can read. Module state, so it survives moving between screens
-// and resets on reload, like the runs themselves.
+// What the agent is doing right now, for the sidebar: the Agent button and, under it, one small row per agent that is
+// live (working or waiting for you). One writer: the run in the app shell (setAgentStatus), shown by /agent and the
+// dock, the Leads sessions included. Anything can read. Module state, so it survives moving between screens and resets
+// on reload, like the run itself.
 // Backend: the agent's task list (status per task, across agents such as an email agent) would feed this.
 
 export type AgentStatus = {
@@ -24,7 +24,6 @@ export const AGENT_TASK_FALLBACK = "Outreach task";
 
 const IDLE: AgentStatus = { running: false, needsYou: false };
 let status: AgentStatus = IDLE;
-const tabRuns = new Map<string, Omit<LiveAgent, "id">>();
 const NONE: LiveAgent[] = [];
 let live: LiveAgent[] = NONE;
 const listeners = new Set<() => void>();
@@ -41,8 +40,7 @@ function emit() {
           },
         ]
       : [];
-  const next = [...page, ...[...tabRuns].map(([id, r]) => ({ id, ...r }))];
-  live = next.length ? next : NONE;
+  live = page.length ? page : NONE;
   for (const l of listeners) l();
 }
 
@@ -50,19 +48,6 @@ function emit() {
 export function setAgentStatus(next: AgentStatus) {
   if (next.running === status.running && next.needsYou === status.needsYou && next.title === status.title) return;
   status = next;
-  emit();
-}
-
-/** An in-tab run (CRM): publish it while it works or waits for an OK; `null` when it ends. */
-export function setLiveRun(id: string, run: Omit<LiveAgent, "id"> | null) {
-  const had = tabRuns.get(id);
-  if (!run) {
-    if (!had) return;
-    tabRuns.delete(id);
-  } else {
-    if (had && had.title === run.title && had.href === run.href && had.state === run.state) return;
-    tabRuns.set(id, run);
-  }
   emit();
 }
 
@@ -75,7 +60,7 @@ export function useAgentStatus() {
   return useSyncExternalStore(subscribe, () => status, () => IDLE);
 }
 
-/** Every agent live right now: the /agent run first, then in-tab runs. Empty when nothing is live. */
+/** Every agent live right now (today the one run; backend: the agent's task list). Empty when nothing is live. */
 export function useLiveAgents() {
   return useSyncExternalStore(subscribe, () => live, () => NONE);
 }

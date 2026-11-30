@@ -6,13 +6,12 @@ import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import { Hint } from "@/components/saella/hint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { TASK_TITLE } from "@/lib/mock/agent-run";
 import { closeAgentDetail, useAgentDetail } from "@/lib/mock/agent-status";
 import { cn } from "@/lib/utils";
 import { useAgentRun } from "./agent-run-provider";
 import { StepTracker } from "./step-tracker";
 import { DetailPanel } from "./detail-panel";
-import { type RunState, running } from "./run-model";
+import { type RunState, running, threadTitle } from "./run-model";
 import { StartView } from "./start-view";
 import { TaskList } from "./task-list";
 import { AGENT_MENUS } from "./prompt-menus";
@@ -104,7 +103,7 @@ export function AgentWorkspace() {
                 New task. Expand and Close only exist in the dock; this is already the full view. */}
             <header className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-3">
               {showTasks}
-              <h1 className="min-w-0 flex-1 truncate pl-1 text-sm font-medium">{s.job ? TASK_TITLE : "New task"}</h1>
+              <h1 className="min-w-0 flex-1 truncate pl-1 text-sm font-medium">{threadTitle(s) ?? "New task"}</h1>
               <RunBadge s={s} />
               {/* Expand (designer 2026-11-27): in the chat's own header, like the dock's; it closes the detail and brings the
                   chat back to the centre. */}
@@ -146,7 +145,7 @@ export function AgentWorkspace() {
                     onSend={(t) => run.handleText(t)}
                     onStop={() => {}}
                     // The / and @ hint only where it fits on one line: not beside the detail panel.
-                    placeholder={s.ask ? "Type your answer" : detail ? "Ask or change anything" : "Ask or change anything · / for commands, @ to mention"}
+                    placeholder={s.ask || s.leads?.awaiting ? "Type your answer" : detail ? "Ask or change anything" : "Ask or change anything · / for commands, @ to mention"}
                     textareaRef={composerRef}
                     inline
                     surfaceClassName={FLOAT_COMPOSER}

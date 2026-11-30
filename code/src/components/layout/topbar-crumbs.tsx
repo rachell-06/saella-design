@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeftIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -133,7 +134,8 @@ export function useTopbarCrumbs(crumbs: Crumb[] | undefined) {
   return Boolean(ctx);
 }
 
-export function TopbarCrumbs() {
+/** `className`: placement where it's mounted (the top of the page content, app-shell). */
+export function TopbarCrumbs({ className }: { className?: string } = {}) {
   const ctx = useContext(TopbarCrumbsContext);
   const router = useRouter();
   const crumbs = ctx?.crumbs ?? [];
@@ -143,16 +145,18 @@ export function TopbarCrumbs() {
   if (crumbs.length > 0 && previous) {
     const name = pageName(previous);
     return (
-      <Button variant="ghost" size="sm" className="font-normal text-muted-foreground" onClick={() => requestBack() && router.back()} aria-label={`Back to ${name}`}>
-        <ArrowLeftIcon data-icon="inline-start" />
-        {name}
-      </Button>
+      <div className={className}>
+        <Button variant="ghost" size="sm" className="-ml-2.5 font-normal text-muted-foreground" onClick={() => requestBack() && router.back()} aria-label={`Back to ${name}`}>
+          <ArrowLeftIcon data-icon="inline-start" />
+          {name}
+        </Button>
+      </div>
     );
   }
   if (crumbs.length === 0) return null;
   const back = [...crumbs].reverse().find((c) => c.href);
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className={cn("-ml-2 flex min-w-0 items-center gap-1", className)}>
       {back?.href && (
         <Button variant="ghost" size="icon-sm" asChild>
           <Link href={back.href} aria-label={`Back to ${back.label}`}>

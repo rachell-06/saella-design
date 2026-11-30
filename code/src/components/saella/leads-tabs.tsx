@@ -17,7 +17,7 @@ const TABS = [
 ] as const;
 
 /**
- * `action`: the CRM agent menu ("Run with agent"), at the right end of the tab row: it covers all of CRM, so it
+ * `action`: the CRM agent button ("Run with agent", which opens the agent dock), at the right end of the tab row: it covers all of CRM, so it
  * sits with the tabs, in the same place on each, apart from the page's own buttons (designer 2026-11-26).
  */
 export function LeadsTabs({ action }: { action?: React.ReactNode } = {}) {

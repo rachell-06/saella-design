@@ -7,7 +7,7 @@ import { sampleCampaigns } from "@/lib/mock/campaigns";
 // leaves the caret for the rest; a mention names a Saella object. Backend: the mentions come from the workspace's own
 // lists, campaigns and templates (most recent first), and the agent resolves "@name" to the object.
 
-const COMMANDS: PromptMenuItem[] = [
+export const COMMANDS: PromptMenuItem[] = [
   { value: "find", label: "Find companies", insert: "Find companies ", icon: SearchIcon },
   { value: "unlock", label: "Unlock emails", insert: "Unlock the emails of ", icon: LockOpenIcon },
   { value: "write", label: "Write emails", insert: "Write an email to ", icon: PenLineIcon },
@@ -22,11 +22,15 @@ const mention = (kind: string, label: string, icon: PromptMenuItem["icon"]): Pro
   icon,
 });
 
-const campaigns = PAST_TASKS.filter((g) => g.campaign !== null)
+/** The workspace's lists the agent can work on (same as the @ menu). */
+export const LISTS = ["Unlocked companies", "Uploaded contacts"];
+
+/** Campaigns and templates, most recent first: the @ menu and the start page's suggestions read the same ones. */
+export const campaigns = PAST_TASKS.filter((g) => g.campaign !== null)
   .sort((a, b) => a.daysAgo - b.daysAgo)
   .map((g) => g.campaign!);
 
-const templates = sampleCampaigns
+export const templates = sampleCampaigns
   .flatMap((c) => c.templates)
   .sort((a, b) => (b.lastSent ?? "").localeCompare(a.lastSent ?? ""))
   .map((t) => t.name);
@@ -36,7 +40,7 @@ export const AGENT_MENUS: PromptMenus = {
   mentions: [
     {
       heading: "Lists",
-      items: [mention("list", "Unlocked companies", LockOpenIcon), mention("list", "Uploaded contacts", UsersIcon)],
+      items: [mention("list", LISTS[0], LockOpenIcon), mention("list", LISTS[1], UsersIcon)],
     },
     { heading: "Campaigns", items: campaigns.map((c) => mention("campaign", c, MailIcon)) },
     { heading: "Templates", items: templates.map((t) => mention("template", t, LayoutTemplateIcon)) },

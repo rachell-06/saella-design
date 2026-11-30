@@ -3,8 +3,14 @@
 import { useEffect, useState } from "react";
 import { actionList, creditsFor } from "@/components/features/agent-chat/data";
 import { readCreditBalance, spendCredits } from "@/lib/mock/credits";
-import { AGENT_USER, BOUNCES, DEMOS, type Demo, FIRST_REPLY, QUESTIONS, TASK_TITLE } from "@/lib/mock/agent-run";
-import { setAgentDockAvailable, setAgentStatus } from "@/lib/mock/agent-status";
+import { restoreContacts } from "@/lib/mock/contacts";
+import { companies } from "@/lib/mock/companies";
+import { type CleanFix, applyCleanFixes, rememberUpload } from "@/lib/mock/lead-agent";
+import { quoteUnlock, readUnlocked, unlockCompanies } from "@/lib/mock/unlocks";
+import { AGENT_USER, BOUNCES, DEMOS, type Demo, FIRST_REPLY, QUESTIONS } from "@/lib/mock/agent-run";
+import { closeAgentDetail, openAgentDock, setAgentDockAvailable, setAgentStatus } from "@/lib/mock/agent-status";
+import { type LeadsContext, type LeadsTask, leadsDescribe, leadsText, runLeadsTask, startLeads as leadsStart } from "./leads-session";
+import { type FollowItem, type PageRef, pageFollow, pageText, startPage } from "./page-answers";
 import {
   type Ask,
   type Edit,
@@ -41,6 +47,7 @@ import {
   seqCount,
   startWork,
   suggestions,
+  threadTitle,
   tick,
   tickMs,
   unlockCost,
@@ -98,7 +105,7 @@ export function useAgentRunState() {
   // The sidebar's Agent button and live row show the same state (spinner while it works, a dot when it needs you),
   // named after the job once it has one. The run outlives the page, so nothing resets this on leaving /agent.
   const waiting = needsYou(s);
-  const title = s.job ? TASK_TITLE : undefined;
+  const title = threadTitle(s);
   useEffect(() => setAgentStatus({ running: isRunning, needsYou: waiting, title }), [isRunning, waiting, title]);
   // A conversation to dock beside other pages.
   const hasRun = s.mode === "run";
@@ -155,6 +162,8 @@ export function useAgentRunState() {
     if (s.ask !== q) return;
     if (q === "scope") return setS(pickScope(s, value as ScopeKey, label, "pill"));
     if (q === "seq") return setS(pickSeq(s, value as SeqKey, label, "pill"));
+    if (q === "leads") return setS(runLeadsTask(answered(s, label, "pill"), value as LeadsTask));
+    if (q === "leadsWho") return setS(leadsDescribe(answered(s, label, "pill"), value));
     const next = pickUnlock(s, value === "all", label, "pill");
     if (next) setS(next);
   };
@@ -169,6 +178,7 @@ export function useAgentRunState() {
     if (!v || !s.ask) return;
     if (s.ask === "scope") return setS(pickScope(s, QUESTIONS.scope.options[0].value, v, via));
     if (s.ask === "seq") return setS(pickSeq(s, QUESTIONS.seq.options[0].value, v, via));
+    if (s.ask === "leads" || s.ask === "leadsWho") return setS(leadsText(answered(s, v, via), v));
     const low = v.toLowerCase();
     const keep = /\b(only|already|kept?|free|no|not|don'?t|skip)\b|38/.test(low);
     const all = !keep && /\b(unlock|yes|all|ok|go)\b/.test(low);
@@ -341,6 +351,62 @@ export function useAgentRunState() {
 
   const newTask = () => setS(freshRun());
 
+  // ---------- a Leads session (leads-session.ts) ----------
+
+  /** "Run with agent" on a Leads tab: a new chat in the dock, in place of any run there (like New task). */
+  const startLeads = (ctx: LeadsContext) => {
+    closeAgentDetail();
+    setS(leadsStart(ctx));
+    openAgentDock();
+  };
+
+  /** A follow-up at the end of a page answer: asked (or done) and answered in the same chat. */
+  const followPage = (item: FollowItem) => setS(pageFollow(s, item));
+  /** A page suggestion clicked in the dock (page-answers.ts): a new chat, sent and answered at once. */
+  const askPage = (page: PageRef, key: string) => {
+    closeAgentDetail();
+    setS(startPage(page, key));
+  };
+
+  const markEntry = (st: RunState, id: number, patch: Partial<Entry>): RunState => ({
+    ...st,
+    feed: st.feed.map((e) => (e.id === id ? ({ ...e, ...patch } as Entry) : e)),
+  });
+
+  /**
+   * Unlock before emailing (PATTERNS 9.18): charged now, all or nothing, through the same unlock as the Leads screens,
+   * so the tables and the balance move too. Then the companies go to New batch, picked. Short of credits the card
+   * already says so and offers Top up. No: nothing unlocked, nothing charged.
+   */
+  const decideLeadsUnlock = (id: number, yes: boolean) => {
+    const e = s.feed.find((x) => x.id === id);
+    if (e?.t !== "leadsUnlock" || e.outcome) return;
+    if (!yes) return setS(markEntry(s, id, { outcome: "no" }));
+    const targets = companies.filter((c) => e.ids.includes(c.id));
+    const { fresh, cost } = quoteUnlock(targets, readUnlocked());
+    if (!unlockCompanies(targets, readCreditBalance())) return;
+    setS(push(markEntry({ ...s, credits: s.credits + cost }, id, { outcome: "yes", unlocked: fresh.length, cost }), { t: "batch", ids: e.ids }));
+  };
+
+  /** The clean-up card: apply the fixes kept (`null`: Not now). Applied, the upload is done: it isn't offered again. */
+  const decideClean = (id: number, kept: CleanFix[] | null) => {
+    const e = s.feed.find((x) => x.id === id);
+    if (e?.t !== "clean" || e.outcome) return;
+    if (!kept) return setS(markEntry(s, id, { outcome: "skipped" }));
+    const originals = applyCleanFixes(kept);
+    rememberUpload(null);
+    setS(markEntry(s, id, { outcome: "applied", applied: kept.length, originals }));
+  };
+
+  /** Undo on the applied clean-up: the contacts as they were, and the upload can be checked again. */
+  const undoClean = (id: number) => {
+    const e = s.feed.find((x) => x.id === id);
+    if (e?.t !== "clean" || e.outcome !== "applied" || !e.originals) return;
+    restoreContacts(e.originals);
+    rememberUpload(e.upload);
+    setS(markEntry(s, id, { outcome: "undone" }));
+  };
+
   /** A row under an out-of-scope answer: only while that step is still on offer. */
   const actIfOffered = (id: SuggestionId) => {
     if (suggestions(s).some((x) => x.id === id)) act(id);
@@ -354,6 +420,10 @@ export function useAgentRunState() {
     // Out of scope at any stop: say so with what Saella can do instead (an open question stays open).
     const no = declined(s, v);
     if (no) return setS(no);
+    // A Leads session reads the words as one of its tasks (or a description), never as the outreach job.
+    if (s.leads && !s.job) return setS(leadsText(answered(s, v, "bubble"), v));
+    // A page session answers about its page (or says what it can answer), never starts the outreach job unasked.
+    if (s.page && !s.job) return setS(pageText(push(s, { t: "user", text: v }), v));
     if (!s.job) return setS(beginJob(s, v));
     if (s.ask) return answerText(v, "bubble");
     const low = v.toLowerCase();
@@ -408,6 +478,12 @@ export function useAgentRunState() {
     actIfOffered,
     newTask,
     handleText,
+    startLeads,
+    askPage,
+    followPage,
+    decideLeadsUnlock,
+    decideClean,
+    undoClean,
   };
 }
 
