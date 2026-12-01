@@ -100,7 +100,11 @@ function TabsContent({
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
-      className={cn("flex-1 text-sm outline-none", className)}
+      // Saella (designer 2026-12-01): a tab's panel fades in and rises a little when it opens, as the pages do.
+      className={cn(
+        "flex-1 text-sm outline-none animate-in fade-in-0 slide-in-from-bottom-1 duration-300 ease-emphasized motion-reduce:animate-none",
+        className
+      )}
       {...props}
     />
   )

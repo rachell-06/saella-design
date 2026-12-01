@@ -28,7 +28,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Item, ItemActions, ItemContent, ItemDescription } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -43,7 +42,8 @@ import {
   initialMembers,
   initialSenders,
 } from "../../_components/data";
-import { SectionHeader } from "../../_components/section-header";
+import { SettingsRow } from "@/components/saella/settings-row";
+import { SettingsCard, SettingsSection } from "@/components/saella/settings-section";
 import { configOf } from "../../_components/health-score";
 import { type HealthTotals, PREVIEW_HEALTH, SendingHealth, last7Days } from "./sending-health";
 import { AddSenderDialog, type NewSender } from "./sending-dialogs";
@@ -194,9 +194,9 @@ export function SendingScreen() {
       {/* A member sees the locked Add sender and its hint; no extra Alert repeating it. */}
       <SendingHealth totals={health} paused={paused} config={configOf(domain)} />
 
-      <section className="flex flex-col gap-4" aria-labelledby="senders-title">
-        <SectionHeader
-          id="senders-title"
+      <SettingsSection
+          id="senders"
+          card={false}
           title="Senders"
           description={
             verifiedDomains.length > 0
@@ -221,21 +221,18 @@ export function SendingScreen() {
               </Hint>
             </>
           }
-        />
+      >
         {verifiedDomains.length === 0 && !lapsed ? (
-          <Item variant="outline" className="rounded-card px-4 py-3 text-base">
-            <ItemContent>
-              <ItemDescription className="text-base">Verify a domain first. Then add the addresses you send from.</ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              <Button variant="outline" size="sm" asChild>
+          <SettingsCard>
+            <SettingsRow label="Verify a domain first" description="Then add the addresses you send from." control="fit">
+              <Button variant="outline" asChild>
                 <Link href="/settings/domain">
                   Go to Domain
                   <ArrowRightIcon data-icon="inline-end" />
                 </Link>
               </Button>
-            </ItemActions>
-          </Item>
+            </SettingsRow>
+          </SettingsCard>
         ) : senders.length === 0 ? (
           <Empty className="border">
             <EmptyHeader>
@@ -340,7 +337,7 @@ export function SendingScreen() {
             </Table>
           </div>
         )}
-      </section>
+      </SettingsSection>
 
       <AddSenderDialog
         open={addingSender}

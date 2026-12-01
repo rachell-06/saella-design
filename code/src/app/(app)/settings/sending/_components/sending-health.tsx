@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { type HealthConfig, type HealthLevel, HEALTH_THRESHOLDS, HealthRing, scoreHealth } from "../../_components/health-score";
-import { InfoTip, SectionHeader } from "../../_components/section-header";
-import { Item } from "@/components/ui/item";
+import { SettingsRow } from "@/components/saella/settings-row";
+import { SettingsInfo, SettingsSection } from "@/components/saella/settings-section";
 
 // Sending health (R16): the last 7 days across every sender, read against the workspace auto-pause limits, with one
 // short line on what to do. Numbers come from the same
@@ -84,31 +84,22 @@ export function SendingHealth({
   /** The workspace domain's DNS posture, which feeds the score. */
   config?: HealthConfig;
 }) {
-  const header = (actions?: React.ReactNode) => (
-    <SectionHeader
-      id="health-title"
-      title="Sending health"
-      description="Last 7 days, all senders."
-      actions={actions}
-    />
-  );
-
   if (totals.sent === 0) {
     return (
-      <section className="flex flex-col gap-4" aria-labelledby="health-title">
-        {header()}
-        <Item variant="outline" className="justify-between gap-3 rounded-card px-4 py-3 text-base">
-          <p className="text-muted-foreground">
-            Nothing sent in the last 7 days. Delivery, bounce and complaint rates show up here after your next batch.
-          </p>
+      <SettingsSection id="health" title="Sending health" description="Last 7 days, all senders.">
+        <SettingsRow
+          label="Nothing sent yet"
+          description="Delivery, bounce and complaint rates show up after your next batch."
+          control="fit"
+        >
           <Button variant="outline" asChild>
             <Link href="/batches/new">
               <PlusIcon data-icon="inline-start" />
               New batch
             </Link>
           </Button>
-        </Item>
-      </section>
+        </SettingsRow>
+      </SettingsSection>
     );
   }
 
@@ -176,7 +167,7 @@ export function SendingHealth({
           : ["Well under both limits.", "Saella leaves out addresses that bounced or complained, so lists stay clean."];
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="health-title">
+    <div className="flex flex-col gap-4">
       {/* Auto-paused is a lasting state: an Alert like the report's and Overview's (warning + pause icon); the card
           below keeps the numbers (PATTERNS 9.10). */}
       {overall === "paused" && !domainOff && (
@@ -193,7 +184,8 @@ export function SendingHealth({
           </AlertAction>
         </Alert>
       )}
-      {header()}
+      {/* The card keeps its own layout (ring + three numbers + advice line), so no row card around it. */}
+      <SettingsSection id="health" title="Sending health" description="Last 7 days, all senders." card={false}>
       <div className="rounded-card border">
         <div className="flex divide-x">
           <div className="flex shrink-0 flex-col items-center justify-center gap-1 px-6 py-3">
@@ -239,7 +231,7 @@ export function SendingHealth({
           )}
           <p className="flex min-w-0 flex-1 items-center gap-1 text-sm text-muted-foreground">
             {advice}
-            {more && <InfoTip label="What to do">{more}</InfoTip>}
+            {more && <SettingsInfo label="What to do">{more}</SettingsInfo>}
           </p>
           {domainOff ? (
             <Button variant="outline" size="sm" asChild>
@@ -256,7 +248,8 @@ export function SendingHealth({
         </div>
         )}
       </div>
-    </section>
+      </SettingsSection>
+    </div>
   );
 }
 

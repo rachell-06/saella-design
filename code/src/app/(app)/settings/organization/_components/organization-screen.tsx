@@ -50,8 +50,8 @@ import {
   formatDay,
   initialMembers,
 } from "../../_components/data";
-import { SectionHeader } from "../../_components/section-header";
-import { Item } from "@/components/ui/item";
+import { SettingsRow } from "@/components/saella/settings-row";
+import { SettingsSection } from "@/components/saella/settings-section";
 
 // Settings → Organization (PRD Organization & Roles; read; live app components/email/UsersSection.tsx).
 // - One org per email domain; the first account to verify the domain becomes its admin (BR-ORG-01,
@@ -325,8 +325,7 @@ export function OrganizationScreen() {
       {claim}
 
       {requests.length > 0 && (
-        <section className="flex flex-col gap-3" aria-labelledby="requests-title">
-          <SectionHeader id="requests-title" title="Join requests" description="They can't use Saella until you decide." />
+        <SettingsSection id="requests" title="Join requests" description="They can't use Saella until you decide." card={false}>
           <ul className="flex flex-col divide-y rounded-card border">
             {requests.map((m, i) => {
               const approveLock = noAdmin ? NO_ADMIN : full ? `${SEATS_FULL} Free one up first.` : undefined;
@@ -360,19 +359,19 @@ export function OrganizationScreen() {
               );
             })}
           </ul>
-        </section>
+        </SettingsSection>
       )}
 
-      <section className="flex flex-col gap-4" aria-labelledby="members-title">
-        <SectionHeader
-          id="members-title"
-          title="Members"
-          description={
-            <span className="inline-flex items-center gap-1">
-              Everyone with access to this workspace. <OwnershipInfo />
-            </span>
-          }
-        />
+      <SettingsSection
+        id="members"
+        title="Members"
+        card={false}
+        description={
+          <span className="inline-flex items-center gap-1">
+            Everyone with access to this workspace. <OwnershipInfo />
+          </span>
+        }
+      >
         {/* Invite + seats sit in a toolbar inside the table box (Studio Admin roles), so the form reads as part of the
             list it adds to. */}
         <div className="rounded-card border">
@@ -427,11 +426,11 @@ export function OrganizationScreen() {
             <TableHeader>
               <TableRow>
                 <TableHead>Member</TableHead>
-                {/* Below 1440 (laptops, DESIGN.md §10) the side columns narrow and Member truncates, so Actions stays in the card
-                    at 1280. */}
-                <TableHead className="w-32 max-[1440px]:w-24">Role</TableHead>
-                <TableHead className="w-28 max-[1440px]:w-24">Status</TableHead>
-                <TableHead className="w-44 max-[1440px]:w-24">
+                {/* The settings column is ~776px (PATTERNS 9.22): side columns stay narrow at every width and Member
+                    truncates, so Actions stays in the card. */}
+                <TableHead className="w-24">Role</TableHead>
+                <TableHead className="w-28">Status</TableHead>
+                <TableHead className="w-28">
                   <span className="flex items-center gap-1">
                     Send-as
                     <Tooltip>
@@ -446,7 +445,7 @@ export function OrganizationScreen() {
                     </Tooltip>
                   </span>
                 </TableHead>
-                <TableHead className="w-28 max-[1440px]:w-24">Joined</TableHead>
+                <TableHead className="w-28">Joined</TableHead>
                 <TableHead className="w-14">
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -459,7 +458,7 @@ export function OrganizationScreen() {
                   const eligible = !noAdmin && m.status === "active" && canSendAs(m);
                   return (
                     <TableRow key={m.id}>
-                      <TableCell className="max-[1440px]:max-w-56">
+                      <TableCell className="max-w-0">
                         <MemberName m={m} />
                       </TableCell>
                       <TableCell>
@@ -558,19 +557,21 @@ export function OrganizationScreen() {
             </TableBody>
           </Table>
         </div>
-      </section>
+      </SettingsSection>
 
       {/* No admin yet: nothing to transfer, so the section isn't shown. */}
       {!noAdmin && (
-      <section className="flex flex-col gap-4" aria-labelledby="danger-title">
-        <SectionHeader id="danger-title" title="Transfer the admin role" />
-        <Item variant="outline" className="flex-col items-stretch gap-3 rounded-card px-4 py-4 text-base">
-          <p className="text-muted-foreground">
-            Only an active member can take it over. You become a regular member and can&apos;t undo it yourself.
-          </p>
+      <SettingsSection id="danger-zone" title="Danger zone">
+        {/* The select lists only active members, so "only an active member can take it over" needs no sentence. */}
+        <SettingsRow
+          label="Transfer the admin role"
+          htmlFor="transfer-to"
+          description="You become a regular member and can't undo it yourself."
+          layout="stacked"
+        >
           <div className="flex flex-wrap gap-2">
             <Select value={transferTo} onValueChange={setTransferTo} disabled={activeOthers.length === 0}>
-              <SelectTrigger className="w-72" aria-label="Choose the next admin">
+              <SelectTrigger id="transfer-to" className="w-72">
                 <SelectValue placeholder={activeOthers.length ? "Choose the next admin" : "No other active members yet"} />
               </SelectTrigger>
               <SelectContent>
@@ -587,8 +588,8 @@ export function OrganizationScreen() {
               Transfer admin
             </Button>
           </div>
-        </Item>
-      </section>
+        </SettingsRow>
+      </SettingsSection>
       )}
 
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />

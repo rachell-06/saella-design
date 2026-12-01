@@ -9,8 +9,6 @@ import {
   Building2Icon,
   CalendarIcon,
   PhoneIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CircleCheckIcon,
   HashIcon,
   FactoryIcon,
@@ -21,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dataTableFeatures } from "@/lib/data-table-features";
+import { TablePager } from "@/components/saella/table-pager";
 import { cn } from "@/lib/utils";
 import { type Company, MAX_OFFSET } from "@/lib/mock/companies";
 
@@ -38,7 +37,7 @@ const HEADER_ICONS: Record<string, typeof Building2Icon> = {
   phone: PhoneIcon,
 };
 
-/** Rows a page (50 everywhere, no Rows per page). */
+/** Rows a page to start with (50); the footer's TablePager changes it. */
 const PAGE_SIZE = 50;
 // Fixed layout: short columns get the width their content needs; Company, Industry and Email share the rest.
 const COL_WIDTH: Record<string, string> = {
@@ -129,8 +128,6 @@ export function CompaniesTable({
   const reachable = Math.floor(MAX_OFFSET / pageSize) + 1;
   const pageCount = Math.max(1, Math.min(table.getPageCount(), reachable));
   const capped = table.getPageCount() > reachable;
-  const pageStart = Math.max(0, Math.min(pageIndex - 2, pageCount - 5));
-  const pages = Array.from({ length: Math.min(5, pageCount) }, (_, i) => pageStart + i);
   const rows = table.getRowModel().rows;
 
   return (
@@ -261,9 +258,9 @@ export function CompaniesTable({
             <Skeleton className="h-4 w-40" />
           ) : (
             total > 0 && (
+              // shadcn's data-table (designer 2026-12-01): how many are selected of all; "Page x of y" on the right says where.
               <span className="tabular-nums" aria-live="polite">
-                {total ? (pageIndex * pageSize + 1).toLocaleString("en-US") : 0} – {Math.min((pageIndex + 1) * pageSize, total).toLocaleString("en-US")} of{" "}
-                {total.toLocaleString("en-US")} companies
+                {selected.toLocaleString("en-US")} of {total.toLocaleString("en-US")} {total === 1 ? "company" : "companies"} selected
                 {capped && pageIndex === pageCount - 1 && " · Narrow the filters to see the rest"}
               </span>
             )
@@ -275,40 +272,17 @@ export function CompaniesTable({
             </Button>
           )}
         </div>
-        {!loading && pageCount > 1 && (
-          <nav aria-label="Company pages" className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-label="Previous page"
-              disabled={pageIndex === 0}
-              onClick={() => table.previousPage()}
-            >
-              <ChevronLeftIcon />
-            </Button>
-            {pages.map((page) => (
-              <Button
-                key={page}
-                variant={page === pageIndex ? "secondary" : "ghost"}
-                size="icon-sm"
-                className="tabular-nums"
-                aria-label={`Page ${page + 1}`}
-                aria-current={page === pageIndex ? "page" : undefined}
-                onClick={() => table.setPageIndex(page)}
-              >
-                {page + 1}
-              </Button>
-            ))}
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-label="Next page"
-              disabled={pageIndex >= pageCount - 1}
-              onClick={() => table.nextPage()}
-            >
-              <ChevronRightIcon />
-            </Button>
-          </nav>
+        {/* shadcn's data-table pagination (designer 2026-12-01): rows per page, "Page x of y", first / prev / next / last. */}
+        {!loading && total > 0 && (
+          <TablePager
+            id="companies-page-size"
+            label="Company pages"
+            pageIndex={pageIndex}
+            pageCount={pageCount}
+            pageSize={pageSize}
+            onPage={(i) => table.setPageIndex(i)}
+            onSize={(size) => setPagination({ pageIndex: 0, pageSize: size })}
+          />
         )}
       </footer>
     </div>

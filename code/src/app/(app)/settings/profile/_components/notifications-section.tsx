@@ -8,15 +8,15 @@ import { CheckIcon, CircleAlertIcon, ListIcon, MinusIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { SectionHeader } from "../../_components/section-header";
-import { Item } from "@/components/ui/item";
+import { SettingsRow } from "@/components/saella/settings-row";
+import { SettingsSection } from "@/components/saella/settings-section";
 
-// Settings → Notifications (PRD Notification, read).
+// Settings → Profile & preferences → Notifications (PRD Notification, read). Was its own page until 2026-12-01;
+// /settings/notifications lands here.
 // - The only preference that exists is marketing opt-out: it silences tips and offers only; transactional,
 //   policy and security notices always arrive (AC-NTF-L-05, BR-RULE-NTF-06, EC-NTF-05). The PRD doesn't give its
 //   default; we show it on.
@@ -68,7 +68,7 @@ const ROWS: { group: string; rows: Row[] }[] = [
   },
 ];
 
-export function NotificationsScreen() {
+export function NotificationsSection() {
   const preview = useSearchParams().get("state") ?? "";
   const loading = preview === "loading";
   const [loadError, setLoadError] = useState(preview === "error");
@@ -93,56 +93,58 @@ export function NotificationsScreen() {
     }, 500);
   }
 
+  // Loading and error stay inside the section: the rest of the page is already usable.
   if (loading) {
     return (
-      <div className="flex flex-col gap-4" aria-busy>
-        <span className="sr-only">Loading notification settings</span>
-        <Skeleton className="h-16 w-full rounded-card" />
-        <Skeleton className="h-96 w-full rounded-card" />
-      </div>
+      <SettingsSection id="notifications" title="Notifications">
+        <div className="flex flex-col gap-3 px-4 py-4" aria-busy>
+          <span className="sr-only">Loading notification settings</span>
+          <Skeleton className="h-5 w-full" />
+          <Skeleton className="h-5 w-2/3" />
+        </div>
+      </SettingsSection>
     );
   }
   if (loadError) {
     return (
-      <Alert variant="destructive">
-        <CircleAlertIcon />
-        <AlertTitle>Couldn&apos;t load your notification settings</AlertTitle>
-        <AlertDescription>Check your connection and try again.</AlertDescription>
-        <AlertAction>
-          <Button variant="outline" size="sm" onClick={() => setLoadError(false)}>
-            Retry
-          </Button>
-        </AlertAction>
-      </Alert>
+      <SettingsSection id="notifications" title="Notifications" card={false}>
+        <Alert variant="destructive">
+          <CircleAlertIcon />
+          <AlertTitle>Couldn&apos;t load your notification settings</AlertTitle>
+          <AlertDescription>Check your connection and try again.</AlertDescription>
+          <AlertAction>
+            <Button variant="outline" size="sm" onClick={() => setLoadError(false)}>
+              Retry
+            </Button>
+          </AlertAction>
+        </Alert>
+      </SettingsSection>
     );
   }
 
   return (
     <>
-      <section className="flex flex-col gap-4" aria-labelledby="pref-title">
-        <SectionHeader
-          id="pref-title"
-          title="Notifications"
-          description="Everything shows under the bell; things to act on also come by email."
-          actions={
-            <Button variant="outline" onClick={() => setListOpen(true)}>
-              <ListIcon data-icon="inline-start" />
-              See the full list
-            </Button>
-          }
-        />
-        <Item variant="outline" className="block rounded-card px-4 py-3 text-base">
-          <Field orientation="horizontal">
-            <FieldContent>
-              <FieldLabel htmlFor="ntf-tips">Tips and offers</FieldLabel>
-              <FieldDescription>
-                Product tips, discounts and news. Turning this off never stops account, team or security emails.
-              </FieldDescription>
-            </FieldContent>
-            <Switch id="ntf-tips" checked={tips} onCheckedChange={changeTips} disabled={saving} aria-busy={saving || undefined} />
-          </Field>
-        </Item>
-      </section>
+      <SettingsSection id="notifications" title="Notifications">
+        <SettingsRow
+          label="Tips and offers"
+          htmlFor="ntf-tips"
+          description="Product tips, discounts and news."
+          control="fit"
+        >
+          <Switch id="ntf-tips" checked={tips} onCheckedChange={changeTips} disabled={saving} aria-busy={saving || undefined} />
+        </SettingsRow>
+        {/* Everything else can't be turned off: one line on where it arrives, the event list behind a button. */}
+        <SettingsRow
+          label="Account, team and sending"
+          description="Always on. Shown under the bell; ones to act on also come by email."
+          control="fit"
+        >
+          <Button variant="outline" onClick={() => setListOpen(true)}>
+            <ListIcon data-icon="inline-start" />
+            See the full list
+          </Button>
+        </SettingsRow>
+      </SettingsSection>
 
       <Sheet open={listOpen} onOpenChange={setListOpen}>
         <SheetContent className="w-full gap-0 data-[side=right]:sm:max-w-3xl">

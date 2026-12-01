@@ -1,13 +1,10 @@
-import { Suspense } from "react";
-import type { Metadata } from "next";
-import { NotificationsScreen } from "./_components/notifications-screen";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Notifications · Settings · Saella" };
-
-export default function NotificationSettingsPage() {
-  return (
-    <Suspense>
-      <NotificationsScreen />
-    </Suspense>
-  );
+// Notifications merged into Profile & preferences (2026-12-01, PATTERNS 9.22): old links land on its section there,
+// keeping any ?state= preview.
+export default async function NotificationsSettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(await searchParams)) if (typeof v === "string") q.set(k, v);
+  const query = q.toString();
+  redirect(`/settings/profile${query ? `?${query}` : ""}#notifications`);
 }

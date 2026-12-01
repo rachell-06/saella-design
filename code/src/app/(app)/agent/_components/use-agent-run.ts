@@ -8,7 +8,7 @@ import { companies } from "@/lib/mock/companies";
 import { type CleanFix, applyCleanFixes, rememberUpload } from "@/lib/mock/lead-agent";
 import { quoteUnlock, readUnlocked, unlockCompanies } from "@/lib/mock/unlocks";
 import { AGENT_USER, BOUNCES, DEMOS, type Demo, FIRST_REPLY, QUESTIONS } from "@/lib/mock/agent-run";
-import { closeAgentDetail, openAgentDock, setAgentDockAvailable, setAgentStatus } from "@/lib/mock/agent-status";
+import { closeAgentDetail, openAgentDock, setAgentDockAvailable, setAgentStatus, useDockPrefill } from "@/lib/mock/agent-status";
 import { type LeadsContext, type LeadsTask, leadsDescribe, leadsText, runLeadsTask, startLeads as leadsStart } from "./leads-session";
 import { type FollowItem, type PageRef, pageFollow, pageText, startPage } from "./page-answers";
 import {
@@ -87,7 +87,20 @@ function demoFromUrl(): Demo | null {
  */
 export function useAgentRunState() {
   const [s, setS] = useState<RunState>(freshRun);
-  const update = (f: (s: RunState) => RunState) => setS(f);
+  // A past chat open read-only (past-chats.ts), shown in place of the live run on /agent and in the dock; the live run
+  // and its timers go on untouched. A prompt handed to the dock (openAgent({ prompt })) brings the live run back:
+  // `n` is the dock prefill's count when the past chat was opened.
+  const [viewed, setViewed] = useState<{ id: string; n: number } | null>(null);
+  const prefillN = useDockPrefill().n;
+  const viewing = viewed && viewed.n === prefillN ? viewed.id : null;
+  /** Opens a past chat read-only. */
+  const view = (id: string) => {
+    closeAgentDetail();
+    setViewed({ id, n: prefillN });
+  };
+  /** Back to the live run (or the start, with none). */
+  const back = () => setViewed(null);
+  const update =(f: (s: RunState) => RunState) => setS(f);
   const say = (st: RunState, text: string, extra: Partial<Extract<Entry, { t: "say" }>> = {}) => push(st, { t: "say", text, ...extra });
   const answered = (st: RunState, text: string, via: Via) => push({ ...st, ask: null, dismissed: false }, via === "pill" ? { t: "picked", text } : { t: "user", text });
 
@@ -127,6 +140,7 @@ export function useAgentRunState() {
     const cmd = text.trim();
     if (!cmd) return;
     const fresh = freshRun();
+    setViewed(null);
     setS(declined(fresh, cmd) ?? beginJob(fresh, cmd));
   };
 
@@ -349,13 +363,17 @@ export function useAgentRunState() {
     setS({ ...s, qn: add ? "added" : "no", credits: s.credits + (add ? p.total : 0) });
   };
 
-  const newTask = () => setS(freshRun());
+  const newTask = () => {
+    setViewed(null);
+    setS(freshRun());
+  };
 
   // ---------- a Leads session (leads-session.ts) ----------
 
   /** "Run with agent" on a Leads tab: a new chat in the dock, in place of any run there (like New task). */
   const startLeads = (ctx: LeadsContext) => {
     closeAgentDetail();
+    setViewed(null);
     setS(leadsStart(ctx));
     openAgentDock();
   };
@@ -365,6 +383,7 @@ export function useAgentRunState() {
   /** A page suggestion clicked in the dock (page-answers.ts): a new chat, sent and answered at once. */
   const askPage = (page: PageRef, key: string) => {
     closeAgentDetail();
+    setViewed(null);
     setS(startPage(page, key));
   };
 
@@ -484,6 +503,9 @@ export function useAgentRunState() {
     decideLeadsUnlock,
     decideClean,
     undoClean,
+    viewing,
+    view,
+    back,
   };
 }
 

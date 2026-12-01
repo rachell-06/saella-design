@@ -12,7 +12,11 @@
 //   Sender view: 4 KPIs + See more, Sender board, Deliverability by recipient domain (only here; the live app shows
 //   it on the Campaign view too). The Campaign view links to it when a domain's bounce rate is flagged (RATE_BANDS:
 //   5% or more, 20+ sent; PATTERNS 9.1).
-// URL: ?view=campaign|template|sender &window=7|14|30|90|180|year|range (&from=&to=) &campaign=<id>.
+// Toolbar filters (designer 2026-12-01), one searchable picker each: Campaign view "All campaigns"; Template view
+//   "All campaigns" + "All templates" (the list narrowed by the campaign); Sender view "All senders" only. A picked
+//   template or sender scopes the whole view: KPIs, the chart and the boards count only its sends, its row highlighted.
+// URL: ?view=campaign|template|sender &window=7|14|30|90|180|year|range (&from=&to=) &campaign=<id> &template=<id>
+//   &sender=<id>.
 // Preview states (?state=): new (fresh workspace), empty (set up, nothing sent: checklist on its last step),
 // paused (workspace auto-paused), bounce (two recipient domains past the bounce warning), loading, error (Saella
 // states; the live app has neither).
@@ -34,6 +38,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { NewCampaignDialog, starterHref } from "@/components/features/new-campaign-dialog";
 import { ChartCard } from "@/components/saella/chart-card";
 import { cn } from "@/lib/utils";
+import { usePageScrolled } from "@/lib/use-page-scrolled";
 import { KpiStrip, KpiStripItem } from "@/components/saella/kpi-strip";
 import { UpdatedIndicator } from "@/components/saella/loading-status";
 import { rateBand, rateKpi } from "@/components/saella/rate-meter";
@@ -44,7 +49,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CampaignPicker } from "./campaign-picker";
+import { CampaignPicker, FilterPicker, type PickerItem } from "./campaign-picker";
 import { FunnelCard } from "./funnel-card";
 import {
   CampaignDetailCard,
@@ -135,6 +140,18 @@ export function OverviewScreen() {
   const campaignState = useCampaignStore();
   const listed = useMemo(() => campaigns.filter((c) => !isArchived(c.id, campaignState)), [campaigns, campaignState]);
   const campaign = campaigns.find((c) => c.id === params.get("campaign"));
+  // Template filter: the templates of the picked campaign, or of every listed one (each named with its campaign).
+  const templateItems = useMemo<PickerItem[]>(
+    () =>
+      (campaign ? [campaign] : listed).flatMap((c) =>
+        c.templates.map((t) => ({ id: t.id, name: t.name, sub: campaign ? undefined : c.name }))
+      ),
+    [campaign, listed]
+  );
+  const senderItems = useMemo<PickerItem[]>(() => senders.map((s) => ({ id: s.id, name: s.name || s.email })), []);
+  // Each applies on its own tab only; one the list no longer has (another campaign picked) reads as all.
+  const template = view === "template" ? templateItems.find((t) => t.id === params.get("template")) : undefined;
+  const sender = view === "sender" ? senderItems.find((x) => x.id === params.get("sender")) : undefined;
 
   function setParam(patch: Record<string, string | null>) {
     const next = new URLSearchParams(params.toString());
@@ -164,12 +181,24 @@ export function OverviewScreen() {
   }, [tour]);
 
   const span = useMemo(() => resolveSpan(windowKey, from, to), [windowKey, from, to]);
-  const list = useMemo(() => (neverSent ? [] : sentIn(campaigns, span, campaign?.id)), [neverSent, campaigns, span, campaign]);
+  // The Sender view is always the whole workspace (designer 2026-12-01): a sender's health is counted over every
+  // campaign, so it has no campaign filter and ignores one picked on another tab.
+  // A picked template or sender narrows every section of its view to its own sends.
+  const list = useMemo(
+    () =>
+      neverSent
+        ? []
+        : sentIn(campaigns, span, view === "sender" ? undefined : campaign?.id).filter(
+            (b) => (!template || b.templateId === template.id) && (!sender || b.senderId === sender.id)
+          ),
+    [neverSent, campaigns, span, campaign, view, template, sender]
+  );
   const totals = sum(list);
   const loading = state === "loading";
   const failed = state === "error";
   const [series, setSeries] = useState<SeriesKey[]>(DEFAULT_SERIES);
   const [more, setMore] = useState(false);
+  const scrolled = usePageScrolled();
 
   const campaignRows = useMemo(() => groupBy(list, "campaign", campaigns, campaignState.archived), [list, campaigns, campaignState]);
   const templateRows = useMemo(() => groupBy(list, "template", campaigns), [list, campaigns]);
@@ -195,7 +224,7 @@ export function OverviewScreen() {
 
   // Each section loads on its own, keyed by the filters it depends on (PATTERNS.md §9.17).
   const slow = slowModeOf(params.get("slow"));
-  const filterKey = [view, windowKey, from, to, campaign?.id ?? "all"].join(":");
+  const filterKey = [view, windowKey, from, to, campaign?.id ?? "all", template?.id ?? "all", sender?.id ?? "all"].join(":");
   const kpiLoad = useSectionLoad(`overview:kpis:${filterKey}`, { delayMs: slowDelay(slow, "quick"), forceLoading: loading });
   const chartLoad = useSectionLoad(`overview:chart:${filterKey}`, {
     delayMs: slowDelay(slow, "chart"),
@@ -266,9 +295,23 @@ export function OverviewScreen() {
       )}
 
       {/* The views are the tabs' panels (TabsContent below), so each tab's aria-controls points at a real region. */}
-      <Tabs value={view} onValueChange={(v) => setParam({ view: v === "campaign" ? null : v })} className="gap-4 md:gap-6">
-      {/* Toolbar (live app): view tabs on the left, aligned with the filters on the right. */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <Tabs
+        value={view}
+        onValueChange={(v) => setParam({ view: v === "campaign" ? null : v })}
+        // Pulled up to the header (designer 2026-12-01: too much space between them): the page gap plus the toolbar's own
+        // padding read as a gap of their own.
+        className="-mt-3 gap-2 md:-mt-4 md:gap-4"
+      >
+      {/* Toolbar (live app): view tabs on the left, aligned with the filters on the right. It stays at the top while the
+          views scroll under it (designer 2026-12-01: switching tabs no longer means scrolling back up). Its line spans the content column, flush with the cards. Was: full bleed to
+          the page padding so the content doesn't show past its edges. */}
+      <div
+        className={cn(
+          "sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b bg-background py-2 transition-colors",
+          // The line only once the views scroll under it (usePageScrolled).
+          !scrolled && "border-transparent"
+        )}
+      >
           <TabsList aria-label="View">
             {VIEWS.map((v) => (
               <TabsTrigger key={v.value} value={v.value} className="px-4">
@@ -278,12 +321,37 @@ export function OverviewScreen() {
           </TabsList>
         <div className="flex flex-wrap items-center gap-2">
           <UpdatedIndicator {...updating} className="mr-2" />
-          <CampaignPicker
-            // An archived campaign opened from its board row stays named in the picker.
-            campaigns={campaign && !listed.includes(campaign) ? [...listed, campaign] : listed}
-            value={campaign?.id ?? null}
-            onChange={(id) => setParam({ campaign: id })}
-          />
+          {view !== "sender" && (
+            <CampaignPicker
+              // An archived campaign opened from its board row stays named in the picker.
+              campaigns={campaign && !listed.includes(campaign) ? [...listed, campaign] : listed}
+              value={campaign?.id ?? null}
+              // A picked template outside the new campaign is dropped with it.
+              onChange={(id) => {
+                const t = params.get("template");
+                const keep = !id || !t || campaigns.find((c) => c.id === id)?.templates.some((x) => x.id === t);
+                setParam({ campaign: id, ...(keep ? {} : { template: null }) });
+              }}
+            />
+          )}
+          {view === "template" && (
+            <FilterPicker
+              items={templateItems}
+              value={template?.id ?? null}
+              onChange={(id) => setParam({ template: id })}
+              noun="templates"
+              label="Template"
+            />
+          )}
+          {view === "sender" && (
+            <FilterPicker
+              items={senderItems}
+              value={sender?.id ?? null}
+              onChange={(id) => setParam({ sender: id })}
+              noun="senders"
+              label="Sender"
+            />
+          )}
           <PeriodPicker
             presets={PRESETS}
             value={span.key}
@@ -295,16 +363,20 @@ export function OverviewScreen() {
             onPreset={(v) => setParam({ window: v === "30" ? null : v, from: null, to: null })}
             onRange={(f, t) => setParam({ window: "range", from: f, to: t })}
           />
-          {/* The page's one solid button, in the filter row on every tab. Creating adds the campaign to the shared session
-              store and opens it on Campaigns (/campaigns?c=<id>). */}
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <PlusIcon data-icon="inline-start" />
-            New campaign
-          </Button>
+          {/* The page's one solid button, on the Campaign tab only (designer 2026-12-01: creating a campaign has nothing to
+              do with the Template or Sender views). Creating adds the campaign to the shared session store and opens it
+              on Campaigns (/campaigns?c=<id>). */}
+          {view === "campaign" && (
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <PlusIcon data-icon="inline-start" />
+              New campaign
+            </Button>
+          )}
         </div>
       </div>
 
-      <TabsContent value={view} className="flex flex-col gap-4 text-base md:gap-6">
+      {/* Keyed by the view so switching tabs plays the panel's entrance (TabsContent). */}
+      <TabsContent key={view} value={view} className="flex flex-col gap-4 text-base md:gap-6">
       {failed ? (
         <Alert variant="destructive">
           <CircleAlertIcon />
@@ -330,7 +402,7 @@ export function OverviewScreen() {
                   <InboxIcon />
                 </EmptyMedia>
                 <EmptyTitle>No batches in the selected window</EmptyTitle>
-                <EmptyDescription>Nothing was sent {span.key === "range" ? `from ${span.label.replace(" – ", " to ")}` : `in the ${span.label}`}. Pick a longer period or another campaign.</EmptyDescription>
+                <EmptyDescription>Nothing was sent {span.key === "range" ? `from ${span.label.replace(" – ", " to ")}` : `in the ${span.label}`}. Pick a longer period or another {template ? "template" : sender ? "sender" : "campaign"}.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -464,7 +536,7 @@ export function OverviewScreen() {
                     </div>
                   }
                 >
-                  <TemplateLeaderboard rows={templateRows} full chart />
+                  <TemplateLeaderboard rows={templateRows} full chart picked={template?.id} />
                 </SectionLoader>
               )}
 
@@ -482,7 +554,7 @@ export function OverviewScreen() {
                     </div>
                   }
                 >
-                  <SenderBoard rows={senderRows} domains={SENDER_DOMAINS} />
+                  <SenderBoard rows={senderRows} domains={SENDER_DOMAINS} picked={sender?.id} />
                   <DeliverabilityCard rows={domains} />
                 </SectionLoader>
               )}

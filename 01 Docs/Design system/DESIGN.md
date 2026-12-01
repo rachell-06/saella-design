@@ -24,6 +24,7 @@ Section numbers in this file are cited by code and docs (`DESIGN.md §2`, `PATTE
 | Empty screens | PATTERNS 9.5 |
 | Writing text on screen: titles, descriptions, labels, cell content | PATTERNS 9.15 |
 | Agent | PATTERNS 9.4 |
+| Settings pages: sections and rows | PATTERNS 9.22 |
 | Density, page header, pagination, forms, charts: details not recorded elsewhere | PATTERNS 9.16 (following Studio Admin) |
 
 ## 1. Spirit
@@ -144,7 +145,7 @@ Named by **role**, not by color: changing a value does not mean changing code.
 ### 4.1 Principles
 - **One accent family.** White background, fog secondary frames, ink-blue text, one orange family.
 - **Two shades of orange, two jobs.** `brand` (the LP orange) for accent icons, big numbers, focus. The primary button uses the darker `primary` because white text on `brand` does not pass AA. Primary button hover gets darker in light, lighter in dark: always "away from the background".
-- **The faintest text level still passes AA.** `subtle-foreground` replaces the LP's ink-3 (3.77:1, fails AA). `input` is darker than the hairline so input borders reach 3:1.
+- **The faintest text level still passes AA.** `subtle-foreground` replaces the LP's ink-3 (3.77:1, fails AA). `input` is a light border, a little darker than the hairline, as Studio Admin (designer 2026-12-01: the 3:1 borders read too heavy). Controls stay findable by their fill, placeholder, icon and the orange 2px focus ring.
 - **Semantic families** (applied the same way to `destructive`, `success`, `warning`, `info`, `primary`):
 
 | Token | Used for |
@@ -184,7 +185,7 @@ Each metric keeps one color in both light and dark, on every chart: metric → c
 
 ### 4.4 Dark mode
 - Background, text, borders take shadcn's "neutral" dark palette; lightness increases: page < card, popover, sidebar < muted.
-- Keep Saella's identity: orange primary button (lighter orange, dark text), orange focus, input borders at 3:1, chart colors, hand-picked `-soft` backgrounds. `status-*` points to the color families, so it switches automatically.
+- Keep Saella's identity: orange primary button (lighter orange, dark text), orange focus, light input borders (Studio Admin), chart colors, hand-picked `-soft` backgrounds. `status-*` points to the color families, so it switches automatically.
 - Every text/background pair passes AA on **both** the page background and cards.
 
 ### 4.5 Contrast of key pairs
@@ -196,7 +197,7 @@ Each token's contrast figure is recorded in `tokens.css`, next to its value. Thi
 | `subtle-foreground` on `primary-soft` | Don't use: fails AA |
 | `primary` as text on `primary-soft` | Don't use; use `primary-soft-foreground` instead |
 | `warning`, `chart-5` as standalone text or icon | Don't use: under 3:1 on white |
-| `border` as a control's only boundary | Don't use: for dividing areas only; control borders use `input` (passes 3:1) |
+| `border` as a control's only boundary | Don't use: for dividing areas only; control borders use `input` (light, a step darker than `border`) |
 | Soft text on soft background (every family), text on solid background | Passes AA in both light and dark, use freely |
 
 ## 5. Type
@@ -270,6 +271,7 @@ No glow, no colored shadows. One exception: the agent's start page (`/agent`, be
 |---|---|---|
 | Hover, color change | 150–200ms | `ease-standard` |
 | Opening popover, dialog, sheet | 200–300ms | `ease-emphasized` |
+| Page entrance (each page, once; app-shell `data-enter`) | blocks fade + rise 6px, 320ms, 40ms apart; table rows 260ms, 25ms apart | `ease-emphasized` / `ease-standard` |
 | Loading | skeleton or spinner | |
 
 - Not carried over from the LP: shine sweep on buttons, text scrolling on hover, reveal on scroll, parallax.
@@ -337,6 +339,7 @@ Applies to every component in `ui/`, including newly added ones:
 | `CopyButton`, `LanguagePicker` | Copy a value (DNS record…), pick a language |
 | `Hint` | Short tooltip for any element, replaces native `title=` (`PATTERNS.md` 9.13) |
 | `ListRow` | A selectable row in the left list of a master–detail (campaign, agent thread, approval queue), built on `Item` (`PATTERNS.md` 9.6) |
+| `SettingsSection`, `SettingsRow` | Settings pages: a titled block over a bordered card of rows, label + description left, control right (`PATTERNS.md` 9.22) |
 | `ChipRemove` | The × button in a chip or `Badge` to remove it (filter value, tag, attachment) |
 | `RouteProgress` | 2px `brand` bar at the top edge during page transitions; the sidebar item just clicked lights up immediately (`data-nav-pending`). Mounted once in `app/layout.tsx` (`PATTERNS.md` 9.17) |
 | `SectionLoader`, `useSectionLoad` | A self-loading data block: correctly shaped skeleton → status + % bar after 1s → Alert + Retry after 15s or on error; returning within the session shows the previous version (`PATTERNS.md` 9.17) |
@@ -410,3 +413,5 @@ External sources to learn from (settled 2026-11-10). They do not override Saella
 | Only when needed | **saella.ai** (source `D:\Workspace\Saella\Saella LP`) | New tokens that fit the brand, brand assets (logo, chibi, Saella mini), voice |
 | Only when needed | Shopify Polaris | Empty states, UI copy |
 | Only when needed | IBM Carbon | Dense tables, AI content labels |
+| Only when needed | Credit popovers on Mobbin: [Klaviyo Composer usage](https://mobbin.com/screens/16a19718-2429-4873-b583-0d473e84ce94), [hilos usage](https://mobbin.com/screens/9451f28e-56c1-4401-802c-a20c8eaa0b51), [Manus usage](https://mobbin.com/screens/8e82ac30-f4c1-47eb-b2e3-b26041bf8b15) | Balance first, then renewal, a short spend list and one buy action (top-bar credits popover, 2026-12-01) |
+| Only when needed | Settings rows on Mobbin: [Linear General](https://mobbin.com/screens/fea37c46-ab06-4d46-86c7-333ffb0db455), [Linear Pulse](https://mobbin.com/screens/f5906fed-ff32-4d80-b48d-063c19d2b844), [Sentry Organization Settings](https://mobbin.com/screens/ff570a42-133e-4962-bb21-070219cc5350) | Section title above a bordered card; label + one-line description left, control right; short controls in one column (Settings, PATTERNS 9.22, 2026-12-01) |

@@ -41,6 +41,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Spinner } from "@/components/ui/spinner";
 import { AGENT_INSTRUCTIONS_HREF, CAMPAIGN_NAME, PAST_TASKS, type PastTask, SCHEDULED_TASKS, TASK_TITLE } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
+import { pastChat } from "./past-chats";
 import { type RunState, hasCampaign, needsYou, running } from "./run-model";
 
 // The agent's chats, left of the thread, laid out like Gemini's sidebar (designer 2026-11-27):
@@ -58,6 +59,10 @@ import { type RunState, hasCampaign, needsYou, running } from "./run-model";
 
 const CAMPAIGNS_SHOWN = 5;
 const CHATS_SHOWN = 8;
+/** Chats loaded at a time as the list scrolls to its end (ChatGPT / Claude: no "All chats", a spinner, then more). */
+const CHATS_PAGE = 8;
+/** The mock's wait for the next page (live: the request for the next page of chats). */
+const PAGE_MS = 600;
 const SEARCH_FROM = 8;
 const IDLE_DAYS = 30;
 /** Rows found before anything is typed: the open chat and the latest few. */
@@ -81,7 +86,11 @@ const OPENS =
 function Glide({ follow = false, className, children }: { follow?: boolean; className?: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const shownRef = useRef(false);
-  const [box, setBox] = useState<{ top: number; height: number; glide: boolean } | null>(null);
+  const [box, setBox] = useState<{
+    top: number;
+    height: number;
+    glide: boolean;
+  } | null>(null);
   const [shown, setShown] = useState(false);
   const place = useCallback((row: Element | null | undefined) => {
     const wrap = ref.current;
@@ -107,7 +116,12 @@ function Glide({ follow = false, className, children }: { follow?: boolean; clas
     };
     sync();
     const watch = new MutationObserver(sync);
-    watch.observe(wrap, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-selected"] });
+    watch.observe(wrap, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-selected"],
+    });
     return () => watch.disconnect();
   }, [follow, place, hide]);
   const rowOf = (t: EventTarget | null) => (t instanceof Element ? t.closest("[data-row]") : null);
@@ -245,11 +259,20 @@ type Filter = "all" | "needs";
 
 export function TaskList({
   s,
+  viewing = null,
+  onView,
+  onCurrent,
   open = true,
   onNew,
   onCollapse,
 }: {
   s: RunState;
+  /** The past chat open read-only (past-chats.ts), if any: its row is the selected one. */
+  viewing?: string | null;
+  /** Opens a past chat read-only. */
+  onView?: (id: string) => void;
+  /** Back to the live chat from a past one. */
+  onCurrent?: () => void;
   /** Off while the column slides shut: the content fades and drifts left ahead of it (Beautiful UI's sidebar copy). */
   open?: boolean;
   onNew: () => void;
@@ -262,12 +285,30 @@ export function TaskList({
   ];
   const started = s.mode === "run" && Boolean(s.job);
   const current = (indent?: "nav") => (
-    <ChatRow title={TASK_TITLE} hint={currentHint(s)} selected indent={indent} working={running(s)} dot={needsYou(s)} onSelect={() => {}} />
+    <ChatRow
+      title={TASK_TITLE}
+      hint={currentHint(s)}
+      selected={!viewing}
+      indent={indent}
+      working={running(s)}
+      dot={needsYou(s)}
+      onSelect={() => onCurrent?.()}
+    />
   );
   const [searching, setSearching] = useState(false);
+  // All chats, or only the ones waiting for the user (the filter shows on the "Recents" row's hover, as ChatGPT).
   const [filter, setFilter] = useState<Filter>("all");
+  // "Recents ⌄" folds the chats away and back (Claude's sidebar).
+  const [recentsOpen, setRecentsOpen] = useState(true);
   const [allCampaigns, setAllCampaigns] = useState(false);
-  const [allChats, setAllChats] = useState(false);
+  // Chats come in pages as the list reaches its end (designer 2026-12-01): `shown` grows by a page each time the
+  // spinner row scrolls into view; a new filter starts again from the first page.
+  const [paging, setPaging] = useState({
+    filter: "all" as Filter,
+    shown: CHATS_SHOWN,
+  });
+  const shown = paging.filter === filter ? paging.shown : CHATS_SHOWN;
+  const [loadingMore, setLoadingMore] = useState(false);
   // A campaign picked in the search results: the list opens it in place and scrolls to it.
   const [focus, setFocus] = useState<{ name: string; n: number } | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -288,7 +329,26 @@ export function TaskList({
     .sort((a, b) => a.daysAgo - b.daysAgo)
     .flatMap((g) => g.tasks)
     .filter((t) => filter === "all" || t.needsYou);
-  const chats = allChats ? chatsAll : chatsAll.slice(0, CHATS_SHOWN);
+  const chats = chatsAll.slice(0, shown);
+  const more = shown < chatsAll.length;
+  // The spinner row at the end of the list: in view (the list scrolled to its end) → loading; loading → the next page
+  // after a short wait, then the spinner moves down and waits to be scrolled to again.
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || !more || loadingMore) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setLoadingMore(true));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [more, loadingMore]);
+  useEffect(() => {
+    if (!loadingMore) return;
+    const timer = window.setTimeout(() => {
+      setPaging({ filter, shown: shown + CHATS_PAGE });
+      setLoadingMore(false);
+    }, PAGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [loadingMore, filter, shown]);
   const showCurrent = started && (filter === "all" || needsYou(s));
 
   useEffect(() => {
@@ -296,14 +356,17 @@ export function TaskList({
     document.getElementById(campaignId(focus.name))?.scrollIntoView({ block: "nearest" });
   }, [focus]);
 
+  // A past chat with a transcript opens read-only in the thread; the others aren't in this preview yet.
+  const openPast = (id: string) => (pastChat(id) && onView ? onView(id) : notHere());
   const past = (t: PastTask, indent?: "nav") => (
     <ChatRow
       key={t.id}
       title={t.title}
       hint={t.needsYou ? `Needs your OK · ${t.when}` : t.when}
       dot={t.needsYou}
+      selected={viewing === t.id}
       indent={indent}
-      onSelect={notHere}
+      onSelect={() => openPast(t.id)}
     />
   );
   const closeSearch = () => {
@@ -371,7 +434,14 @@ export function TaskList({
               setFocus((f) => ({ name, n: (f?.n ?? 0) + 1 }));
               closeSearch();
             }}
-            onCurrent={closeSearch}
+            onCurrent={() => {
+              onCurrent?.();
+              closeSearch();
+            }}
+            onPast={(id) => {
+              openPast(id);
+              if (pastChat(id)) closeSearch();
+            }}
           />
         </Command>
       ) : (
@@ -428,17 +498,65 @@ export function TaskList({
             </Section>
           )}
 
-          <Section label="Chats" action={<ChatFilter value={filter} onChange={setFilter} />}>
-            {showCurrent && current()}
-            {chats.map((t) => past(t))}
-            {!showCurrent && chats.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">Nothing waits for you</p>}
-            {chatsAll.length > CHATS_SHOWN && (
-              <Button data-row variant="ghost" className={ROW} onClick={() => setAllChats((v) => !v)}>
-                <EllipsisIcon />
-                {allChats ? "Show fewer" : `All chats (${chatsAll.length})`}
+          {/* "Recents ⌄" (designer 2026-12-01, as Claude's sidebar): the heading folds the chats away and back. On hover,
+              the filter and New chat show at its right end (ChatGPT); the filter stays while it narrows the list. */}
+          <div role="group" aria-label="Recents" className="flex flex-col gap-0.5 pt-5">
+            <div className="group/recents flex items-center justify-between pr-1.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={recentsOpen}
+                onClick={() => setRecentsOpen((o) => !o)}
+                className="h-8 w-fit gap-1 px-3 font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:text-foreground"
+              >
+                Recents
+                <ChevronDownIcon
+                  className={cn(
+                    "transition-transform duration-200 motion-reduce:transition-none",
+                    !recentsOpen && "-rotate-90",
+                  )}
+                />
               </Button>
+              <div
+                className={cn(
+                  "flex items-center gap-0.5 opacity-0 transition-opacity group-hover/recents:opacity-100 group-focus-within/recents:opacity-100 has-data-[state=open]:opacity-100 motion-reduce:transition-none",
+                  filter !== "all" && "opacity-100",
+                )}
+              >
+                <ChatFilter value={filter} onChange={setFilter} />
+                <Hint label="New chat">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="New chat"
+                    className="text-muted-foreground"
+                    onClick={onNew}
+                  >
+                    <SquarePenIcon />
+                  </Button>
+                </Hint>
+              </div>
+            </div>
+            {recentsOpen && (
+              <>
+                {showCurrent && current()}
+                {chats.map((t) => past(t))}
+                {!showCurrent && chats.length === 0 && (
+                  <p className="px-3 py-2 text-sm text-muted-foreground">No chats yet</p>
+                )}
+                {more && (
+                  <div
+                    ref={moreRef}
+                    role="status"
+                    aria-label="Loading more chats"
+                    className="flex h-9 items-center justify-center"
+                  >
+                    <Spinner aria-hidden className="size-4 text-muted-foreground" />
+                  </div>
+                )}
+              </>
             )}
-          </Section>
+          </div>
         </Glide>
       </div>
     </nav>
@@ -462,7 +580,10 @@ function SearchField({ onClose }: { onClose: () => void }) {
       // Over the title and the Search button, up to Hide (pr-2 + the 32px button + gap-1 = 44px).
       // The shadcn field as Saella's pill: no inner padding, rounded-full.
       className="absolute top-2 right-11 z-10 h-8 overflow-hidden rounded-full bg-background transition-[width] duration-200 motion-reduce:transition-none [&_[data-slot=command-input-wrapper]]:p-0 [&_[data-slot=input-group]]:h-8! [&_[data-slot=input-group]]:rounded-full!"
-      style={{ width: grown ? "calc(100% - 3.25rem)" : "2rem", transitionTimingFunction: EASE_OUT }}
+      style={{
+        width: grown ? "calc(100% - 3.25rem)" : "2rem",
+        transitionTimingFunction: EASE_OUT,
+      }}
     >
       <CommandInput
         autoFocus
@@ -490,12 +611,14 @@ function ChatResults({
   scheduled,
   onCampaign,
   onCurrent,
+  onPast,
 }: {
   s: RunState;
   started: boolean;
   scheduled: Scheduled[];
   onCampaign: (name: string) => void;
   onCurrent: () => void;
+  onPast: (id: string) => void;
 }) {
   const query = useCommandState((st) => st.search);
   const q = query.trim().toLowerCase();
@@ -537,7 +660,7 @@ function ChatResults({
               </CommandItem>
             )}
             {foundChats.map((t) => (
-              <CommandItem key={t.id} value={`chat:${t.id}`} className={item} onSelect={notHere}>
+              <CommandItem key={t.id} value={`chat:${t.id}`} className={item} onSelect={() => onPast(t.id)}>
                 <span className="min-w-0 flex-1 truncate">
                   <TextHighlight text={t.title} query={q} />
                 </span>
@@ -593,7 +716,7 @@ function Section({ label, action, children }: { label: string; action?: React.Re
   );
 }
 
-/** The filter at the end of "Chats" (Gemini's funnel): all chats, or only the ones waiting for the user. */
+/** The filter on the "Recents" row: all chats, or only the ones waiting for the user. */
 function ChatFilter({ value, onChange }: { value: Filter; onChange: (v: Filter) => void }) {
   return (
     <DropdownMenu>
@@ -603,7 +726,7 @@ function ChatFilter({ value, onChange }: { value: Filter; onChange: (v: Filter) 
             variant="ghost"
             size="icon-xs"
             aria-label="Filter chats"
-            className={cn("rounded-full text-muted-foreground", value !== "all" && "bg-muted text-foreground")}
+            className={cn("text-muted-foreground", value !== "all" && "bg-muted text-foreground")}
           >
             <ListFilterIcon />
           </Button>

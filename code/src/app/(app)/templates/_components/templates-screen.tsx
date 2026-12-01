@@ -4,8 +4,6 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CircleAlertIcon,
   CirclePauseIcon,
   FileTextIcon,
@@ -37,6 +35,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TablePager } from "@/components/saella/table-pager";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import {
@@ -72,7 +71,8 @@ import { useTemplateStore } from "@/lib/mock/use-template-store";
 // Preview states: ?state=loading | error | empty | paused | locked | member (Linh as a plain member, not admin)
 // | many (the 60 fictional campaigns of /campaigns?state=many, ~150 templates; their rows open no detail page).
 
-const PAGE_SIZE = 20;
+/** Rows per page (as the Leads tables had them, designer 2026-12-01); 20 first, as the live app. */
+const PAGE_SIZES = [20, 50, 100];
 const COLS = 9;
 const divider = "border-r border-border/50 last:border-r-0";
 
@@ -113,6 +113,7 @@ export function TemplatesScreen() {
     return { ...NO_FILTERS, campaign: c ? [c.name] : [] };
   });
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [automating, setAutomating] = useState<string | null>(null);
   // The shared campaign store over the list's campaigns: made this session (newest first), edited, deleted (with
   // their templates). Archived campaigns keep their templates here; New template and Copy to… leave them out.
@@ -193,9 +194,9 @@ export function TemplatesScreen() {
     })),
   ];
 
-  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
   const current = Math.min(page, pageCount - 1);
-  const shown = visible.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  const shown = visible.slice(current * pageSize, (current + 1) * pageSize);
 
   const applyFilters = (v: Filters) => {
     setFilters(v);
@@ -471,33 +472,32 @@ export function TemplatesScreen() {
                 )}
               </TableBody>
             </Table>
-            {/* Live app: 20 per page, pager hidden on a single page. */}
-            {!loading && visible.length > PAGE_SIZE && (
-              <div className="flex items-center justify-between gap-3 border-t px-4 py-2 text-sm text-muted-foreground">
-                <span className="tabular-nums">
-                  Page {current + 1} of {pageCount}
-                </span>
-                <nav aria-label="Pagination" className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Previous page"
-                    disabled={current === 0}
-                    onClick={() => setPage(current - 1)}
-                  >
-                    <ChevronLeftIcon />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Next page"
-                    disabled={current >= pageCount - 1}
-                    onClick={() => setPage(current + 1)}
-                  >
-                    <ChevronRightIcon />
-                  </Button>
-                </nav>
-              </div>
+            {/* The Leads tables' footer (companies-table.tsx, designer 2026-12-01): "1 – 20 of N templates" on the left,
+                ‹ the page numbers (five at most, around the current one) › on the right. 20 per page (live app); the
+                numbers only when there is more than one page. */}
+            {!loading && visible.length > 0 && (
+              <footer className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-t px-4 py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-4 text-muted-foreground">
+                  <span className="tabular-nums" aria-live="polite">
+                    {/* No selection on this table: the total; "Page x of y" on the right says where (designer 2026-12-01). */}
+                    {visible.length.toLocaleString("en-US")} {visible.length === 1 ? "template" : "templates"}
+                  </span>
+                </div>
+                {/* shadcn's data-table pagination (designer 2026-12-01), as the Leads tables. */}
+                <TablePager
+                  id="templates-page-size"
+                  label="Template pages"
+                  pageIndex={current}
+                  pageCount={pageCount}
+                  pageSize={pageSize}
+                  sizes={PAGE_SIZES}
+                  onPage={setPage}
+                  onSize={(size) => {
+                    setPageSize(size);
+                    setPage(0);
+                  }}
+                />
+              </footer>
             )}
           </div>
         </div>

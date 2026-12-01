@@ -108,7 +108,8 @@ export function CardHead({
         </h2>
         {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </div>
-      {children}
+      {/* The board's controls together on the right (a search, then its pickers). */}
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
   );
 }
@@ -484,9 +485,12 @@ export function TemplateLeaderboard({
   rows,
   full = false,
   chart = false,
+  picked = null,
 }: {
   rows: GroupRow[];
   full?: boolean;
+  /** Template view: the template picked in the toolbar; its row is highlighted (the page already shows only it). */
+  picked?: string | null;
   /** Template view: the ranked chart above the board, driven by the board's dropdowns. */
   chart?: boolean;
 }) {
@@ -559,7 +563,12 @@ export function TemplateLeaderboard({
             ) : (
               shown.map((r, i) => {
                 return (
-                  <TableRow key={r.id} className={clickRow} onClick={(e) => !fromControl(e) && router.push(r.href!)}>
+                  <TableRow
+                    key={r.id}
+                    data-state={r.id === picked ? "selected" : undefined}
+                    className={clickRow}
+                    onClick={(e) => !fromControl(e) && router.push(r.href!)}
+                  >
                     <TableCell>{i < res.ranked.length ? <Place i={i} medals={mode === "top"} /> : null}</TableCell>
                     {/* Full list: the campaign is the second line, so eleven columns fit without cutting names. */}
                     <TableCell>
@@ -830,8 +839,11 @@ const SENDER_RATES = ["delivery", "open", "bounce"] as const;
 export function SenderBoard({
   rows,
   domains,
+  picked = null,
 }: {
   rows: GroupRow[];
+  /** The sender picked in the toolbar; its row is highlighted (the page already shows only it). */
+  picked?: string | null;
   /** Every sending domain of the workspace (live app senderDomains), not only those that sent. */
   domains: string[];
 }) {
@@ -882,7 +894,8 @@ export function SenderBoard({
                   dataKey="sends"
                   nameKey="id"
                   stroke="var(--card)"
-                  strokeWidth={2}
+                  // One slice (a sender picked): no seam line across the full circle.
+                  strokeWidth={slices.length > 1 ? 2 : 0}
                   isAnimationActive={false}
                 >
                   {slices.map((s) => (
@@ -931,7 +944,7 @@ export function SenderBoard({
             </TableHeader>
             <TableBody>
               {shown.map((r) => (
-                <TableRow key={r.id}>
+                <TableRow key={r.id} data-state={r.id === picked ? "selected" : undefined}>
                   <TableCell>
                     <div className="flex min-w-0 flex-col">
                       <span className="truncate font-medium" title={r.name}>

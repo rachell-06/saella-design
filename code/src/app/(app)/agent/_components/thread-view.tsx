@@ -58,12 +58,25 @@ export const FLOAT_COMPOSER =
  * thread scrolls behind it, keeps room under its last message for it (its height, measured), and fades out under it
  * (the viewport's scroll-fade mask, as tall as the stack). The scroll-to-latest button sits centred just above it.
  */
-export function ThreadView({ run, column = COLUMN, footer, footerClassName }: { run: AgentRun; column?: string; footer?: React.ReactNode; footerClassName?: string }) {
+export function ThreadView({
+  run,
+  column = COLUMN,
+  footer,
+  footerClassName,
+  readOnly = false,
+}: {
+  run: AgentRun;
+  column?: string;
+  footer?: React.ReactNode;
+  footerClassName?: string;
+  /** A past chat (past-chats.ts): no follow-ups, no Edit on the user's messages. */
+  readOnly?: boolean;
+}) {
   const { s } = run;
   const lastGate = s.feed.findLast((e) => e.t === "gate")?.id;
   // Follow-ups go under the agent's latest words only, while they are the end of the thread (the closing line aside).
   const lastSay = s.feed.findLastIndex((e) => e.t === "say");
-  const followId = lastSay >= 0 && s.feed.slice(lastSay + 1).every((e) => e.t === "closing") ? s.feed[lastSay].id : undefined;
+  const followId = !readOnly && lastSay >= 0 && s.feed.slice(lastSay + 1).every((e) => e.t === "closing") ? s.feed[lastSay].id : undefined;
   // No "↳ next move" rows under the thread (designer 2026-11-27): the user asks in the composer instead. Only an
   // out-of-scope answer still lists what Saella can do (RowList below).
   return (
@@ -79,7 +92,7 @@ export function ThreadView({ run, column = COLUMN, footer, footerClassName }: { 
               // Turns sit well apart (Beautiful UI's chat: a clear gap before each new ask), the parts of a turn close.
               return (
                 <MessageScrollerItem key={e.id} messageId={String(e.id)} scrollAnchor={mine} className={cn("[content-visibility:visible]", turn && "mt-8", e.t === "picked" && !turn && i > 0 && "-mt-1")}>
-                  <EntryView e={e} run={run} live={e.id === lastGate && !s.gate} follow={e.id === followId} />
+                  <EntryView e={e} run={run} live={e.id === lastGate && !s.gate} follow={e.id === followId} readOnly={readOnly} />
                 </MessageScrollerItem>
               );
             })}
@@ -489,7 +502,7 @@ function useFresh(at: number | undefined) {
 }
 const RISE = "animate-in fade-in slide-in-from-bottom-2 ease-emphasized motion-reduce:animate-none";
 
-function EntryView({ e, run, live, follow }: { e: Entry; run: AgentRun; live: boolean; follow: boolean }) {
+function EntryView({ e, run, live, follow, readOnly }: { e: Entry; run: AgentRun; live: boolean; follow: boolean; readOnly: boolean }) {
   const { s } = run;
   const fresh = useFresh((e as { at?: number }).at);
   if (e.t === "user")
@@ -501,7 +514,7 @@ function EntryView({ e, run, live, follow }: { e: Entry; run: AgentRun; live: bo
               <MentionText text={e.text} />
             </BubbleContent>
           </Bubble>
-          <UserActions text={e.text} at={e.at} editable />
+          <UserActions text={e.text} at={e.at} editable={!readOnly} />
         </MessageContent>
       </Message>
     );

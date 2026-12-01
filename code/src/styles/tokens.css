@@ -40,7 +40,7 @@
   --destructive: #b4321f; /* [LP-cmp] FooterSignup.tsx màu lỗi. Chữ trắng 6.15:1; chữ trên trắng 6.15:1 */
 
   --border: #e3e6e2; /* [LP] line: hairline */
-  --input: #879393; /* [ĐX] viền ô nhập 3.17:1 trên trắng (WCAG 1.4.11). LP dùng line #E3E6E2 = 1.26:1 */
+  --input: #d9dedb; /* [Saella] viền ô nhập, nút outline: nhạt như Studio Admin (designer 2026-12-01; trước #879393, 3.17:1). 1.36:1 trên trắng; focus cam 2px vẫn rõ */
   --ring: #bf6603; /* [LP] focus-ring: outline 2px primary. 4.10:1 trên trắng, 3.79:1 trên fog */
 
   /* Biểu đồ: họ màu field-* của LP. Kiểm phân biệt khi mù màu (OKLab, mô phỏng deutan/protan): xem DESIGN.md mục 4.3 */
@@ -176,7 +176,7 @@
   --popover: #171717; /* [shadcn] oklch(0.205 0 0) */
   --popover-foreground: #fafafa;
 
-  --primary: #e8892a; /* [Saella] cam sáng thay cho primary trắng của shadcn. Chữ tối 7.58:1; làm chữ trên nền 7.58:1, card 6.87:1 */
+  --primary: #f09a3e; /* [Saella] cam sáng thay cho primary trắng của shadcn; sáng thêm 2026-12-01 (cũ #e8892a). Chữ tối 8.86:1; làm chữ trên nền 8.86:1, card 8.02:1 */
   --primary-foreground: #0a0a0a;
 
   --secondary: #262626; /* [shadcn] oklch(0.269 0 0) */
@@ -189,8 +189,8 @@
   --destructive: #ff6467; /* [shadcn] oklch(0.704 0.191 22.216). 6.85:1 nền, 6.21:1 card */
 
   --border: oklch(1 0 0 / 10%); /* [shadcn] */
-  --input: #737373; /* [Saella] viền ô nhập 4.18:1 nền, 3.78:1 card, 3.19:1 muted (WCAG 1.4.11). shadcn: white 15% */
-  --ring: #e8892a; /* [Saella] focus cam. shadcn: xám #737373 */
+  --input: oklch(1 0 0 / 15%); /* [shadcn] nhạt như Studio Admin (designer 2026-12-01; trước #737373) */
+  --ring: #f09a3e; /* [Saella] focus cam. shadcn: xám #737373 */
 
   /* [Saella] biểu đồ: shadcn dark là 5 sắc xám, không phân biệt được series */
   --chart-1: #e8892a; /* 6.87:1 trên card */
@@ -210,8 +210,8 @@
   --sidebar-border: oklch(1 0 0 / 10%); /* [shadcn] */
   --sidebar-ring: #e8892a;
 
-  --brand: #e8892a;
-  --primary-hover: #f29d48; /* hover sáng lên. Chữ tối 9.14:1 */
+  --brand: #f09a3e;
+  --primary-hover: #f7ae5c; /* hover sáng lên. Chữ tối 10.52:1 */
   --primary-soft: #3b2511;
   --primary-soft-foreground: #f5b26b; /* 7.86:1 trên primary-soft */
   --primary-subtle: #201810; /* dòng bảng đang chọn: ấm nhẹ trên nền xám. Chữ 16.77:1, chữ mờ 6.78:1 */

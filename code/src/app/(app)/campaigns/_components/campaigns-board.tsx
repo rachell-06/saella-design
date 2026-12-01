@@ -30,6 +30,8 @@ import { viewerFor } from "@/lib/mock/templates";
 import { type CampaignStarter, NewCampaignDialog, starterHref } from "@/components/features/new-campaign-dialog";
 import { NewTemplateDialog } from "@/components/features/new-template-dialog";
 import { PageHeader } from "@/components/layout/page-header";
+import { usePageScrolled } from "@/lib/use-page-scrolled";
+import { cn } from "@/lib/utils";
 import { FilterChips, FilterMultiSelect, FilterPopover, FilterSelect } from "@/components/saella/filter-popover";
 import type { CampaignStatus } from "@/components/saella/status-badge";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -90,6 +92,7 @@ const byLastSent = (a: Campaign, b: Campaign) => (totals(b).lastSent ?? "").loca
 
 export function CampaignsBoard() {
   const params = useSearchParams();
+  const scrolled = usePageScrolled();
   const router = useRouter();
   const previewState = params.get("state");
   const viewer = viewerFor(previewState);
@@ -277,7 +280,61 @@ export function CampaignsBoard() {
 
   return (
     <>
-      <PageHeader title="Campaigns" description="Organise emails by audience and compare their results." actions={newCampaignButton} />
+      {/* The title (with New campaign), the search, Filter and its chips stay at the top while the campaigns scroll under
+          them (designer 2026-12-01, as Overview's toolbar). Its line spans the content column, flush with the cards (designer 2026-12-01). */}
+      <div
+        className={cn(
+          "sticky top-0 z-20 -mt-4 -mb-1 flex flex-col gap-4 border-b bg-background pt-4 pb-2 transition-colors md:-mt-6 md:-mb-4 md:pt-6",
+          // The line only once the list scrolls under it (usePageScrolled).
+          !scrolled && "border-transparent"
+        )}
+      >
+        <PageHeader title="Campaigns" description="Organise emails by audience and compare their results." actions={newCampaignButton} />
+        {campaigns.length > 0 && (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <Toolbar query={query} onQueryChange={setQuery} />
+              <FilterPopover size="default" count={filterCount} onClearAll={() => setFilters(NO_FILTERS)}>
+                <FilterSelect
+                  label="Status"
+                  allLabel="All"
+                  allCount={counts.all}
+                  value={statusTab === "all" ? undefined : statusTab}
+                  options={STATUS_OPTIONS.filter((o) => o.status !== "all").map((o) => ({
+                    value: o.status,
+                    label: o.label,
+                    count: counts[o.status],
+                  }))}
+                  onChange={(status) => setFilters({ ...filters, status: (status ?? "all") as StatusPick })}
+                />
+                <FilterMultiSelect
+                  label="Country"
+                  options={MARKETS}
+                  value={filters.country}
+                  onChange={(country) => setFilters({ ...filters, country })}
+                  placeholder="Any country"
+                  searchPlaceholder="Search countries"
+                />
+                <FilterMultiSelect
+                  label="Industry"
+                  options={INDUSTRY_SECTION_LABELS}
+                  value={filters.industry}
+                  onChange={(industry) => setFilters({ ...filters, industry })}
+                  placeholder="Any industry"
+                  searchPlaceholder="Search industries"
+                />
+              </FilterPopover>
+              <span className="sr-only" role="status" aria-live="polite">
+                {filtering ? `${tabAll.length} ${tabAll.length === 1 ? "campaign" : "campaigns"} found` : ""}
+              </span>
+            </div>
+            <FilterChips
+              chips={chips.map((chip) => ({ ...chip, onRemove: () => setFilters(chip.remove) }))}
+              onClearAll={() => setFilters(NO_FILTERS)}
+            />
+          </div>
+        )}
+      </div>
 
       {paused && (
         // Same alert as Overview and the batch report (warning, matches the "Auto-paused" badge).
@@ -329,49 +386,6 @@ export function CampaignsBoard() {
         </Empty>
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <Toolbar query={query} onQueryChange={setQuery} />
-              <FilterPopover size="default" count={filterCount} onClearAll={() => setFilters(NO_FILTERS)}>
-                <FilterSelect
-                  label="Status"
-                  allLabel="All"
-                  allCount={counts.all}
-                  value={statusTab === "all" ? undefined : statusTab}
-                  options={STATUS_OPTIONS.filter((o) => o.status !== "all").map((o) => ({
-                    value: o.status,
-                    label: o.label,
-                    count: counts[o.status],
-                  }))}
-                  onChange={(status) => setFilters({ ...filters, status: (status ?? "all") as StatusPick })}
-                />
-                <FilterMultiSelect
-                  label="Country"
-                  options={MARKETS}
-                  value={filters.country}
-                  onChange={(country) => setFilters({ ...filters, country })}
-                  placeholder="Any country"
-                  searchPlaceholder="Search countries"
-                />
-                <FilterMultiSelect
-                  label="Industry"
-                  options={INDUSTRY_SECTION_LABELS}
-                  value={filters.industry}
-                  onChange={(industry) => setFilters({ ...filters, industry })}
-                  placeholder="Any industry"
-                  searchPlaceholder="Search industries"
-                />
-              </FilterPopover>
-              <span className="sr-only" role="status" aria-live="polite">
-                {filtering ? `${tabAll.length} ${tabAll.length === 1 ? "campaign" : "campaigns"} found` : ""}
-              </span>
-            </div>
-            <FilterChips
-              chips={chips.map((chip) => ({ ...chip, onRemove: () => setFilters(chip.remove) }))}
-              onClearAll={() => setFilters(NO_FILTERS)}
-            />
-          </div>
-
           {tabAll.length === 0 ? (
             <Empty className="border">
               <EmptyHeader>

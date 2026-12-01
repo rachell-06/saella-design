@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDownIcon, CircleCheckIcon, CircleXIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
+import { ChevronDownIcon, CircleCheckIcon, CircleXIcon, TriangleAlertIcon } from "lucide-react";
 import { CopyButton } from "@/components/saella/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import type { DomainRecord } from "../../_components/data";
@@ -28,9 +27,9 @@ export function DnsRecordsTable({ records }: { records: DomainRecord[] }) {
       <Table className="text-dense">
         <TableHeader>
           <TableRow>
-            <TableHead className="w-44">Record</TableHead>
+            <TableHead className="w-32">Record</TableHead>
             <TableHead className="w-20">Type</TableHead>
-            <TableHead className="w-60">Name / Host</TableHead>
+            <TableHead className="w-48">Name / Host</TableHead>
             <TableHead>Value</TableHead>
             <TableHead className="w-28">Status</TableHead>
           </TableRow>
@@ -197,21 +196,5 @@ function CopyValue({ value, label }: { value: string; label: string }) {
       </code>
       <CopyButton value={value} label={label} />
     </span>
-  );
-}
-
-// How-to for the DNS step, behind ⓘ (live app dm4.helpbody).
-export function DnsInfo() {
-  return (
-    <HoverCard openDelay={150} closeDelay={100}>
-      <HoverCardTrigger asChild>
-        <Button variant="ghost" size="icon-xs" aria-label="How to add the DNS records" className="text-muted-foreground">
-          <InfoIcon />
-        </Button>
-      </HoverCardTrigger>
-      <HoverCardContent align="start" className="flex w-80 flex-col gap-2 text-sm text-muted-foreground">
-        <p>Enter only the prefix if your host adds the domain.</p>
-      </HoverCardContent>
-    </HoverCard>
   );
 }

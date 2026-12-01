@@ -11,7 +11,10 @@ import { cn } from "@/lib/utils";
 import { useAgentRun } from "./agent-run-provider";
 import { StepTracker } from "./step-tracker";
 import { DetailPanel } from "./detail-panel";
-import { type RunState, running, threadTitle } from "./run-model";
+import { type RunState, running } from "./run-model";
+import { ChatSwitcher } from "./chat-switcher";
+import { PastThread } from "./history-menu";
+import { pastChat } from "./past-chats";
 import { StartView } from "./start-view";
 import { TaskList } from "./task-list";
 import { AGENT_MENUS } from "./prompt-menus";
@@ -29,8 +32,9 @@ import { PixelLoader } from "./work-log";
 export function AgentWorkspace() {
   const run = useAgentRun();
   const { s } = run;
-  // Open by default (designer 2026-11-28; was closed): the user hides it from its header when they don't need it.
-  const [tasksOpen, setTasksOpen] = useState(true);
+  // Closed when the user comes in (designer 2026-12-01; was open): the start page gets the room, "Show tasks" at its
+  // top left opens the list.
+  const [tasksOpen, setTasksOpen] = useState(false);
   // While a detail shows, the task list steps aside for room; its toggle still brings it back for that detail.
   const [tasksBeside, setTasksBeside] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -41,7 +45,9 @@ export function AgentWorkspace() {
     composerRef.current?.focus();
   });
   const picked = useAgentDetail();
-  const detail = s.mode === "run" ? picked : null;
+  // A past chat picked in the task list: read-only in place of the live run, which goes on (PastChatBar leads back).
+  const past = run.viewing ? pastChat(run.viewing) : undefined;
+  const detail = s.mode === "run" && !past ? picked : null;
   const [prevDetail, setPrevDetail] = useState(detail);
   if (detail !== prevDetail) {
     setPrevDetail(detail);
@@ -52,12 +58,7 @@ export function AgentWorkspace() {
 
   const showTasks = !showList && (
     <Hint label="Show tasks">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Show tasks"
-        onClick={() => setShowList(true)}
-      >
+      <Button variant="ghost" size="icon-sm" aria-label="Show tasks" onClick={() => setShowList(true)}>
         <PanelLeftOpenIcon />
       </Button>
     </Hint>
@@ -76,6 +77,9 @@ export function AgentWorkspace() {
       >
         <TaskList
           s={s}
+          viewing={run.viewing}
+          onView={run.view}
+          onCurrent={run.back}
           open={showList}
           onNew={() => {
             closeAgentDetail();
@@ -84,7 +88,7 @@ export function AgentWorkspace() {
           onCollapse={() => setShowList(false)}
         />
       </div>
-      {s.mode === "start" ? (
+      {s.mode === "start" && !past ? (
         <div className="relative flex min-w-0 flex-1 flex-col">
           {showTasks && <div className="absolute top-2 left-2 z-10">{showTasks}</div>}
           <StartView onStart={run.start} />
@@ -101,10 +105,13 @@ export function AgentWorkspace() {
           >
             {/* Same header as the dock (designer 2026-11-27): the agent's face, the task, then History (the task list) and
                 New task. Expand and Close only exist in the dock; this is already the full view. */}
-            <header className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-3">
+            <header className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-2">
               {showTasks}
-              <h1 className="min-w-0 flex-1 truncate pl-1 text-sm font-medium">{threadTitle(s) ?? "New task"}</h1>
-              <RunBadge s={s} />
+              {/* The title opens every chat, as in the dock (ChatSwitcher). */}
+              <h1 className="flex min-w-0 flex-1">
+                <ChatSwitcher run={run} fallback="New task" onAllChats={() => setShowList(true)} />
+              </h1>
+              {!past && <RunBadge s={s} />}
               {/* Expand (designer 2026-11-27): in the chat's own header, like the dock's; it closes the detail and brings the
                   chat back to the centre. */}
               {detail && (
@@ -114,7 +121,7 @@ export function AgentWorkspace() {
                   </Button>
                 </Hint>
               )}
-              {s.job && (
+              {(s.job || past) && (
                 <Hint label="New task">
                   <Button
                     variant="ghost"
@@ -130,31 +137,35 @@ export function AgentWorkspace() {
                 </Hint>
               )}
             </header>
-            <ThreadView
-              run={run}
-              column={detail ? DOCK_COLUMN : COLUMN}
-              footerClassName={detail ? "pb-2" : "pb-3"}
-              footer={
-                <>
-                  <StepTracker run={run} />
-                  <AskCard run={run} />
-                  <ChatComposer
-                    busy={false}
-                    text={draft}
-                    onTextChange={setDraft}
-                    onSend={(t) => run.handleText(t)}
-                    onStop={() => {}}
-                    // The / and @ hint only where it fits on one line: not beside the detail panel.
-                    placeholder={s.ask || s.leads?.awaiting ? "Type your answer" : detail ? "Ask or change anything" : "Ask or change anything · / for commands, @ to mention"}
-                    textareaRef={composerRef}
-                    inline
-                    surfaceClassName={FLOAT_COMPOSER}
-                    menus={AGENT_MENUS}
-                  />
-                  <ComposerNote />
-                </>
-              }
-            />
+            {past ? (
+              <PastThread key={run.viewing} run={run} column={COLUMN} />
+            ) : (
+              <ThreadView
+                run={run}
+                column={detail ? DOCK_COLUMN : COLUMN}
+                footerClassName={detail ? "pb-2" : "pb-3"}
+                footer={
+                  <>
+                    <StepTracker run={run} />
+                    <AskCard run={run} />
+                    <ChatComposer
+                      busy={false}
+                      text={draft}
+                      onTextChange={setDraft}
+                      onSend={(t) => run.handleText(t)}
+                      onStop={() => {}}
+                      // The / and @ hint only where it fits on one line: not beside the detail panel.
+                      placeholder={s.ask || s.leads?.awaiting ? "Type your answer" : detail ? "Ask or change anything" : "Ask or change anything · / for commands, @ to mention"}
+                      textareaRef={composerRef}
+                      inline
+                      surfaceClassName={FLOAT_COMPOSER}
+                      menus={AGENT_MENUS}
+                    />
+                    <ComposerNote />
+                  </>
+                }
+              />
+            )}
           </section>
           {detail && <DetailPanel card={detail} run={run} />}
         </>

@@ -186,7 +186,8 @@ export function CampaignGroup({
         </div>
       </div>
 
-      <CollapsibleContent>
+      {/* Opens and closes with a height ease (designer 2026-12-01: nothing pops in at once). */}
+      <CollapsibleContent className="overflow-hidden duration-300 ease-emphasized [--radix-accordion-content-height:var(--radix-collapsible-content-height)] data-open:animate-accordion-down data-closed:animate-accordion-up motion-reduce:animate-none">
         {count === 0 ? (
           <div className="flex min-h-24 items-center justify-center border-t bg-muted/50 p-4">
             <div className="flex items-center gap-2">

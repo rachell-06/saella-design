@@ -22,6 +22,55 @@ export type CreditEntry = {
   price?: string;
 };
 
+/** A ledger row as Billing › Usage lists it (live app api/credits/usage). */
+export type UsageKind = "agent" | "unlock" | "export" | "plan" | "topup" | "refund" | "welcome" | "other";
+export type UsageRow = {
+  at: string;
+  what: string;
+  kind: UsageKind;
+  /** Member who did it; null for plan grants and gifts (the admin's to see). */
+  who: string | null;
+  credits: number | null;
+  amount?: number;
+  /** Price text from this session's purchase (the store keeps it as a string). */
+  price?: string;
+  status: "Completed" | "Refunded" | "Failed";
+};
+
+/** What each kind is called on Billing › Usage and in the top-bar credits popover. */
+export const KIND_LABEL: Record<UsageKind, string> = {
+  agent: "Agent actions",
+  unlock: "Unlocks",
+  export: "Exports",
+  plan: "Monthly credits",
+  topup: "Top-ups",
+  refund: "Refunds",
+  welcome: "Gifts",
+  other: "Other",
+};
+
+/** The signed-in user in the mock (Linh Tran, CURRENT_USER_ID u1). This session's spending is theirs. */
+export const SIGNED_IN_NAME = "Linh Tran";
+
+/** Seeded ledger, newest first: Billing › Usage lists it and the credits popover sums this cycle's spending from it.
+ *  Spending since the Oct 12 grant nets to 280 (cycleTotal 1,100 − balance 820), so the popover and the bar agree. */
+export const CREDIT_HISTORY: UsageRow[] = [
+  { at: "2026-10-26T09:10:00Z", what: "Agent actions", kind: "agent", who: "Linh Tran", credits: -18, status: "Completed" },
+  { at: "2026-10-25T08:00:00Z", what: "Exported 25 records", kind: "export", who: "An Vo", credits: -25, status: "Completed" },
+  { at: "2026-10-24T03:30:00Z", what: "Unlocked 12 companies", kind: "unlock", who: "Minh Pham", credits: -12, status: "Completed" },
+  { at: "2026-10-23T05:15:00Z", what: "Unlocked 5 companies", kind: "unlock", who: "Linh Tran", credits: -5, status: "Completed" },
+  { at: "2026-10-22T07:45:00Z", what: "Agent prompt failed", kind: "refund", who: "Linh Tran", credits: 1, status: "Refunded" },
+  { at: "2026-10-21T04:20:00Z", what: "Agent actions", kind: "agent", who: "Minh Pham", credits: -9, status: "Completed" },
+  { at: "2026-10-20T02:05:00Z", what: "Credit pack · 1,000 credits", kind: "topup", who: "Linh Tran", credits: 1000, amount: 90, status: "Completed" },
+  { at: "2026-10-19T06:30:00Z", what: "Agent actions", kind: "agent", who: "Minh Pham", credits: -64, status: "Completed" },
+  { at: "2026-10-18T08:20:00Z", what: "Exported 40 records", kind: "export", who: "Linh Tran", credits: -40, status: "Completed" },
+  { at: "2026-10-16T03:10:00Z", what: "Unlocked 60 companies", kind: "unlock", who: "An Vo", credits: -60, status: "Completed" },
+  { at: "2026-10-15T04:00:00Z", what: "Credit pack · 500 credits", kind: "topup", who: "Linh Tran", credits: null, amount: 45, status: "Failed" },
+  { at: "2026-10-14T02:40:00Z", what: "Agent actions", kind: "agent", who: "Linh Tran", credits: -48, status: "Completed" },
+  { at: "2026-10-12T00:00:00Z", what: "Starter plan · monthly credits", kind: "plan", who: null, credits: 600, amount: 25, status: "Completed" },
+  { at: "2026-10-01T02:00:00Z", what: "Welcome credits from Saella", kind: "welcome", who: null, credits: 200, status: "Completed" },
+];
+
 /** `cycleTotal`: credits available this cycle (plan grant + carried over + packs bought since the grant). */
 type State = { balance: number; cycleTotal: number; ledger: readonly CreditEntry[] };
 
@@ -97,4 +146,38 @@ export function spendCredits(amount: number, entry: { kind: string; label: strin
   state = { ...state, balance: state.balance - amount, ledger: record(entry.kind, entry.label, -amount) };
   emit();
   return true;
+}
+
+/** When this cycle began: one month before the next grant (live app lib/credits/cycle.ts, a Stripe plan's period). */
+export function cycleStart(renewsOn: string = WORKSPACE.credits.renewsOn) {
+  const d = new Date(`${renewsOn}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Credits spent this cycle by kind, net of refunds (a refund gives back an agent prompt), largest first. `who` keeps
+ *  one member's spending: a member sees only their own, as on Billing › Usage (live app api/credits/usage). This
+ *  session's entries are the signed-in user's. */
+export function useCycleSpend(who?: string) {
+  const session = useCreditLedger();
+  const since = new Date(`${cycleStart()}T00:00:00Z`).getTime();
+  const rows = [
+    ...session.map((e) => ({ kind: e.kind, credits: e.amount, who: SIGNED_IN_NAME, at: Infinity })),
+    ...CREDIT_HISTORY.filter((r) => r.status !== "Failed").map((r) => ({
+      kind: r.kind as string,
+      credits: r.credits ?? 0,
+      who: r.who,
+      at: new Date(r.at).getTime(),
+    })),
+  ].filter((r) => r.at >= since && (!who || r.who === who));
+  const byKind = new Map<UsageKind, number>();
+  for (const r of rows) {
+    const kind: UsageKind | null =
+      r.kind === "refund" ? "agent" : r.credits < 0 ? (r.kind in KIND_LABEL ? (r.kind as UsageKind) : "other") : null;
+    if (kind) byKind.set(kind, (byKind.get(kind) ?? 0) - r.credits);
+  }
+  return [...byKind.entries()]
+    .filter(([, credits]) => credits > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([kind, credits]) => ({ kind, label: KIND_LABEL[kind], credits }));
 }

@@ -5,15 +5,16 @@ import { usePathname, useRouter } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { AgentDock } from "@/app/(app)/agent/_components/agent-dock";
 import { AgentRunProvider } from "@/app/(app)/agent/_components/agent-run-provider";
-import { AgentLauncher } from "@/components/layout/agent-panel";
+import { FloatingLauncher } from "@/components/layout/floating-launcher";
 import {
   AppSidebar,
   type AppSidebarUser,
 } from "@/components/layout/app-sidebar";
+import { HelpMenu } from "@/components/layout/help-menu";
 import { NotificationsMenu } from "@/components/layout/notifications-menu";
+import { TopbarAgentButton } from "@/components/layout/topbar-agent-button";
 import { SearchCommand } from "@/components/layout/search-command";
 import { TopbarCredits } from "@/components/layout/sidebar-credits";
-import { SaellaMini } from "@/components/saella/saella-mini";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -131,45 +132,51 @@ export function AppShell({
               {/* Centered content like Studio Admin: header contents and the page share a 1536px max width; the header bar and
                   its bottom line stay full width so the line meets the sidebar. */}
               <header className="flex h-12 shrink-0 border-b">
-                <div className={cn("mx-auto flex w-full items-center gap-2 px-4 lg:px-6", !onAgentPage && "max-w-screen-2xl")}>
-                  {/* Apollo's top bar: one search across the app (Ctrl K). Agent actions sit on each page ("Execute
-                      with AI" in the page header) and the Agent page opens from the sidebar. */}
-                  <SearchCommand onAskAgent={askAgent} triggerClassName="max-w-md" />
-                  {/* "Ask the agent" right after the search (designer 2026-11-30): the two ways to start something sit
-                      together. It opens and closes the dock (pressed while it shows); it hides on /agent, which is the
-                      agent. */}
-                  {!onAgentPage && (
-                    <Button
-                      ref={launcherRef}
-                      aria-pressed={dockShown}
-                      onClick={() => {
-                        setExpandedOn(null);
-                        if (dockShown) closeAgentDock();
-                        else openAgentDock();
-                      }}
-                      // Solid ink, after Apollo's "AI Assistant" (designer 2026-11-30; the brand-tint AI button read too
-                      // faint here): stands apart from the outline controls without taking the page's one solid
-                      // orange. Icon: Saella mini; same height as the search beside it.
-                      className="border-transparent bg-foreground text-background hover:bg-foreground/85 hover:text-background aria-pressed:bg-foreground/80"
-                    >
-                      {/* Saella mini on her disc (designer 2026-11-30): the disc keeps her white face and ink lines readable on the
-                          ink button. On the white button (dark theme) no disc: her lines take the button's dark text and her
-                          face the light colour, as on a light page. --mini-ink is resolved on the span, before the svg
-                          redefines --background. */}
-                      <span className="flex dark:[--mini-ink:var(--background)]">
-                        <SaellaMini
-                          size={22}
-                          aria-hidden
-                          className="-mx-0.5 size-[22px] dark:text-(--mini-ink) dark:[--background:var(--foreground)] dark:[--primary-soft:transparent]"
-                        />
-                      </span>
-                      Ask the agent
-                    </Button>
+                {/* Draft (decisions.md "Chưa chốt"): three columns, the search and "Ask the agent" in the true centre
+                    (Mailchimp, HubSpot), account items on the right. The side columns are equal, so the group stays
+                    centred whatever the agent button says. */}
+                <div
+                  className={cn(
+                    "mx-auto flex w-full items-center gap-2 px-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-6",
+                    !onAgentPage && "max-w-screen-2xl",
                   )}
-                  {/* Right side: credits and notifications. */}
-                  <div className="ml-auto flex items-center gap-2">
-                    <TopbarCredits />
-                    <NotificationsMenu />
+                >
+                  <div aria-hidden className="hidden lg:block" />
+                  <div className="flex min-w-0 flex-1 items-center gap-2 lg:flex-none">
+                  {/* Apollo's top bar: one search across the app (Ctrl K). Agent actions sit on each page ("Execute
+                      with AI" in the page header) and the Agent page opens from the sidebar. ~480px at 1440, 520 at most. */}
+                  <SearchCommand
+                    onAskAgent={askAgent}
+                    triggerClassName="max-w-md lg:w-[clamp(18rem,calc(40vw-6.25rem),32.5rem)] lg:max-w-none"
+                  />
+                  {/* "Ask the agent" right after the search (designer 2026-11-30): the two ways to start something sit
+                      together. It opens and closes the dock (pressed while it shows) and carries the agent's status:
+                      working, or a count of tasks waiting for the user (topbar-agent-button.tsx). Hidden on /agent,
+                      which is the agent. */}
+                  {!onAgentPage && (
+                    <TopbarAgentButton
+                      ref={launcherRef}
+                      dockShown={dockShown}
+                      onOpenDock={() => {
+                        setExpandedOn(null);
+                        openAgentDock();
+                      }}
+                      onCloseDock={() => {
+                        setExpandedOn(null);
+                        closeAgentDock();
+                      }}
+                    />
+                  )}
+                  </div>
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    {/* Right side: credits, help, notifications. */}
+                    <div className="ml-auto flex shrink-0 items-center gap-2">
+                      <TopbarCredits />
+                      <div className="flex items-center gap-1">
+                        <HelpMenu />
+                        <NotificationsMenu />
+                      </div>
+                    </div>
                   </div>
                 </div>
               </header>
@@ -180,7 +187,15 @@ export function AppShell({
                 {/* Full width up to 1536px (DESIGN.md). Beside the dock the page keeps room on the right for its ×. */}
                 {/* /agent is an app surface, not a document: it fills the width on wide screens (designer 2026-11-28), its task
                     list against the sidebar and the chat taking the rest; other pages keep the 1536px column. */}
-                <div className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6", !onAgentPage && "max-w-screen-2xl", dockShown && "md:pr-14")}>
+                {/* Entrance (designer 2026-12-01: pages popped in all at once): keyed by the route so each page plays it once;
+                    its blocks rise in one after another and table rows follow (globals.css, data-enter). Not on /agent,
+                    which has its own motion (the intro flight measures where the character lands). */}
+                <div
+                  key={pathname}
+                  // /agent fades only: the intro flight measures where the character sits, so nothing moves under it.
+                  data-enter={onAgentPage ? "fade" : ""}
+                  className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6", !onAgentPage && "max-w-screen-2xl", dockShown && "md:pr-14")}
+                >
                   {/* The way back (← previous page, or the parents) sits at the top of the page, above its title (designer
                       2026-11-30), not in the top bar: there it pushed the search around. */}
                   <TopbarCrumbs className="-mb-2 md:-mb-4" />
@@ -207,12 +222,11 @@ export function AppShell({
               {/* The floating "Ask the agent" bubble, bottom right (designer 2026-11-30, back again): same agent and dock
                   as the top bar's button. Hidden while the dock shows (it sits there) and on /agent, which is the agent. */}
               {!onAgentPage && !dockShown && (
-                <AgentLauncher
-                  onClick={() => {
+                <FloatingLauncher
+                  onOpen={() => {
                     setExpandedOn(null);
                     openAgentDock();
                   }}
-                  className="fixed right-6 bottom-6 z-40"
                 />
               )}
               {dockShown && <AgentDock expanded={dockExpanded} onExpandedChange={(v) => setExpandedOn(v ? pathname : null)} />}

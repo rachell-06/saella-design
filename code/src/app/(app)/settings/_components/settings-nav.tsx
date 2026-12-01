@@ -4,11 +4,9 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
-  BellIcon,
   Building2Icon,
   CreditCardIcon,
   GlobeIcon,
-  LanguagesIcon,
   SendIcon,
   UserIcon,
   UsersIcon,
@@ -24,9 +22,8 @@ const GROUPS = [
   {
     label: "Your account",
     items: [
-      { href: "/settings/profile", label: "Profile", icon: UserIcon },
-      { href: "/settings/notifications", label: "Notifications", icon: BellIcon },
-      { href: "/settings/language", label: "Language", icon: LanguagesIcon },
+      // Profile, Language and Notifications on one page (2026-12-01): each held one or two settings.
+      { href: "/settings/profile", label: "Profile & preferences", icon: UserIcon },
     ],
   },
   {

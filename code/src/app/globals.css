@@ -113,6 +113,120 @@
     }
   }
 }
+/* Saella on her envelope (components/saella/saella-character.tsx, draft 2026-12-01). Both uses blink and swing their
+   shins. fly (the intro, saella-intro-flight.tsx): waves twice on the way. hover (over the agent page's question, from
+   her arrival): she and the envelope float up and down over a shadow that breathes with the height; the wave rides on
+   data-pose (the arm rises by morphing, waves, then rests on the envelope's edge: the timer in SaellaHover); cheer: a
+   hop on her seat, the hand wiggling. Arms turn at the shoulder: their group's own origin (0 0), so no fill-box there. */
+@layer components {
+  .saella-char-eye,
+  .saella-rider-shadow,
+  .saella-rider-hop {
+    transform-box: fill-box;
+  }
+  .saella-char-eye {
+    transform-origin: 50% 70%;
+    animation: saella-mini-blink 4.4s infinite;
+  }
+  .saella-char-look {
+    transition: transform 0.3s var(--ease-standard-curve);
+  }
+  .saella-char-morph {
+    transition:
+      d 0.45s var(--ease-standard-curve),
+      transform 0.45s var(--ease-standard-curve);
+  }
+  .saella-rider[data-looking] .saella-char-look {
+    transform: translateY(1.6px);
+  }
+  .saella-rider-shin {
+    animation: saella-rider-swing 0.7s ease-in-out infinite alternate;
+  }
+  .saella-rider-shin-r {
+    animation-delay: -0.35s;
+  }
+  .saella-rider[data-state="away"] {
+    visibility: hidden;
+  }
+  .saella-rider[data-state="fly"] .saella-char-arm-r .saella-char-swing {
+    animation: saella-char-wave 1.45s ease-in-out 0.2s 2;
+  }
+  /* hover: no ground under the flight; the shadow fades in as she comes to rest */
+  .saella-rider-ground {
+    opacity: 0;
+    transition: opacity 0.6s var(--ease-standard-curve);
+  }
+  .saella-rider[data-state="hover"] .saella-rider-ground {
+    opacity: 1;
+  }
+  .saella-rider[data-state="hover"] .saella-rider-float {
+    pointer-events: visiblePainted;
+    cursor: pointer;
+    animation: saella-rider-float 3.2s ease-in-out infinite alternate;
+  }
+  .saella-rider-shadow {
+    transform-origin: 50% 50%;
+  }
+  .saella-rider[data-state="hover"] .saella-rider-shadow {
+    animation: saella-rider-shadow 3.2s ease-in-out infinite alternate;
+  }
+  .saella-rider[data-state="hover"] .saella-rider-shin {
+    animation-duration: 1.2s;
+  }
+  .saella-rider[data-state="hover"] .saella-rider-shin-r {
+    animation-delay: -0.6s;
+  }
+  /* the wave: after the arm's rise (0.45s morph), one friendly wave */
+  .saella-rider[data-state="hover"][data-pose="wave"] .saella-char-arm-r .saella-char-swing {
+    animation: saella-char-wave 1.3s ease-in-out 0.35s;
+  }
+  .saella-rider-hop {
+    transform-origin: 50% 100%;
+  }
+  .saella-rider[data-pose="cheer"] .saella-rider-hop {
+    animation: saella-rider-hop 0.6s var(--ease-standard-curve) 0.1s 2;
+  }
+  .saella-rider[data-pose="cheer"] .saella-char-arm-r .saella-char-swing {
+    animation: saella-char-wiggle 0.24s ease-in-out 0.25s 4 alternate;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .saella-rider[data-state="away"] {
+      visibility: visible;
+    }
+    .saella-rider,
+    .saella-rider * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+@keyframes saella-rider-float {
+  from { transform: translateY(0); }
+  to { transform: translateY(-4px); }
+}
+@keyframes saella-rider-shadow {
+  from { transform: scaleX(1); opacity: 1; }
+  to { transform: scaleX(0.8); opacity: 0.55; }
+}
+@keyframes saella-rider-hop {
+  0%, 100% { transform: none; }
+  45% { transform: translateY(-6px); }
+  80% { transform: translateY(0.4px) scale(1.03, 0.97); }
+}
+@keyframes saella-char-wave {
+  0%, 100% { transform: rotate(0deg); }
+  15%, 47% { transform: rotate(14deg); }
+  31%, 63% { transform: rotate(-8deg); }
+  80% { transform: rotate(4deg); }
+}
+@keyframes saella-rider-swing {
+  from { transform: rotate(-9deg); }
+  to { transform: rotate(7deg); }
+}
+@keyframes saella-char-wiggle {
+  from { transform: rotate(-7deg); }
+  to { transform: rotate(7deg); }
+}
 @keyframes saella-mini-float {
   from { transform: translateY(0); }
   to { transform: translateY(-6px); }
@@ -193,6 +307,95 @@
   .btn-shine::after { display: none; }
 }
 
+/* Tactile highlight (components/saella/tactile-highlight.tsx; designer 2026-12-01, after 21st.dev's tactile-highlight):
+   a solid primary block, tilted -1.5deg, sweeps in behind the words from the left with a small overshoot; a clipped copy
+   of the words in primary-foreground follows the block's edge, so they flip colour where it has passed. Hover tilts and
+   lifts it (`rotate` / `translate`, apart from the sweep's `scale`). Reduced motion: drawn, no sweep. */
+.tactile-hl {
+  position: relative;
+  display: inline-block;
+  padding: 0 0.16em;
+  margin: 0 0.06em 0 -0.02em;
+  isolation: isolate;
+}
+.tactile-hl-block {
+  position: absolute;
+  inset: 0.06em 0 0.02em;
+  z-index: -1;
+  border-radius: 0.14em;
+  background: var(--primary);
+  rotate: -1.5deg;
+  scale: 0 1;
+  transform-origin: left center;
+  animation: tactile-hl-draw 0.4s cubic-bezier(0.34, 1.3, 0.64, 1) var(--tactile-delay, 0.1s) forwards;
+  transition: rotate 0.25s cubic-bezier(0.34, 1.5, 0.64, 1), translate 0.25s cubic-bezier(0.34, 1.5, 0.64, 1),
+    box-shadow 0.25s ease;
+}
+.tactile-hl-ink {
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  color: var(--primary-foreground);
+  clip-path: inset(0 100% 0 0);
+  animation: tactile-hl-ink 0.4s cubic-bezier(0.22, 1, 0.36, 1) var(--tactile-delay, 0.1s) forwards;
+  pointer-events: none;
+}
+.tactile-hl:hover .tactile-hl-block {
+  rotate: -3deg;
+  translate: 0 -0.04em;
+  box-shadow: 0 0.12em 0 color-mix(in oklch, var(--primary), var(--foreground) 35%);
+}
+@keyframes tactile-hl-draw {
+  to { scale: 1 1; }
+}
+@keyframes tactile-hl-ink {
+  to { clip-path: inset(0 0 0 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tactile-hl-block { animation: none; scale: 1 1; transition: none; }
+  .tactile-hl-ink { animation: none; clip-path: none; }
+}
+
+/* Word reel (components/saella/word-reel.tsx; designer 2026-12-01, after 21st.dev's username reel): one line tall,
+   clipped top and bottom only (overflow-y: clip leaves x visible, so a longer word may spill into the spaces), the
+   column of words ticks up one word at a time (keyframes written by WordReel, slower each step) and lands on the last.
+   The fade at the edges goes once it has landed. Reduced motion: on the last word, still. */
+.word-reel {
+  position: relative;
+  display: inline-block;
+  height: 1lh;
+  /* The mask clips to the box: widen it for longer words without moving the sentence. */
+  padding: 0 0.4em;
+  margin: 0 -0.4em;
+  vertical-align: top;
+  overflow-x: visible;
+  overflow-y: clip;
+  mask-image: linear-gradient(transparent, black 22%, black 78%, transparent);
+  /* Its delay (the reel's end) is set inline by WordReel. */
+  animation: word-reel-unmask 0s linear forwards;
+}
+.word-reel-column {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+.word-reel-column > span {
+  height: 1lh;
+}
+@keyframes word-reel-unmask {
+  to { mask-image: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .word-reel { mask-image: none; animation: none; }
+  /* !important: the roll is set inline. */
+  .word-reel-column { animation: none !important; translate: -50% calc(var(--reel-steps) * -1lh); }
+}
+
 /* Sidebar peek (app-shell): opened by hovering the rail, it floats over the page instead of pushing it. The gap keeps
    the rail's width; the panel gets the raised shadow so it reads as a layer. */
 [data-peek] [data-slot="sidebar-gap"] {
@@ -201,4 +404,58 @@
 [data-peek] [data-slot="sidebar-container"] {
   z-index: 30;
   box-shadow: var(--shadow-raise);
+}
+
+/* Page entrance (app-shell `data-enter`, designer 2026-12-01; as Linear, Vercel, Stripe): on each page, its blocks fade
+   in and rise 6px one after another (40ms apart), then table rows follow top-down (25ms apart). Once per page, short,
+   nothing left behind (fill backwards: no transform once done, so sticky toolbars and popovers behave). Off with
+   reduced motion. */
+@keyframes saella-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes saella-fade {
+  from { opacity: 0; }
+}
+@keyframes saella-enter-row {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@layer components {
+  [data-enter] > * {
+    animation: saella-enter 320ms var(--ease-emphasized-curve) backwards;
+  }
+  [data-enter] > :nth-child(2) { animation-delay: 40ms; }
+  [data-enter] > :nth-child(3) { animation-delay: 80ms; }
+  [data-enter] > :nth-child(4) { animation-delay: 120ms; }
+  [data-enter] > :nth-child(5) { animation-delay: 160ms; }
+  [data-enter] > :nth-child(6) { animation-delay: 200ms; }
+  [data-enter] > :nth-child(7) { animation-delay: 240ms; }
+  [data-enter] > :nth-child(8) { animation-delay: 280ms; }
+  [data-enter] > :nth-child(n + 9) { animation-delay: 320ms; }
+  /* /agent: a fade only, nothing moves under the intro flight. */
+  [data-enter="fade"] > * {
+    animation-name: saella-fade;
+  }
+  [data-enter] tbody > tr {
+    animation: saella-enter-row 260ms var(--ease-standard-curve) 120ms backwards;
+  }
+  [data-enter] tbody > tr:nth-child(2) { animation-delay: 145ms; }
+  [data-enter] tbody > tr:nth-child(3) { animation-delay: 170ms; }
+  [data-enter] tbody > tr:nth-child(4) { animation-delay: 195ms; }
+  [data-enter] tbody > tr:nth-child(5) { animation-delay: 220ms; }
+  [data-enter] tbody > tr:nth-child(6) { animation-delay: 245ms; }
+  [data-enter] tbody > tr:nth-child(7) { animation-delay: 270ms; }
+  [data-enter] tbody > tr:nth-child(8) { animation-delay: 295ms; }
+  [data-enter] tbody > tr:nth-child(9) { animation-delay: 320ms; }
+  [data-enter] tbody > tr:nth-child(10) { animation-delay: 345ms; }
+  [data-enter] tbody > tr:nth-child(11) { animation-delay: 370ms; }
+  [data-enter] tbody > tr:nth-child(12) { animation-delay: 395ms; }
+  [data-enter] tbody > tr:nth-child(n + 13) { animation-delay: 420ms; }
+  @media (prefers-reduced-motion: reduce) {
+    [data-enter] > *,
+    [data-enter] tbody > tr {
+      animation: none;
+    }
+  }
 }

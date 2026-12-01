@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ArrowLeftIcon, type LucideIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
+import { SaellaHover } from "@/components/saella/saella-character";
+import { SaellaIntroFlight } from "@/components/saella/saella-intro-flight";
 import { SaellaMini } from "@/components/saella/saella-mini";
+import { TactileHighlight } from "@/components/saella/tactile-highlight";
+import { WordReel, wordReelEnd } from "@/components/saella/word-reel";
 import { Button } from "@/components/ui/button";
 import { AGENT_USER, PAST_TASKS } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
@@ -72,6 +76,12 @@ export function StartView({
   const page = compact && onAsk ? pageOf(pathname ?? "") : null;
   const [text, setText] = useState(initialText);
   const [job, setJob] = useState<string | null>(null);
+  // Counts the jobs picked: Saella cheers at each (saella-character.tsx).
+  const [picks, setPicks] = useState(0);
+  // The intro (draft 2026-12-01): she flies in on an envelope and stays on it, hovering at her place
+  // (saella-intro-flight.tsx).
+  const [arrived, setArrived] = useState(false);
+  const saellaRef = useRef<SVGSVGElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   // Fills the composer and puts the caret at the end, ready for the rest ("Find companies |").
   const fill = (t: string) => {
@@ -131,10 +141,8 @@ export function StartView({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
           <SaellaMini size={44} aria-hidden className="saella-mini-float size-11" />
-          <h2 className="text-xl font-normal tracking-title">
-            {page
-              ? `What can I help with on ${page.name}, ${AGENT_USER.name.split(" ")[0]}?`
-              : `Who should we reach today, ${AGENT_USER.name.split(" ")[0]}?`}
+          <h2 className="text-xl font-normal text-balance tracking-title">
+            {page ? `What can I help with on ${page.name}, ${AGENT_USER.name.split(" ")[0]}?` : <Greeting />}
           </h2>
         </div>
         <div className="flex flex-col gap-3 px-4 pb-4">
@@ -200,13 +208,21 @@ export function StartView({
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_55%_45%_at_50%_38%,color-mix(in_oklch,var(--primary)_18%,transparent),transparent_72%)] dark:bg-[radial-gradient(ellipse_55%_45%_at_50%_38%,color-mix(in_oklch,var(--primary)_10%,transparent),transparent_72%)]"
       />
-      <div className="relative mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 pt-[22vh] pb-24">
-        {/* Saella over the question: floats and blinks, tilts her head on hover (globals.css). */}
+      <div className="relative mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 pt-[10vh] pb-24">
+        {/* Saella on her envelope, hovering over the question (draft 2026-12-01): floats, blinks, waves now and then,
+            eyes on the composer while the user types, a cheer when a job is picked or she is clicked
+            (saella-character.tsx, globals.css). */}
         <div className="-mb-4 flex justify-center">
-          <SaellaMini size={64} aria-hidden className="saella-mini-float size-16" />
+          <SaellaHover
+            ref={saellaRef}
+            arrived={arrived}
+            looking={text.length > 0}
+            cheerKey={picks}
+            className="-mt-5.5 h-49.5"
+          />
         </div>
-        <h1 className="text-center text-[2rem] leading-tight font-normal tracking-title">
-          Who should we reach today, {AGENT_USER.name.split(" ")[0]}?
+        <h1 className="text-center text-[2rem] leading-tight font-normal text-balance tracking-title">
+          <Greeting />
         </h1>
         {/* Two looks (designer 2026-11-30). Step 1, no job yet: Gemini's lifted pill with the three jobs as lines under it.
             Step 2, a job picked: Perplexity's card, its suggestions inside under a hairline, what each adds to the typed
@@ -243,6 +259,7 @@ export function StartView({
                   className="h-10 gap-3 rounded-full px-3 font-normal text-muted-foreground hover:text-foreground"
                   onClick={() => {
                     setJob(s.value);
+                    setPicks((n) => n + 1);
                     fill(s.insert);
                   }}
                 >
@@ -255,6 +272,7 @@ export function StartView({
         )}
         </div>
       </div>
+      {!arrived && <SaellaIntroFlight target={saellaRef} onDone={() => setArrived(true)} />}
     </div>
   );
 }
@@ -340,5 +358,25 @@ function JobNext({
         )}
       </ul>
     </div>
+  );
+}
+
+/** The agent's greeting (designer 2026-12-01): bold, the ask, then the promise on its own line. Its verb rolls through
+ *  what the agent does and stops on "find" (WordReel, after 21st.dev's username reel); then an orange block sweeps in
+ *  behind "find the leads" (TactileHighlight, after 21st.dev's tactile highlight). */
+const REEL = ["email", "score", "rank", "track", "nudge", "call", "spot", "sort", "ping", "reach"];
+
+function Greeting() {
+  return (
+    <span className="font-semibold">
+      Tell me your target, {AGENT_USER.name.split(" ")[0]}.{" "}
+      <span className="block">
+        I&apos;ll{" "}
+        <TactileHighlight text="find the leads" delay={wordReelEnd(REEL.length)}>
+          <WordReel words={REEL} final="find" /> the leads
+        </TactileHighlight>
+        .
+      </span>
+    </span>
   );
 }

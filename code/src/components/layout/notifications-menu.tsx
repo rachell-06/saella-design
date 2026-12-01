@@ -186,7 +186,7 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
         )}
         <div className="border-t px-4 py-2.5">
           <Button variant="link" size="sm" className="h-auto px-0" asChild>
-            <Link href="/settings/notifications" onClick={() => setOpen(false)}>
+            <Link href="/settings/profile#notifications" onClick={() => setOpen(false)}>
               Notification settings
             </Link>
           </Button>

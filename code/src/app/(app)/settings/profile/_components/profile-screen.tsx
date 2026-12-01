@@ -6,11 +6,16 @@ import { toast } from "sonner";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { SettingsRow } from "@/components/saella/settings-row";
+import { SettingsSection } from "@/components/saella/settings-section";
 import { ME } from "../../_components/data";
-import { SectionHeader } from "../../_components/section-header";
+import { LanguageSection } from "./language-section";
+import { NotificationsSection } from "./notifications-section";
 
-// Settings → Profile: the signed-in person, not the workspace (live app MyProfileSection.tsx, api/me/avatar;
-// PRD Master v1.1.9 "a real Profile tab").
+// Settings → Profile & preferences: everything that belongs to the signed-in person, not the workspace, on one page
+// (2026-12-01; Profile, Language and Notifications each held one or two settings). Sections: Profile, Preferences
+// (language), Notifications; each saves on change, so there is no Save button.
+// Profile: live app MyProfileSection.tsx, api/me/avatar; PRD Master v1.1.9 "a real Profile tab".
 // - Name and email come from the sign-in identity, so they're shown, not edited.
 // - The photo is the only thing to change: PNG, JPG, GIF or WebP up to 2 MB; saved at once, no Save button.
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -35,15 +40,10 @@ export function ProfileScreen() {
   }
 
   return (
-    <section className="flex flex-col gap-6" aria-labelledby="me-title">
-      <SectionHeader id="me-title" title="Your profile" description="How teammates see you." />
-      <div className="flex items-center gap-4">
-        <Avatar className="size-20">
-          {photo && <AvatarImage src={photo} alt="" />}
-          <AvatarFallback className="text-2xl">{initial}</AvatarFallback>
-        </Avatar>
-        <div className="flex flex-col gap-1.5">
-          <div className="flex gap-2">
+    <>
+      <SettingsSection id="profile" title="Profile" description="How teammates see you.">
+        <SettingsRow label="Photo" description="PNG, JPG, GIF or WebP, up to 2 MB." control="fit">
+          <div className="flex items-center gap-3">
             <input
               ref={file}
               type="file"
@@ -55,10 +55,6 @@ export function ProfileScreen() {
                 e.target.value = "";
               }}
             />
-            <Button variant="outline" onClick={() => file.current?.click()} disabled={busy} aria-busy={busy || undefined}>
-              {busy ? <Spinner data-icon="inline-start" /> : <CameraIcon data-icon="inline-start" />}
-              {photo ? "Change photo" : "Add a photo"}
-            </Button>
             {photo && (
               <Button
                 variant="ghost"
@@ -72,17 +68,26 @@ export function ProfileScreen() {
                 Remove
               </Button>
             )}
+            <Button variant="outline" onClick={() => file.current?.click()} disabled={busy} aria-busy={busy || undefined}>
+              {busy ? <Spinner data-icon="inline-start" /> : <CameraIcon data-icon="inline-start" />}
+              {photo ? "Change photo" : "Add a photo"}
+            </Button>
+            <Avatar className="size-10">
+              {photo && <AvatarImage src={photo} alt="" />}
+              <AvatarFallback>{initial}</AvatarFallback>
+            </Avatar>
           </div>
-          <p className="text-sm text-muted-foreground">PNG, JPG, GIF or WebP, up to 2 MB.</p>
-        </div>
-      </div>
-      {/* Name and email come from sign-in: plain text, not disabled inputs. */}
-      <dl className="grid max-w-lg grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-3">
-        <dt className="text-muted-foreground">Name</dt>
-        <dd className="min-w-0 truncate">{ME.name}</dd>
-        <dt className="text-muted-foreground">Email</dt>
-        <dd className="min-w-0 truncate">{ME.email}</dd>
-      </dl>
-    </section>
+        </SettingsRow>
+        {/* Name and email come from sign-in: plain text, not disabled inputs. */}
+        <SettingsRow label="Name" control="fit">
+          <span className="truncate">{ME.name}</span>
+        </SettingsRow>
+        <SettingsRow label="Email" control="fit">
+          <span className="truncate">{ME.email}</span>
+        </SettingsRow>
+      </SettingsSection>
+      <LanguageSection />
+      <NotificationsSection />
+    </>
   );
 }

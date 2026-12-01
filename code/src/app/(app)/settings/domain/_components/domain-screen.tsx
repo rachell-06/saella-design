@@ -50,12 +50,12 @@ import {
   newDomainRecords,
   normaliseDomain,
 } from "../../_components/data";
-import { SectionHeader } from "../../_components/section-header";
+import { SettingsSection } from "@/components/saella/settings-section";
 import { AddDomainDialog } from "./add-domain-dialog";
 import Link from "next/link";
 import { HealthRing, configOf, scoreHealth } from "../../_components/health-score";
 import { last7Days } from "../../sending/_components/sending-health";
-import { DnsInfo, DnsRecordsTable, RecordHealthList } from "./domain-records";
+import { DnsRecordsTable, RecordHealthList } from "./domain-records";
 
 // Settings → Domain: the one place to verify the workspace's domain and check it stays healthy.
 // PRD-02 US-EC-D / US-EC-DV, PRD Master (one domain, monitoring of verified domains, v1.4.2 "Unverified");
@@ -220,8 +220,7 @@ export function DomainScreen() {
 
   if (!domain) {
     return (
-      <section className="flex flex-col gap-4" aria-labelledby="domain-title">
-        <SectionHeader id="domain-title" title="Domain" info={<DomainRule />} />
+      <SettingsSection id="domain" title="Domain" info={<DomainRule />} card={false}>
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -243,7 +242,7 @@ export function DomainScreen() {
           </EmptyContent>
         </Empty>
         <AddDomainDialog open={adding} onOpenChange={setAdding} validate={validateDomain} onAdd={addDomain} />
-      </section>
+      </SettingsSection>
     );
   }
 
@@ -262,8 +261,7 @@ export function DomainScreen() {
 
   return (
     <>
-      <section className="flex flex-col gap-4" aria-labelledby="domain-title">
-        <SectionHeader id="domain-title" title="Domain" info={<DomainRule />} />
+      <SettingsSection id="domain" title="Domain" info={<DomainRule />} card={false}>
 
         <Item variant="outline" className="gap-x-3 rounded-card px-4 py-3 text-base">
           {verified ? (
@@ -419,33 +417,31 @@ export function DomainScreen() {
             </AlertDescription>
           </Alert>
         )}
-      </section>
+      </SettingsSection>
 
       {!expired && (
-        <section className="flex flex-col gap-4" aria-labelledby="records-title">
-          {verified || lost ? (
-            <SectionHeader id="records-title" title="Records" />
-          ) : (
-            <div className="flex flex-col gap-0.5">
-              <div className="flex items-center gap-1">
-                <h2 id="records-title" className="font-heading text-lg font-medium tracking-title">
-                  DNS records
-                </h2>
-                <DnsInfo />
-              </div>
-              <p className="text-muted-foreground tabular-nums">
+        // Raw records (not verified) or a health list (verified): both bring their own card.
+        <SettingsSection
+          id="records"
+          title={verified || lost ? "Records" : "DNS records"}
+          info={verified || lost ? undefined : "Enter only the prefix if your host adds the domain."}
+          description={
+            verified || lost ? undefined : (
+              <span className="tabular-nums">
                 {missing} of {d.records.length} not found yet
                 {d.dnsHost ? "" : ". We couldn't read the nameservers, so add them at your DNS host."}
-              </p>
-            </div>
-          )}
+              </span>
+            )
+          }
+          card={false}
+        >
           {verified || lost ? (
             // Unverified: the Alert above already says what's missing, so no summary line.
             <RecordHealthList records={d.records} domain={d.domain} summary={!lost} />
           ) : (
             <DnsRecordsTable records={d.records} />
           )}
-        </section>
+        </SettingsSection>
       )}
 
       <AddDomainDialog open={adding} onOpenChange={setAdding} validate={validateDomain} onAdd={addDomain} />

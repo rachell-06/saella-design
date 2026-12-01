@@ -69,7 +69,7 @@ export function TagInput({
           data-disabled={disabled || undefined}
           className={cn(
             "flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-input bg-background px-1.5 py-1 transition-colors",
-            "focus-within:border-foreground focus-within:ring-2 focus-within:ring-ring",
+            "focus-within:border-ring focus-within:ring-2 focus-within:ring-ring",
             "aria-invalid:border-destructive data-disabled:cursor-not-allowed data-disabled:opacity-50",
             className
           )}

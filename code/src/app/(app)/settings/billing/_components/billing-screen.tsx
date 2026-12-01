@@ -2,18 +2,19 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CircleAlertIcon, CreditCardIcon, ExternalLinkIcon, InfoIcon } from "lucide-react";
+import { CircleAlertIcon, ExternalLinkIcon, InfoIcon } from "lucide-react";
 import { toast } from "sonner";
-import { addCredits, creditStanding, useCreditStanding } from "@/lib/mock/credits";
+import { CREDIT_HISTORY, addCredits, creditStanding, useCreditStanding } from "@/lib/mock/credits";
 import { setPlanTier, usePlanTier } from "@/lib/mock/pricing";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
 import { WORKSPACE, members as WORKSPACE_MEMBERS } from "@/lib/mock/workspace";
 import { Hint } from "@/components/saella/hint";
+import { SettingsRow } from "@/components/saella/settings-row";
+import { SettingsInfo, SettingsSection } from "@/components/saella/settings-section";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Item } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConfirmDialog, type ConfirmRequest } from "../../_components/confirm-dialog";
@@ -25,7 +26,6 @@ import {
   packPrice,
   packsForTier,
 } from "../../_components/data";
-import { InfoTip, SectionHeader } from "../../_components/section-header";
 import { type UsageRow, UsageTab } from "./usage-tab";
 
 // Settings → Billing (PRD-05 Billing & Credits; live app app/dashboard/billing/BillingClient.tsx, lib/credits/plans.ts,
@@ -46,19 +46,8 @@ import { type UsageRow, UsageTab } from "./usage-tab";
 // - 1 credit each: unlock a company, export a record, a billable agent action (PATTERNS 9.18); failed prompts are refunded.
 // - The ledger is append-only; the live app's Usage tab lists a chosen period, 50 rows a page.
 // Preview with ?state= loading | error | low | member | empty-ledger | cancelled
-const LEDGER: UsageRow[] = [
-  { at: "2026-10-26T09:10:00Z", what: "Agent actions", kind: "agent", who: "Linh Tran", credits: -18, status: "Completed" },
-  { at: "2026-10-25T08:00:00Z", what: "Exported 25 records", kind: "export", who: "An Vo", credits: -25, status: "Completed" },
-  { at: "2026-10-24T03:30:00Z", what: "Unlocked 12 companies", kind: "unlock", who: "Minh Pham", credits: -12, status: "Completed" },
-  { at: "2026-10-23T05:15:00Z", what: "Unlocked 5 companies", kind: "unlock", who: "Linh Tran", credits: -5, status: "Completed" },
-  { at: "2026-10-22T07:45:00Z", what: "Agent prompt failed", kind: "refund", who: "Linh Tran", credits: 1, status: "Refunded" },
-  { at: "2026-10-21T04:20:00Z", what: "Agent actions", kind: "agent", who: "Minh Pham", credits: -9, status: "Completed" },
-  { at: "2026-10-20T02:05:00Z", what: "Credit pack · 1,000 credits", kind: "topup", who: "Linh Tran", credits: 1000, amount: 90, status: "Completed" },
-  { at: "2026-10-18T08:20:00Z", what: "Exported 40 records", kind: "export", who: "Linh Tran", credits: -40, status: "Completed" },
-  { at: "2026-10-15T04:00:00Z", what: "Credit pack · 500 credits", kind: "topup", who: "Linh Tran", credits: null, amount: 45, status: "Failed" },
-  { at: "2026-10-12T00:00:00Z", what: "Starter plan · monthly credits", kind: "plan", who: null, credits: 600, amount: 25, status: "Completed" },
-  { at: "2026-10-01T02:00:00Z", what: "Welcome credits from Saella", kind: "welcome", who: null, credits: 200, status: "Completed" },
-];
+// The seeded ledger is shared with the top-bar credits popover (spent this cycle by kind), so both read one history.
+const LEDGER: UsageRow[] = CREDIT_HISTORY;
 
 const n = (v: number) => v.toLocaleString("en-US");
 const rate = (tier: Tier) => `$${(packPrice(tier, 1_000) / 1_000).toFixed(2)} per credit`;
@@ -187,13 +176,13 @@ export function BillingScreen() {
             <span className="font-medium text-foreground">{n(balance)}</span> credits left · {plan.name} renews{" "}
             {formatDay(WORKSPACE.credits.renewsOn)}
           </p>
-          <InfoTip label="What credits pay for">
+          <SettingsInfo label="What credits pay for">
             <ul className="flex list-disc flex-col gap-0.5 pl-4">
               <li>Unlock a company: {CREDIT_COST.unlock} credit</li>
               <li>Export a record: {CREDIT_COST.exportPerRecord} credit</li>
               <li>Agent action: {CREDIT_COST.agentAction} credit, refunded if it fails</li>
             </ul>
-          </InfoTip>
+          </SettingsInfo>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -237,34 +226,27 @@ export function BillingScreen() {
           })}
         </div>
 
-        {/* Packs are bought in the shared Top up dialog: one way to buy everywhere. */}
-        <Item variant="outline" className="justify-between gap-3 rounded-card px-4 py-3 text-base">
-          <div className="flex flex-col gap-0.5">
-            <h3 className="font-heading text-base font-medium">Credit packs</h3>
-            <p className="text-muted-foreground tabular-nums">
-              Packs of {packRange} credits. One-time, never expire. {rate(tier)}.
-            </p>
-          </div>
-          {/* Any signed-in member buys packs (PRD-05 BILL-SEQ-003); plans stay admin-only. */}
+      </section>
+
+      {/* 2 · Packs and payment as rows of one card (PATTERNS 9.22). Packs are bought in the shared Top up dialog: one
+          way to buy everywhere. Payment is Stripe hosted (live app: POST /api/billing/portal -> Stripe Billing Portal;
+          admin only). */}
+      <SettingsSection id="payment" title="Payment">
+        {/* Any signed-in member buys packs (PRD-05 BILL-SEQ-003); plans stay admin-only. */}
+        <SettingsRow
+          label="Credit packs"
+          description={<span className="tabular-nums">Packs of {packRange} credits. One-time, never expire. {rate(tier)}.</span>}
+          control="fit"
+        >
           <Button variant="outline" onClick={() => setTopUp(true)}>
             Top up credits
           </Button>
-        </Item>
-      </section>
-
-      {/* 2 · Payment: Stripe hosted (live app: POST /api/billing/portal -> Stripe Billing Portal; admin only) */}
-      <section className="flex flex-col gap-4" aria-labelledby="pay-title">
-        <SectionHeader id="pay-title" title="How you'll pay" />
-        <Item variant="outline" className="justify-between gap-3 rounded-card px-4 py-3 text-base">
-          <div className="flex items-center gap-3">
-            <CreditCardIcon className="size-4 text-muted-foreground" aria-hidden />
-            <div className="flex flex-col">
-              <span className="font-medium">Cards and invoices</span>
-              <span className="text-sm text-muted-foreground">
-                Managed securely by Stripe. Bank transfer and e-wallets (Vietnam) are picked at checkout.
-              </span>
-            </div>
-          </div>
+        </SettingsRow>
+        <SettingsRow
+          label="Cards and invoices"
+          description="Managed by Stripe. Bank transfer and e-wallets (Vietnam) are picked at checkout."
+          control="fit"
+        >
           <Hint label={isAdmin ? undefined : adminOnly("manage billing")}>
             <span tabIndex={isAdmin ? undefined : 0} className="flex">
               <Button variant="outline" disabled={!isAdmin} asChild={isAdmin}>
@@ -282,8 +264,8 @@ export function BillingScreen() {
               </Button>
             </span>
           </Hint>
-        </Item>
-      </section>
+        </SettingsRow>
+      </SettingsSection>
         </>
       )}
 

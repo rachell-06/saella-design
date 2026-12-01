@@ -9,13 +9,14 @@ import {
   type SortingState,
   useTable,
 } from "@tanstack/react-table";
-import { ArrowDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { type DataTableColumn } from "@/components/saella/data-table";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type DataTableFeatures, dataTableFeatures } from "@/lib/data-table-features";
+import { TablePager } from "@/components/saella/table-pager";
 import { cn } from "@/lib/utils";
 
 // Table + pager for Self-upload, built like Find companies' table. The screen owns the table (useContactsTable) so it
@@ -116,8 +117,6 @@ export function ContactsTableView<TData extends RowData>({
   const selected = Object.values(table.state.rowSelection as Record<string, boolean>).filter(Boolean).length;
   const { pageIndex, pageSize } = table.state.pagination;
   const pageCount = Math.max(table.getPageCount(), 1);
-  const pageStart = Math.max(0, Math.min(pageIndex - 2, pageCount - 5));
-  const pages = Array.from({ length: Math.min(5, pageCount) }, (_, i) => pageStart + i);
   const total = table.getCoreRowModel().rows.length;
   const n = (x: number) => x.toLocaleString("en-US");
 
@@ -232,7 +231,8 @@ export function ContactsTableView<TData extends RowData>({
           ) : (
             total > 0 && (
               <span className="tabular-nums" aria-live="polite">
-                {n(pageIndex * pageSize + 1)} – {n(Math.min((pageIndex + 1) * pageSize, total))} of {n(total)} {noun}
+                {/* shadcn's data-table (designer 2026-12-01): selected of all; "Page x of y" on the right says where. */}
+                {n(selected)} of {n(total)} {noun} selected
               </span>
             )
           )}
@@ -243,34 +243,17 @@ export function ContactsTableView<TData extends RowData>({
             </Button>
           )}
         </div>
-        {!loading && pageCount > 1 && (
-          <nav aria-label={`${label} pages`} className="flex items-center gap-1">
-            <Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={pageIndex === 0} onClick={() => table.previousPage()}>
-              <ChevronLeftIcon />
-            </Button>
-            {pages.map((page) => (
-              <Button
-                key={page}
-                variant={page === pageIndex ? "secondary" : "ghost"}
-                size="icon-sm"
-                className="tabular-nums"
-                aria-label={`Page ${page + 1}`}
-                aria-current={page === pageIndex ? "page" : undefined}
-                onClick={() => table.setPageIndex(page)}
-              >
-                {page + 1}
-              </Button>
-            ))}
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-label="Next page"
-              disabled={pageIndex >= pageCount - 1}
-              onClick={() => table.nextPage()}
-            >
-              <ChevronRightIcon />
-            </Button>
-          </nav>
+        {/* shadcn's data-table pagination (designer 2026-12-01), as Find companies. */}
+        {!loading && total > 0 && (
+          <TablePager
+            id={`${label}-page-size`}
+            label={`${label} pages`}
+            pageIndex={pageIndex}
+            pageCount={pageCount}
+            pageSize={pageSize}
+            onPage={(i) => table.setPageIndex(i)}
+            onSize={(size) => table.setPagination({ pageIndex: 0, pageSize: size })}
+          />
         )}
       </footer>
     </div>

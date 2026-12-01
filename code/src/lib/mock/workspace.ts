@@ -17,7 +17,7 @@ export const WORKSPACE = {
     cycleTotal: 1100,
     plan: "Starter",
     monthlyGrant: 600,
-    renewsOn: "2026-12-12",
+    renewsOn: "2026-11-12",
     chargingOn: false,
   },
 };

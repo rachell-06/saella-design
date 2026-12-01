@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { WINDOWS, resolveSpan, type WindowKey } from "@/lib/period";
 import { PeriodPicker } from "@/components/saella/period-picker";
 import { TODAY } from "@/lib/mock/constants";
-import { useCreditLedger } from "@/lib/mock/credits";
+import { KIND_LABEL, type UsageKind, type UsageRow, useCreditLedger } from "@/lib/mock/credits";
 import { cn } from "@/lib/utils";
 import { formatDay } from "../../_components/data";
 
@@ -25,30 +25,9 @@ import { formatDay } from "../../_components/data";
 // - This session's movements (Leads unlocks, packs bought, plan upgrades) come from the shared credit store
 //   (useCreditLedger) and sit on top of the seeded history; they follow the same period, filters and summary.
 
-export type UsageKind = "agent" | "unlock" | "export" | "plan" | "topup" | "refund" | "welcome" | "other";
-export type UsageRow = {
-  at: string;
-  what: string;
-  kind: UsageKind;
-  /** Member who did it; null for plan grants and gifts (the admin's to see). */
-  who: string | null;
-  credits: number | null;
-  amount?: number;
-  /** Price text from this session's purchase (the store keeps it as a string). */
-  price?: string;
-  status: "Completed" | "Refunded" | "Failed";
-};
+// The row type and kind names live with the credit store, which the top-bar credits popover also reads.
+export type { UsageKind, UsageRow };
 
-const KIND_LABEL: Record<UsageKind, string> = {
-  agent: "Agent actions",
-  unlock: "Unlocks",
-  export: "Exports",
-  plan: "Monthly credits",
-  topup: "Top-ups",
-  refund: "Refunds",
-  welcome: "Gifts",
-  other: "Other",
-};
 const KINDS = Object.keys(KIND_LABEL) as UsageKind[];
 const STATUS_VARIANT: Record<UsageRow["status"], "success" | "secondary" | "destructive"> = {
   Completed: "success",

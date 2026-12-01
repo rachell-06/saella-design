@@ -6,11 +6,13 @@ import { CircleAlertIcon, FileTextIcon, FileUpIcon, SparklesIcon, TrashIcon, Upl
 import { toast } from "sonner";
 import { COUNTRIES } from "@/lib/mock/constants";
 import { MultiSelect } from "@/components/saella/multi-select";
+import { SettingsRow } from "@/components/saella/settings-row";
+import { SettingsSection } from "@/components/saella/settings-section";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -31,7 +33,6 @@ import {
   initialInstructions,
   normaliseDomain,
 } from "../../_components/data";
-import { InfoTip, SectionHeader } from "../../_components/section-header";
 import { useUnsavedGuard } from "../../_components/unsaved-guard";
 
 // Settings → Company: the workspace's profile and the agent's standing instructions on one page. Live app
@@ -260,20 +261,28 @@ export function WorkspaceScreen() {
   /** Shimmer instead of the control while the website is read (only drafted fields). */
   const busy = (control: React.ReactNode, h = "h-8") => (generating ? <Skeleton className={cn(h, "w-full")} /> : control);
 
-  return (
-    <section className="flex flex-col gap-6" aria-labelledby="company-title">
-      <SectionHeader id="company-title" title="Company" description="Signs the emails Saella writes and guides the agent." />
+  const drafted = (k: DraftKey) =>
+    filled(k) ? (
+      <Badge variant="brand">
+        <SparklesIcon data-icon="inline-start" />
+        Drafted
+      </Badge>
+    ) : undefined;
 
-      <form
-        noValidate
-        className="flex max-w-2xl flex-col gap-6"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <Field data-invalid={urlError ? true : undefined} className="rounded-card border p-4">
-          <FieldLabel htmlFor={file ? undefined : "co-url"}>Fill from your website or a file</FieldLabel>
+  // Rows in section cards (PATTERNS 9.22): label left, control right; the draft tool and the instructions take the
+  // card's width. One form and one Save bar for both sections, as before.
+  return (
+    <form
+      noValidate
+      aria-label="Company"
+      className="flex flex-col gap-8"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <SettingsSection id="company" title="Company" description="Signs the emails Saella writes and guides the agent.">
+        <SettingsRow label="Fill from your website or a file" htmlFor={file ? undefined : "co-url"} layout="stacked">
           <div className="flex gap-2">
             {file ? (
               <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5">
@@ -319,42 +328,36 @@ export function WorkspaceScreen() {
             </Button>
           </div>
           {urlError && <FieldError>{urlError}</FieldError>}
-          <div className="flex items-center">
-            {!file && (
-              <>
-                <input
-                  ref={sourceFile}
-                  type="file"
-                  accept=".pdf,.doc,.docx,.md,.markdown,.txt,.text"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) pickFile(f);
-                    e.target.value = "";
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="-ml-2.5"
-                  onClick={() => sourceFile.current?.click()}
-                  disabled={generating}
-                >
-                  <FileUpIcon data-icon="inline-start" />
-                  Or upload a file
-                </Button>
-              </>
-            )}
-          </div>
-        </Field>
+          {!file && (
+            <div className="flex items-center">
+              <input
+                ref={sourceFile}
+                type="file"
+                accept=".pdf,.doc,.docx,.md,.markdown,.txt,.text"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) pickFile(f);
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="-ml-2.5"
+                onClick={() => sourceFile.current?.click()}
+                disabled={generating}
+              >
+                <FileUpIcon data-icon="inline-start" />
+                Or upload a file
+              </Button>
+            </div>
+          )}
+        </SettingsRow>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <Avatar className="size-20 rounded-full after:rounded-full">
-            {form.logo && <AvatarImage src={form.logo} alt="" className="rounded-full object-cover" />}
-            <AvatarFallback className="rounded-full text-2xl">{initials}</AvatarFallback>
-          </Avatar>
-          <div className="flex items-center gap-2">
+        <SettingsRow label="Logo" description="PNG, JPG or WebP." control="fit">
+          <div className="flex items-center gap-3">
             <input
               ref={logoFile}
               type="file"
@@ -366,6 +369,12 @@ export function WorkspaceScreen() {
                 e.target.value = "";
               }}
             />
+            {form.logo && (
+              <Button type="button" variant="ghost" onClick={() => set("logo", null)}>
+                <TrashIcon data-icon="inline-start" />
+                Remove
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -376,171 +385,148 @@ export function WorkspaceScreen() {
               {uploading ? <Spinner data-icon="inline-start" /> : <UploadIcon data-icon="inline-start" />}
               {form.logo ? "Change logo" : "Upload logo"}
             </Button>
-            {form.logo && (
-              <Button type="button" variant="ghost" onClick={() => set("logo", null)}>
-                <TrashIcon data-icon="inline-start" />
-                Remove
-              </Button>
-            )}
+            <Avatar className="size-10 rounded-full after:rounded-full">
+              {form.logo && <AvatarImage src={form.logo} alt="" className="rounded-full object-cover" />}
+              <AvatarFallback className="rounded-full">{initials}</AvatarFallback>
+            </Avatar>
           </div>
-        </div>
+        </SettingsRow>
 
-        <FieldGroup>
-          <Field data-invalid={nameError ? true : undefined}>
-            <DraftLabel htmlFor="co-name" drafted={filled("name")}>
-              Company name
-            </DraftLabel>
-            {busy(
-              <Input
-                id="co-name"
-                ref={nameRef}
-                value={form.name}
-                maxLength={COMPANY_LIMITS.name}
-                placeholder="e.g. Northwind Ceramics"
-                aria-invalid={nameError ? true : undefined}
-                className={brandBorder("name")}
-                onChange={(e) => {
-                  set("name", e.target.value);
-                  setNameError(null);
-                }}
-                onBlur={() => !form.name.trim() && setNameError("Enter the company name.")}
-              />
-            )}
-            {nameError && <FieldError>{nameError}</FieldError>}
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <DraftLabel htmlFor="co-countries" drafted={filled("countries")}>
-                Target countries
-              </DraftLabel>
-              {busy(
-                <MultiSelect
-                  id="co-countries"
-                  options={COUNTRY_OPTIONS}
-                  value={form.countries}
-                  onChange={(v) => set("countries", v)}
-                  placeholder="Your target markets"
-                  className={brandBorder("countries")}
-                />
+        <SettingsRow label="Company name" htmlFor="co-name" labelAside={drafted("name")}>
+          {busy(
+            <Input
+              id="co-name"
+              ref={nameRef}
+              value={form.name}
+              maxLength={COMPANY_LIMITS.name}
+              placeholder="e.g. Northwind Ceramics"
+              aria-invalid={nameError ? true : undefined}
+              className={brandBorder("name")}
+              onChange={(e) => {
+                set("name", e.target.value);
+                setNameError(null);
+              }}
+              onBlur={() => !form.name.trim() && setNameError("Enter the company name.")}
+            />
+          )}
+          {nameError && <FieldError>{nameError}</FieldError>}
+        </SettingsRow>
+
+        <SettingsRow label="Target countries" htmlFor="co-countries" labelAside={drafted("countries")}>
+          {busy(
+            <MultiSelect
+              id="co-countries"
+              options={COUNTRY_OPTIONS}
+              value={form.countries}
+              onChange={(v) => set("countries", v)}
+              placeholder="Your target markets"
+              className={brandBorder("countries")}
+            />
+          )}
+        </SettingsRow>
+
+        <SettingsRow label="Target industries" htmlFor="co-industries" labelAside={drafted("industries")}>
+          {busy(
+            <MultiSelect
+              id="co-industries"
+              options={ISIC_SECTIONS}
+              value={form.industries}
+              onChange={(v) => set("industries", v)}
+              placeholder="Your industry focus"
+              className={brandBorder("industries")}
+            />
+          )}
+        </SettingsRow>
+
+        <SettingsRow label="Phone (optional)" htmlFor="co-phone" labelAside={drafted("phone")}>
+          {busy(
+            <Input
+              id="co-phone"
+              value={form.phone}
+              maxLength={COMPANY_LIMITS.phone}
+              placeholder="e.g. +84 394 069 371"
+              className={brandBorder("phone")}
+              onChange={(e) => set("phone", e.target.value)}
+            />
+          )}
+        </SettingsRow>
+
+        <SettingsRow label="Slogan (optional)" htmlFor="co-slogan" labelAside={drafted("slogan")}>
+          {busy(
+            <Input
+              id="co-slogan"
+              value={form.slogan}
+              maxLength={COMPANY_LIMITS.slogan}
+              placeholder="e.g. Tiles that last"
+              className={brandBorder("slogan")}
+              onChange={(e) => set("slogan", e.target.value)}
+            />
+          )}
+        </SettingsRow>
+
+        <SettingsRow label="Address (optional)" htmlFor="co-address" labelAside={drafted("address")}>
+          {busy(
+            <Input
+              id="co-address"
+              value={form.address}
+              maxLength={COMPANY_LIMITS.address}
+              placeholder="Street, district, city, country"
+              className={brandBorder("address")}
+              onChange={(e) => set("address", e.target.value)}
+            />
+          )}
+        </SettingsRow>
+
+        {/* Pending proposal (decisions.md "Chưa chốt"): not in the PRD or the live app. */}
+        <SettingsRow label="Time zone" htmlFor="co-timezone" description="For every date and schedule in this workspace.">
+          {busy(
+            <Select value={form.timeZone} onValueChange={(v) => set("timeZone", v)}>
+              <SelectTrigger id="co-timezone" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {TIME_ZONES.map((z) => (
+                    <SelectItem key={z.value} value={z.value}>
+                      {z.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          )}
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection id="agent" title="For the agent">
+        {/* No data-invalid on a Field: it would turn the whole text red. The red border and counter carry it. */}
+        <SettingsRow label="Instructions" htmlFor="co-instructions" labelAside={drafted("instructions")} layout="stacked">
+          {busy(
+            <Textarea
+              id="co-instructions"
+              value={form.instructions}
+              onChange={(e) => set("instructions", e.target.value)}
+              aria-invalid={over > 0 ? true : undefined}
+              aria-describedby="co-count"
+              placeholder="What you sell, your tone, and anything the agent must never say."
+              className={cn("max-h-96 min-h-40", brandBorder("instructions"))}
+            />,
+            "h-40"
+          )}
+          <div id="co-count" className="flex justify-between gap-4 text-sm">
+            {over > 0 ? <FieldError>Too long to save. Nothing was cut; trim what you don&apos;t need.</FieldError> : <span />}
+            <span
+              className={cn(
+                "shrink-0 tabular-nums",
+                over > 0 ? "font-medium text-destructive-soft-foreground" : "text-muted-foreground"
               )}
-            </Field>
-            <Field>
-              <DraftLabel htmlFor="co-industries" drafted={filled("industries")}>
-                Target industries
-              </DraftLabel>
-              {busy(
-                <MultiSelect
-                  id="co-industries"
-                  options={ISIC_SECTIONS}
-                  value={form.industries}
-                  onChange={(v) => set("industries", v)}
-                  placeholder="Your industry focus"
-                  className={brandBorder("industries")}
-                />
-              )}
-            </Field>
+            >
+              {n(form.instructions.length)} / {n(AGENT_INSTRUCTIONS_MAX)}
+              {over > 0 && ` (${n(over)} over)`}
+            </span>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <DraftLabel htmlFor="co-phone" drafted={filled("phone")}>
-                Phone (optional)
-              </DraftLabel>
-              {busy(
-                <Input
-                  id="co-phone"
-                  value={form.phone}
-                  maxLength={COMPANY_LIMITS.phone}
-                  placeholder="e.g. +84 394 069 371"
-                  className={brandBorder("phone")}
-                  onChange={(e) => set("phone", e.target.value)}
-                />
-              )}
-            </Field>
-            <Field>
-              <DraftLabel htmlFor="co-slogan" drafted={filled("slogan")}>
-                Slogan (optional)
-              </DraftLabel>
-              {busy(
-                <Input
-                  id="co-slogan"
-                  value={form.slogan}
-                  maxLength={COMPANY_LIMITS.slogan}
-                  placeholder="e.g. Tiles that last"
-                  className={brandBorder("slogan")}
-                  onChange={(e) => set("slogan", e.target.value)}
-                />
-              )}
-            </Field>
-          </div>
-          <Field>
-            <DraftLabel htmlFor="co-address" drafted={filled("address")}>
-              Address (optional)
-            </DraftLabel>
-            {busy(
-              <Input
-                id="co-address"
-                value={form.address}
-                maxLength={COMPANY_LIMITS.address}
-                placeholder="Street, district, city, country"
-                className={brandBorder("address")}
-                onChange={(e) => set("address", e.target.value)}
-              />
-            )}
-          </Field>
-          <Field>
-            {/* The why in a tooltip, kept short. */}
-            <div className="flex items-center gap-1">
-              <FieldLabel htmlFor="co-timezone">Time zone</FieldLabel>
-              <InfoTip label="About time zone">Used for every date and schedule in this workspace.</InfoTip>
-            </div>
-            {busy(
-              <Select value={form.timeZone} onValueChange={(v) => set("timeZone", v)}>
-                <SelectTrigger id="co-timezone" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {TIME_ZONES.map((z) => (
-                      <SelectItem key={z.value} value={z.value}>
-                        {z.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            )}
-          </Field>
-          {/* No data-invalid on the Field: it would turn the whole text red. The red border and counter carry it. */}
-          <Field>
-            <DraftLabel htmlFor="co-instructions" drafted={filled("instructions")}>
-              Instructions for the agent
-            </DraftLabel>
-            {busy(
-              <Textarea
-                id="co-instructions"
-                value={form.instructions}
-                onChange={(e) => set("instructions", e.target.value)}
-                aria-invalid={over > 0 ? true : undefined}
-                aria-describedby="co-count"
-                placeholder="What you sell, your tone, and anything the agent must never say."
-                className={cn("max-h-96 min-h-40", brandBorder("instructions"))}
-              />,
-              "h-40"
-            )}
-            <div id="co-count" className="flex justify-between gap-4 text-sm">
-              {over > 0 ? <FieldError>Too long to save. Nothing was cut; trim what you don&apos;t need.</FieldError> : <span />}
-              <span
-                className={cn(
-                  "shrink-0 tabular-nums",
-                  over > 0 ? "font-medium text-destructive-soft-foreground" : "text-muted-foreground"
-                )}
-              >
-                {n(form.instructions.length)} / {n(AGENT_INSTRUCTIONS_MAX)}
-                {over > 0 && ` (${n(over)} over)`}
-              </span>
-            </div>
-          </Field>
-        </FieldGroup>
+        </SettingsRow>
+      </SettingsSection>
 
         <div
           // Lifts the floating "Ask the agent" pill above this bar (app-shell.tsx).
@@ -550,6 +536,19 @@ export function WorkspaceScreen() {
             draft && "border-brand/30"
           )}
         >
+          {/* Save first, at the left of the bar: the floating "Ask the agent" pill sits over the bar's right end now that
+              the settings block is centred (app-shell.tsx no longer lifts it above data-sticky-actions bars). */}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={!dirty || over > 0 || saving || generating} aria-busy={saving || undefined}>
+              {saving && <Spinner data-icon="inline-start" />}
+              Save changes
+            </Button>
+            {dirty && (
+              <Button type="button" variant="outline" onClick={discardAll} disabled={saving}>
+                Discard
+              </Button>
+            )}
+          </div>
           <span role="status" className="contents">
           {draft ? (
             <span className="flex items-center gap-2 text-sm">
@@ -565,33 +564,7 @@ export function WorkspaceScreen() {
             dirty && <span className="text-sm text-muted-foreground">Unsaved changes</span>
           )}
           </span>
-          <div className="ml-auto flex gap-2">
-            {dirty && (
-              <Button type="button" variant="outline" onClick={discardAll} disabled={saving}>
-                Discard
-              </Button>
-            )}
-            <Button type="submit" disabled={!dirty || over > 0 || saving || generating} aria-busy={saving || undefined}>
-              {saving && <Spinner data-icon="inline-start" />}
-              Save changes
-            </Button>
-          </div>
         </div>
-      </form>
-    </section>
-  );
-}
-
-function DraftLabel({ htmlFor, drafted, children }: { htmlFor: string; drafted: boolean; children: React.ReactNode }) {
-  return (
-    <FieldLabel htmlFor={htmlFor}>
-      {children}
-      {drafted && (
-        <Badge variant="brand">
-          <SparklesIcon data-icon="inline-start" />
-          Drafted
-        </Badge>
-      )}
-    </FieldLabel>
+    </form>
   );
 }
