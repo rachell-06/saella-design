@@ -13,7 +13,7 @@ export const selectionActionsMeta: ComponentMeta = {
   },
   relationships: {
     usedIn: [
-      "Agent detail panel, Emails (agent/_components/selection-actions.tsx: plain text, own placement)",
+      "Agent result modal, Emails (agent/_components/selection-actions.tsx: plain text, own placement)",
       "Template Letter editor (templates/_components/editor/letter-selection.tsx: TipTap BubbleMenu + decorations)",
     ],
     preferInstead: {

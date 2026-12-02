@@ -1,52 +1,31 @@
 "use client";
 
-import { useId, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { ArrowRightIcon, CheckIcon, ClockIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { useState } from "react";
+import { ArrowRightIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { closeAgentDetail, closeAgentDock, openAgentDetail, useAgentDetail } from "@/lib/mock/agent-status";
+import { openAgentDetail } from "@/lib/mock/agent-status";
 import { useCreditBalance } from "@/lib/mock/credits";
-import { FOLLOW_UP_AT, QUY_NHON, SCHEDULE_AT, SEND_LIMIT, emailsFor } from "@/lib/mock/agent-run";
-import { ActionCard, CardDrawer, ChoiceRows, ValuePill } from "./choice-card";
-import {
-  type CardKind,
-  type EmailEdit,
-  FIRST,
-  type FollowDay,
-  type Gate,
-  type RunState,
-  type Split,
-  afterUnlock,
-  canSplit,
-  followPrice,
-  n,
-  quyNhonPrice,
-  recipients,
-  restPrice,
-  sendPrice,
-  sendsLeftToday,
-  seqCount,
-  unlockCost,
-  unlockedNow,
-} from "./run-model";
+import { RHYTHM, SEND_AT, TIME_ZONE, contactAt, leadEmail, noContactIn } from "@/lib/mock/agent-run";
+import { cn } from "@/lib/utils";
+import { BUBBLE_SECTION, SystemRow } from "./choice-card";
+import { emailFor } from "./result-cards";
+import { type CardKind, type RunState, batchCost, batchRows, batchSize, n, nextWho, planRows, target } from "./run-model";
 import { useListEdits } from "./list-edits";
 
-// The stops before anything costs credits or leaves the workspace (PATTERNS 9.4, 9.19 "Xin OK"), Grok style (boss
-// feedback 2026-12-02): the agent says it in one sentence (run-model gateSay, restSay, followSay: who, when, what it
-// costs, why 20 first), and under it are only the buttons: the main action solid, at most one outline beside it, a
-// text link to hold off. The send button names the count, so clicking it is the confirmation (no tick, no table).
-// 100+ recipients send to 20 first (PATTERNS 9.4 "Gửi thật"). The unlocks were paid at the unlock question (UnlockAsk),
-// so a send charges only the agent's actions, all or nothing (PATTERNS 9.18); short of credits, a line says so and
-// opens Top up in place. Scheduling and other wishes go through the composer. After a decision the stop is one line.
+// The cards that need the user's OK (PATTERNS 9.19, storyboard 2026-12-02), as Grok Bot's approvals: the agent says in
+// one or two sentences what it proposes and why, and in the same bubble, under them, one section: a bold title (the Plan
+// with its goal at the right), a few rows, one solid button and one outline. No "Needs your OK" label: the buttons say
+// it. Three of them in the whole flow: the Plan (step 2), the review of email 1 (step 3, the only gate before anything goes out) and the next batch
+// (step 5). Credits are named once before sending (the Plan's Cost row) and charged at Send, all or nothing (PATTERNS
+// 9.18); short of credits the review card says so and opens Top up in place. Anything else is typed in the composer.
+// After a decision the buttons go: the Plan and the next batch stay as sections of the bubble (with no buttons they read
+// as approved); the review disappears once sent (designer 2026-12-02; it was a centred row "Email 1 going to 50 hotels · Tue
+// 8:30"). A mere confirmation of a click gets no row (designer 2026-12-02).
 
 export function Details({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[15px]">
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-subtle-foreground">{k}</dt>
@@ -71,7 +50,7 @@ function TopUpButton({ need, ...props }: { need: number } & React.ComponentProps
 /** "Not enough credits…" + Top up in place (PATTERNS 9.18). Disappears by itself once the balance covers it. */
 export function ShortOfCredits({ cost, balance }: { cost: number; balance: number }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning-soft-foreground">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-warning-soft px-3 py-2 text-[15px] text-warning-soft-foreground">
       <TriangleAlertIcon className="size-4 shrink-0" aria-hidden />
       <span className="tabular-nums">Not enough credits. You have {n(balance)}.</span>
       <TopUpButton need={cost - balance} variant="link" className="h-auto border-0 p-0 text-warning-soft-foreground underline">
@@ -85,394 +64,269 @@ export const plural = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" 
 /** The cost of a spend the user approves, in credits only: no dollar amount in the chat (designer 2026-12-02). */
 export const creditsCost = (k: number) => plural(k, "credit");
 
-/**
- * The daily send limit, said under the send buttons before the send hits it (limit demo, PRD-02 BR-RULE-EC-07: rows
- * past the day's allowance wait for the next day, never fail): how many go now, when the rest goes, what still works.
- */
-function LimitAlert({ now, later }: { now: number; later: number }) {
-  return (
-    <Alert variant="warning">
-      <ClockIcon aria-hidden />
-      <AlertTitle className="tabular-nums">Only {plural(now, "more send")} today</AlertTitle>
-      <AlertDescription className="tabular-nums">
-        The other {n(later)} wait in the queue and go out {SEND_LIMIT.resets}, when the daily limit on {SEND_LIMIT.domain} resets. Editing and scheduling
-        still work.
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-/** A text link in the thread ("Open list →", "Open campaign →"): the results are part of the agent's message, so their
- *  way in reads as words, not a button (Grok, designer 2026-12-02). Neutral, not orange (PATTERNS 9.19 "Màu"). */
+/** A text link in the thread ("See list", "Details"): the results are part of the agent's message, so their way in
+ *  reads as words, not a button (Grok, designer 2026-12-02). Neutral, not orange (PATTERNS 9.19 "Màu"). */
 export const TEXT_LINK =
-  "h-auto shrink-0 gap-1 rounded-sm border-0 p-0 text-sm font-medium text-foreground underline-offset-4 hover:underline aria-pressed:underline [&_svg]:text-subtle-foreground";
+  "h-auto shrink-0 gap-1 rounded-sm border-0 p-0 text-[15px] font-medium text-foreground underline-offset-4 hover:underline aria-pressed:underline [&_svg]:text-subtle-foreground";
+/** The same link inside a sentence: underlined, the sentence's size. */
+export const INLINE_LINK = "h-auto border-0 p-0 align-baseline text-[length:inherit] font-medium text-foreground underline underline-offset-4";
 
-/**
- * "Open list →", "Open emails →"…: shows the object in full in the detail panel on the right of /agent, the chat
- * narrowed to the left (PATTERNS 9.19). A toggle: pressed while its detail shows, a second press closes it. In the dock
- * on another page it takes the user to /agent with that detail open (the dock closes: /agent is the full version).
- */
-export function OpenLink({ card, children }: { card: CardKind; children: React.ReactNode }) {
-  const onAgentPage = usePathname() === "/agent";
-  const pressed = useAgentDetail() === card && onAgentPage;
+/** "Open list →": shows the object in full in the result modal over the whole app (result-modal.tsx). */
+export function OpenLink({ card, children, className }: { card: CardKind; children: React.ReactNode; className?: string }) {
   const show = useShowCard();
   return (
-    <Button variant="link" className={TEXT_LINK} aria-pressed={pressed} onClick={() => (pressed ? closeAgentDetail() : show(card))}>
+    <Button variant="link" className={cn(TEXT_LINK, className)} onClick={() => show(card)}>
       {children}
       <ArrowRightIcon aria-hidden data-icon="inline-end" />
     </Button>
   );
 }
 
-/** Shows something in the detail panel on /agent; from the dock on another page, goes to /agent with it open. */
+/** Shows something in the result modal (the open call: openAgentDetail). The modal covers the app
+ *  wherever the user is, so there is nowhere to go first. */
 export function useShowDetail() {
-  const onAgentPage = usePathname() === "/agent";
-  const router = useRouter();
-  return (open: () => void) => {
-    open();
-    if (!onAgentPage) {
-      closeAgentDock();
-      router.push("/agent");
-    }
-  };
+  return (open: () => void) => open();
 }
 
-/** Shows an object in the detail panel on /agent; from the dock on another page, goes to /agent with it open. */
+/** Shows an object in the result modal. */
 export function useShowCard() {
   const show = useShowDetail();
   return (card: CardKind) => show(() => openAgentDetail(card));
 }
 
 /**
- * One line after the decision, like the lines of work around it (Salesgear): a check + what happened, or a quiet ×
- * for "not sent", all muted. When nothing else in the thread shows the object the decision made or changed, `open`
- * links to it, so the turn never ends in prose only.
+ * The decision once made: a centred system row (Grok's "Messaged …"), a check + what happened, or a quiet × for "not
+ * now", all muted (only Saella orange is an accent, storyboard 2026-12-02). `open` links to the object the decision
+ * made or changed.
  */
 export function Decided({ ok, children, open }: { ok: boolean; children: React.ReactNode; open?: { card: CardKind; label: string } }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-subtle-foreground tabular-nums">
-      {ok ? (
-        <CheckIcon aria-hidden className="size-4 shrink-0 text-success" />
-      ) : (
-        <XIcon aria-hidden className="size-4 shrink-0 text-subtle-foreground" />
-      )}
+    <SystemRow>
+      {ok ? <CheckIcon aria-hidden className="size-3.5 shrink-0" /> : <XIcon aria-hidden className="size-3.5 shrink-0" />}
       <span>{children}</span>
       {open && (
         <>
           <span aria-hidden>·</span>
-          <OpenLink card={open.card}>{open.label}</OpenLink>
+          <OpenLink card={open.card} className="text-xs">
+            {open.label}
+          </OpenLink>
         </>
       )}
-    </div>
+    </SystemRow>
   );
 }
 
 /**
- * The buttons under the agent's sentence at a stop that sends: `children` are the main action (solid, first) and at most
- * one outline beside it, `hold` the text link that holds off ("Keep as draft", "Not now", "Skip"). `drawer` slides open
- * above the buttons (the follow-up's editor); `notes` sit under them (short of credits, today's limit).
+ * A card to OK (Grok Bot's approval): a section of the agent's bubble (BUBBLE_SECTION). The bold `title` with a muted
+ * `meta` at its right, then `children` (rows, a preview), the actions (the main button solid and first, one outline)
+ * and `notes` under them (short of credits). `data-wide` widens the bubble.
  */
-function Decision({
+function OkCard({
   label,
-  hold,
-  drawer,
+  title,
+  meta,
+  actions,
   notes,
   children,
 }: {
   label: string;
-  hold: { label: string; onClick: () => void };
-  drawer?: React.ReactNode;
+  title: React.ReactNode;
+  meta?: React.ReactNode;
+  /** None once decided: the section stays as a record. */
+  actions?: React.ReactNode;
   notes?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-col">
-      {drawer}
-      <div className="flex flex-wrap items-center gap-2">
-        {children}
-        <Button variant="link" size="sm" className="h-auto border-0 px-1.5 text-subtle-foreground hover:text-foreground" onClick={hold.onClick}>
-          {hold.label}
-        </Button>
+    <section role="group" aria-label={label} data-wide className={BUBBLE_SECTION}>
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="min-w-0 text-[15px] font-semibold text-pretty tabular-nums">{title}</h3>
+        {meta && <div className="text-[15px] text-subtle-foreground tabular-nums">{meta}</div>}
       </div>
-      {notes && <div className="mt-2.5 flex flex-col gap-2.5">{notes}</div>}
-    </div>
+      {children}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {notes}
+    </section>
   );
 }
 
-export function GateCard({
+/**
+ * Step 2, the Plan: who (with "See list", the full list in the modal), where to start, the pitch, the rhythm and the
+ * cost of the first batch, the only place credits are named before sending. "Write the emails" approves it; "Change
+ * something" puts the cursor in the composer, whose hint says what can be typed. A typed change brings a new Plan under
+ * the agent's answer; this one goes.
+ */
+export function PlanCard({
   s,
   outcome,
-  sentNow,
-  live,
-  onDecide,
+  onApprove,
+  onChange,
 }: {
   s: RunState;
-  outcome?: Exclude<Gate, null>;
-  sentNow?: number;
-  /** Only the latest gate takes a decision. */
-  live: boolean;
-  onDecide: (g: Exclude<Gate, null>, split?: Split) => void;
+  outcome?: "ok" | "changed";
+  onApprove: () => void;
+  onChange: () => void;
 }) {
-  if (outcome === "now")
-    return (
-      <Decided ok>
-        <span>Send to {n(recipients(s))} hotels</span> · {sentNow === FIRST ? `${FIRST} first` : "all at once"}
-      </Decided>
-    );
-  if (outcome === "schedule")
-    return (
-      <Decided ok open={{ card: "campaign", label: "Open campaign" }}>
-        <span>Scheduled</span> · {SCHEDULE_AT}
-        {seqCount(s) === 3 && " · follow-ups will be proposed after Day 1 goes out"}
-      </Decided>
-    );
-  if (outcome === "draft")
-    return (
-      <Decided ok={false} open={{ card: "campaign", label: "Open campaign" }}>
-        Kept as a draft · not sent
-      </Decided>
-    );
-  if (!live) return null;
-  return <OpenGate s={s} onDecide={onDecide} />;
-}
-
-/** Day 1's send: "Send to 20 first" (100+ recipients) or "Send to all 214", or "Keep as draft". */
-function OpenGate({ s, onDecide }: { s: RunState; onDecide: (g: Exclude<Gate, null>, split?: Split) => void }) {
-  const balance = useCreditBalance();
-  const to = recipients(s);
-  const split = canSplit(s);
-  const count = split ? FIRST : to;
-  // Under the daily limit only part of the main action goes out now (limit demo).
-  const now = Math.min(count, sendsLeftToday(s));
-  const cost = sendPrice().total;
-  const short = cost > balance;
-  return (
-    <Decision
-      label={`Approval needed: send to ${to} hotels`}
-      hold={{ label: "Keep as draft", onClick: () => onDecide("draft") }}
-      notes={
-        (now < count || short) && (
-          <>
-            {now < count && <LimitAlert now={now} later={to - now} />}
-            {short && <ShortOfCredits cost={cost} balance={balance} />}
-          </>
-        )
-      }
-    >
-      <Button size="sm" disabled={short} onClick={() => onDecide("now", split ? "first" : "all")}>
-        {split ? `Send to ${FIRST} first` : `Send to ${n(to)}`}
-      </Button>
-      {split && (
-        <Button size="sm" variant="outline" disabled={short} onClick={() => onDecide("now", "all")}>
-          Send to all {n(to)}
-        </Button>
-      )}
-    </Decision>
-  );
-}
-
-/** After the first 20: the rest is its own send, with its own price (run-model restSay says it). */
-export function RestCard({ s, outcome, onAnswer }: { s: RunState; outcome?: "yes" | "no"; onAnswer: (yes: boolean) => void }) {
-  const left = recipients(s) - FIRST;
-  const cost = restPrice().total;
-  const balance = useCreditBalance();
-  if (outcome === "yes")
-    return (
-      <Decided ok>
-        <span>Send to the other {n(left)}</span>
-      </Decided>
-    );
-  if (outcome === "no") return <Decided ok={false}>The other {n(left)} not sent</Decided>;
-  if (s.rest !== "ask") return null;
-  const short = cost > balance;
-  const now = Math.min(left, sendsLeftToday(s));
-  return (
-    <Decision
-      label={`Approval needed: send to the other ${left}`}
-      hold={{ label: "Not now", onClick: () => onAnswer(false) }}
-      notes={
-        (now < left || short) && (
-          <>
-            {now < left && <LimitAlert now={now} later={left - now} />}
-            {short && <ShortOfCredits cost={cost} balance={balance} />}
-          </>
-        )
-      }
-    >
-      <Button size="sm" onClick={() => onAnswer(true)} disabled={short}>
-        Send to the other {n(left)}
-      </Button>
-    </Decision>
-  );
-}
-
-/**
- * A follow-up the agent proposes once Day 1's results are in (designer 2026-11-26: the send approval covers Day 1
- * only, each follow-up needs its own OK); who and when are in the agent's sentence (run-model followSay), not the price.
- * Approve charges its send, all or nothing (PATTERNS 9.18); short of credits, a line says so with Top up in place.
- * "Edit email" slides the email open above the buttons (subject and body, `{{company}}` filled per hotel); Approve
- * sends what's there. After a decision, one line with the way to the emails.
- */
-export function FollowUpCard({
-  s,
-  day,
-  onDecide,
-}: {
-  s: RunState;
-  day: FollowDay;
-  onDecide: (yes: boolean, edit?: EmailEdit) => void;
-}) {
-  const at = FOLLOW_UP_AT[day];
-  const when = `${at.date}, ${at.time}`;
-  const campaigns = { card: "emails" as const, label: "Open emails" };
-  if (s.fu[day] === "yes")
-    return (
-      <Decided ok open={campaigns}>
-        <span>Day {day} approved</span>
-        {s.fuEdit[day] && " · edited"} · {when}
-      </Decided>
-    );
-  if (s.fu[day] === "skip")
-    return (
-      <Decided ok={false} open={campaigns}>
-        Day {day} skipped · not sent
-      </Decided>
-    );
-  if (s.fu[day] !== "ask") return null;
-  return <OpenFollowUp s={s} day={day} onDecide={onDecide} />;
-}
-
-function OpenFollowUp({ s, day, onDecide }: { s: RunState; day: FollowDay; onDecide: (yes: boolean, edit?: EmailEdit) => void }) {
-  const balance = useCreditBalance();
-  const cost = followPrice().total;
-  const short = cost > balance;
-  const id = useId();
-  const original = emailsFor("{{company}}", { short: s.short, noPrice: s.noPrice, count: 3 })[day === 4 ? 1 : 2];
-  const [editing, setEditing] = useState(false);
-  const [subject, setSubject] = useState(original.subject);
-  const [body, setBody] = useState(original.body);
-  const changed = subject.trim() !== original.subject || body.trim() !== original.body.trim();
-  return (
-    <Decision
-      label={`Approval needed: Day ${day} follow-up`}
-      hold={{ label: "Skip", onClick: () => onDecide(false) }}
-      drawer={
-        <CardDrawer open={editing}>
-          <FieldGroup className="mb-2.5 gap-3 rounded-lg border bg-card p-3">
-            <Field>
-              <FieldLabel htmlFor={`${id}-subject`}>Subject</FieldLabel>
-              <Input id={`${id}-subject`} value={subject} onChange={(e) => setSubject(e.target.value)} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor={`${id}-body`}>Email</FieldLabel>
-              <Textarea id={`${id}-body`} rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
-              <FieldDescription>{"{{company}}"} becomes each hotel&apos;s name.</FieldDescription>
-            </Field>
-          </FieldGroup>
-        </CardDrawer>
-      }
-      notes={short && <ShortOfCredits cost={cost} balance={balance} />}
-    >
-      <Button size="sm" onClick={() => onDecide(true, changed ? { subject: subject.trim() || original.subject, body } : undefined)} disabled={short}>
-        {changed ? `Approve edited Day ${day}` : `Approve Day ${day}`}
-      </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        aria-expanded={editing}
-        onClick={() => {
-          setEditing((v) => !v);
-          if (!editing) requestAnimationFrame(() => document.getElementById(`${id}-subject`)?.focus());
-        }}
-      >
-        {editing ? "Hide email" : "Edit email"}
-      </Button>
-    </Decision>
-  );
-}
-
-/**
- * The unlock question (PATTERNS 9.18 "Unlock ở chỗ cần dữ liệu"): its options under the agent's words, like the other
- * questions. Unlocking charges at once, all or nothing; short of credits the option is disabled with Top up in place and
- * comes back by itself once the balance covers it. When the balance covers the unlock but not the send after it, a line
- * under the option says so before the wall.
- */
-export function UnlockAsk({ s, onChoose }: { s: RunState; onChoose: (all: boolean, label: string) => void }) {
-  // Rows unlocked or removed by hand in the list panel change the cost and the counts: re-render on them.
+  // Rows unlocked or removed by hand in the list change the counts.
   useListEdits(s.startedAt);
-  const balance = useCreditBalance();
-  const cost = unlockCost(s);
-  const short = cost > balance;
-  const after = afterUnlock(s);
-  const low = !short && balance - cost < after;
+  const show = useShowCard();
+  if (outcome === "changed") return null;
+  const r = planRows(s);
+  if (outcome !== "ok" && s.step !== "plan") return null;
   return (
-    <ChoiceRows
-      label="Which emails should I use?"
-      onPick={(o) => onChoose(o.value === "all", o.title)}
-      options={[
-        {
-          value: "all",
-          title: `Unlock ${n(cost)} emails`,
-          // An estimate before anything is spent (boss feedback 2026-11-26).
-          hint: `about ${plural(cost, "credit")}`,
-          recommended: true,
-          note: low && `After this you'll have ${plural(balance - cost, "credit")}. Sending needs about ${n(after)}.`,
-          blocked: short && (
+    <OkCard
+      label="Plan"
+      title="Plan"
+      actions={
+        outcome !== "ok" && (
+          <>
+            <Button size="sm" onClick={onApprove}>
+              Write the emails
+            </Button>
+            <Button size="sm" variant="outline" onClick={onChange}>
+              Change something
+            </Button>
+          </>
+        )
+      }
+    >
+      <Details
+        rows={[
+          [
+            "Who",
             <>
-              <span>Not enough credits. You have {n(balance)}.</span>
-              <TopUpButton need={cost - balance} variant="outline" size="sm">
-                Top up credits
-              </TopUpButton>
-            </>
-          ),
-        },
-        { value: "kept", title: `Only the ${n(unlockedNow(s))} already unlocked`, hint: "free" },
-      ]}
-    />
+              {r.who} ·{" "}
+              <Button variant="link" className={INLINE_LINK} onClick={() => show("list")}>
+                See list
+              </Button>
+            </>,
+          ],
+          ["Start", r.start],
+          ["Pitch", r.pitch],
+          ["Rhythm", RHYTHM],
+          ["Cost", `${creditsCost(s.edit.first)} for this first batch`],
+        ]}
+      />
+    </OkCard>
   );
 }
 
-/** "Add hotels in Quy Nhon": the agent proposes with the count and the price; the user says yes or no. */
-export function QuyNhonCard({ s, onAnswer }: { s: RunState; onAnswer: (add: boolean) => void }) {
-  if (s.qn === "added")
-    return (
-      <Decided ok open={{ card: "list", label: "Open list" }}>
-        <span>Added {QUY_NHON.email} Quy Nhon hotels</span>
-      </Decided>
-    );
-  if (s.qn === "no") return <Decided ok={false}>Quy Nhon hotels not added</Decided>;
-  return <OpenQuyNhon onAnswer={onAnswer} />;
-}
-
 /**
- * The agent's own proposal, after Beautiful UI's RecommendationCard (MIT): the title, the reason with the counts set
- * off, the cost on the footer's left where the meter was, and the actions. Short of credits, the card says so with Top
- * up in place (PATTERNS 9.18), like the send approval; no toast.
+ * Step 3, the only gate: email 1 exactly as one recipient gets it ("To: sales@… · ‹ 1 of 50 ›" flips through the
+ * batch, each with its own hotel and contact name), the subject and the opening lines, one line with what the agent
+ * fixed on its own, then "Send to 50 hotels · Tue 8:30" and "Edit email" (the emails in the modal). Send unlocks the
+ * batch's emails and charges them, all or nothing; emails 2 and 3 follow on the plan's rhythm with no further OK.
  */
-function OpenQuyNhon({ onAnswer }: { onAnswer: (add: boolean) => void }) {
+export function ReviewCard({
+  s,
+  batch,
+  outcome,
+  onSend,
+  onEdit,
+}: {
+  s: RunState;
+  batch: number;
+  outcome?: "sent";
+  onSend: () => void;
+  onEdit: () => void;
+}) {
   const balance = useCreditBalance();
-  const cost = quyNhonPrice().total;
+  const [i, setI] = useState(0);
+  const size = batchSize(s, batch);
+  const at = SEND_AT[Math.min(batch, SEND_AT.length) - 1];
+  const when = `${at} (${TIME_ZONE})`;
+  const who = `${n(size)} ${target(s)}`;
+  // Once sent, nothing stays here (designer 2026-12-02): the goal tracker and the agent's next update say it.
+  if (outcome === "sent") return null;
+  if (s.step !== "review" || s.batch !== batch) return null;
+  const rows = batchRows(s, batch);
+  const k = Math.min(i, rows.length - 1);
+  const r = rows[k];
+  const greet = contactAt(k);
+  const mail = emailFor(s, r.name, greet, batch > 1)[0];
+  const missing = noContactIn(size);
+  const cost = batchCost(s, batch);
   const short = cost > balance;
+  const step = (d: number) => setI(Math.min(rows.length - 1, Math.max(0, k + d)));
   return (
-    <ActionCard
-      title="Add hotels in Quy Nhon?"
-      lead={creditsCost(cost)}
-      footer={
-        <>
-          <Button size="sm" variant="ghost" onClick={() => onAnswer(false)}>
-            Not now
+    <OkCard
+      label={`Review email 1 before it goes to ${who}`}
+      title={
+        <span className="flex min-w-0 items-baseline gap-1.5 font-normal">
+          <span className="text-subtle-foreground">To:</span>
+          <span className="truncate">{leadEmail(r)}</span>
+        </span>
+      }
+      meta={
+        <span className="flex items-center gap-0.5">
+          <Button variant="ghost" size="icon-xs" aria-label="Previous recipient" disabled={k === 0} onClick={() => step(-1)}>
+            <ChevronLeftIcon />
           </Button>
-          <Button size="sm" disabled={short} onClick={() => onAnswer(true)}>
-            Add {QUY_NHON.email} hotels
+          <span aria-live="polite" className="min-w-16 text-center">
+            {n(k + 1)} of {n(rows.length)}
+          </span>
+          <Button variant="ghost" size="icon-xs" aria-label="Next recipient" disabled={k >= rows.length - 1} onClick={() => step(1)}>
+            <ChevronRightIcon />
+          </Button>
+        </span>
+      }
+      actions={
+        <>
+          <Button size="sm" disabled={short} onClick={onSend}>
+            Send to {who} · {when}
+          </Button>
+          <Button size="sm" variant="outline" onClick={onEdit}>
+            Edit email
           </Button>
         </>
       }
+      notes={short && <ShortOfCredits cost={cost} balance={balance} />}
     >
-      <p className="text-sm leading-relaxed text-pretty text-subtle-foreground">
-        I found <ValuePill>{QUY_NHON.found} hotels</ValuePill> in Quy Nhon, <ValuePill>{QUY_NHON.email}</ValuePill> with an
-        email. Day 1 goes out to them tomorrow, 9:00 AM GMT+7.
-      </p>
-      {short && <ShortOfCredits cost={cost} balance={balance} />}
-    </ActionCard>
+      {/* The email itself, white inside the grey bubble: the subject bold, then its opening lines. */}
+      <div className="flex flex-col gap-1.5 rounded-xl bg-card px-4 py-3 text-[15px]">
+        <p className="font-semibold text-pretty">{mail.subject}</p>
+        <p className="line-clamp-3 whitespace-pre-line text-muted-foreground">{mail.body.replace(/\n\n/g, "\n")}</p>
+      </div>
+      {missing > 0 && (
+        <p className={cn("flex items-start gap-2 text-[15px] text-subtle-foreground tabular-nums")}>
+          <InfoIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {missing === 1 ? "1 hotel has" : `${n(missing)} ${target(s)} have`} no contact name. I&apos;ll write &ldquo;Hi team&rdquo; for{" "}
+          {missing === 1 ? "it" : "them"}.
+        </p>
+      )}
+    </OkCard>
+  );
+}
+
+/** Step 5: the next batch, what changes from what the first one taught, and its cost. Starting it repeats the review. */
+export function NextCard({ s, outcome, onAnswer }: { s: RunState; outcome?: "yes" | "no"; onAnswer: (yes: boolean) => void }) {
+  const size = batchSize(s, 2);
+  // "Not now": the section goes, the agent's answer under it says so.
+  if (outcome === "no" || (!outcome && s.step !== "wrap")) return null;
+  return (
+    <OkCard
+      label="Next batch"
+      title="Next batch"
+      actions={
+        !outcome && (
+          <>
+            <Button size="sm" onClick={() => onAnswer(true)}>
+              Start next batch
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => onAnswer(false)}>
+              Not now
+            </Button>
+          </>
+        )
+      }
+    >
+      <Details
+        rows={[
+          ["Next", `${n(size)} ${nextWho(s)}, same emails`],
+          ["Change", "Subject line B, it got more opens"],
+          ["Cost", creditsCost(batchCost(s, 2))],
+        ]}
+      />
+    </OkCard>
   );
 }

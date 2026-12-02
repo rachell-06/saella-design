@@ -1,8 +1,8 @@
-// Mock for the /agent page (agent-first, approach 1): one prompt, one scripted run that asks the area, finds companies
-// and checks their emails, asks before unlocking the locked ones, asks what to write, writes the sequence and sets up
-// the campaign, asks before it sends Day 1, then proposes each follow-up for its own OK. One question at a time, each
-// asked when the run reaches it (Salesgear). Every in-scope prompt runs this sample task. Names are fictional, numbers
-// illustrative (DESIGN.md §2).
+// Mock for the /agent page (agent-first, approach 1; storyboard after the 2026-12-02 meeting, PATTERNS 9.19): the user
+// says in one sentence what they sell and to whom; the agent searches, proposes how to sell it as one plan (who, where to
+// start, the pitch, the rhythm, the cost), writes the 3 emails, shows email 1 as one recipient will get it for the one
+// review before sending, sends the first batch, then reports back against the goal (replies, not hotels found) and
+// offers the next batch. Names are fictional, numbers illustrative (DESIGN.md §2).
 // Backend: the run is the agent's tool calls streamed over SSE (PRD-03 AC-AG-S-01..05); the lead list, the campaign
 // and the drafts are real objects in CRM and Campaigns.
 
@@ -17,60 +17,41 @@ export const COMPANY = WORKSPACE.company;
 export const TASK_TITLE = "Email hotels about the new tiles";
 export const CAMPAIGN_NAME = "New tile collection – central hotels";
 export const SEND_WINDOW = "Weekdays 9:00 AM–5:00 PM GMT+7";
-/** NOW is Tue, Oct 27 2026 (constants.ts); the next Monday morning. */
-export const SCHEDULE_AT = "Mon, Nov 2, 9:00 AM GMT+7";
-/**
- * When each follow-up would go out after Day 1 is sent now: 3 then 4 days later, moved to the next weekday (the send
- * window is weekdays). The agent proposes each one after Day 1's results are in; none goes out without its own OK.
- */
-export const FOLLOW_UP_AT = {
-  4: { date: "Mon, Nov 30", time: "9:00" },
-  8: { date: "Fri, Dec 4", time: "9:00" },
-} as const;
+
+/** What the campaign is for, measured in replies (storyboard 2026-12-02: replies, not hotels found). */
+export const GOAL = { replies: 5, weeks: 2 };
+/** When each batch goes out (NOW is Tue, Oct 27 2026, constants.ts): the first one, then the next batch a week on. */
+export const SEND_AT = ["Tue 8:30", "Mon 8:30"] as const;
+export const TIME_ZONE = "GMT+7";
+/** The rhythm the plan proposes: 3 emails over 8 days, each follow-up only to those who haven't replied. */
+export const RHYTHM = "3 emails over 8 days, stops when they reply";
+/** The second batch the agent proposes once the first is done. */
+export const NEXT_BATCH = { size: 50, who: "beachfront hotels" };
 
 export type ScopeKey = "dn" | "central";
 export type Scope = {
   key: ScopeKey;
   /** "Da Nang and Nha Trang" in a sentence. */
   short: string;
+  /** The area as the plan names it: "Da Nang & Nha Trang". */
+  area: string;
   list: string;
   found: number;
   email: number;
-  /** Emails this workspace already unlocked: the rest cost 1 credit each to unlock at step 3 (PATTERNS 9.18). */
+  /** Emails this workspace already unlocked before the run (PATTERNS 9.18). */
   unlocked: number;
 };
 
 export const SCOPES: Record<ScopeKey, Scope> = {
-  dn: { key: "dn", short: "Da Nang and Nha Trang", list: "Hotels – Da Nang & Nha Trang", found: 254, email: 214, unlocked: 38 },
-  central: { key: "central", short: "the central coast", list: "Hotels – central coast", found: 612, email: 520, unlocked: 61 },
+  dn: { key: "dn", short: "Da Nang and Nha Trang", area: "Da Nang & Nha Trang", list: "Hotels – Da Nang & Nha Trang", found: 254, email: 214, unlocked: 38 },
+  central: { key: "central", short: "the central coast", area: "the central coast", list: "Hotels – central coast", found: 612, email: 520, unlocked: 61 },
 };
-
-export type SeqKey = "three" | "one";
-
-/** The questions with fixed options, each asked when the run gets to it (Salesgear): the area before the search, what
- *  to write once the emails are unlocked. The agent asks in its own words; each option is a row under them, its title
- *  and a short consequence (`hint`, Grok style, 2026-12-02). `title` names the rows for screen readers. The unlock
- *  question is built from the run's numbers (gate-card.tsx). */
-export const QUESTIONS = {
-  scope: {
-    title: "Which area?",
-    options: [
-      { value: "dn", title: "Da Nang and Nha Trang", hint: "about 254 hotels", recommended: true },
-      { value: "central", title: "The whole central coast", hint: "about 612 hotels, Hue to Phan Thiet", recommended: false },
-    ],
-  },
-  seq: {
-    title: "What should I write?",
-    options: [
-      { value: "three", title: "Write a 3-email sequence", hint: "Day 1, then 2 follow-ups, each with your OK", recommended: true },
-      { value: "one", title: "Just one email", hint: "no follow-ups", recommended: false },
-    ],
-  },
-} as const;
+/** Only 4–5 star hotels ("only 4–5 star" typed at the plan): how many of the scope's hotels with an email are left. */
+export const STARRED: Record<ScopeKey, number> = { dn: 86, central: 204 };
 
 /** One company the registry search returns. `email`: free = already unlocked, lock = costs 1 credit, none = no email.
- *  `registry`: the name as the registry holds it, when it would read oddly as {{company}} in an email (legal form, all
- *  caps): the agent proposes `name` instead, for the user's OK (diff-table.tsx). */
+ *  `registry`: the name as the registry holds it, when it would read oddly in an email (legal form, all caps): the agent
+ *  uses `name` instead (name-fixes.ts). */
 export type LeadRow = { name: string; city: string; email: "free" | "lock" | "none"; registry?: string };
 
 export const LEAD_ROWS: LeadRow[] = [
@@ -79,6 +60,7 @@ export const LEAD_ROWS: LeadRow[] = [
   { name: "My Khe Sunrise Hotel", city: "Da Nang", email: "lock" },
   { name: "Bach Dang Riverside Inn", city: "Da Nang", email: "none" },
   { name: "Coral Garden Hotel", city: "Nha Trang", email: "free", registry: "CORAL GARDEN HOTEL" },
+  { name: "Sala Hotel", city: "Da Nang", email: "lock" },
   { name: "Tran Phu Ocean View Hotel", city: "Nha Trang", email: "lock", registry: "Công ty TNHH Khách sạn Trần Phú Ocean View" },
   { name: "Nha Trang Lotus Hotel", city: "Nha Trang", email: "lock", registry: "NHA TRANG LOTUS HOTEL JSC" },
   { name: "Thien An Homestay", city: "Da Nang", email: "none" },
@@ -127,70 +109,85 @@ export function listRows(sc: Scope): ListRow[] {
   return out;
 }
 
-/** `who`: which recipients get this email (follow-ups go by opens and clicks, boss feedback 2026-11-26); `wait`: days
- *  after the previous email. */
+const CONTACTS = ["Mr. Tuan", "Ms. Lan", "Mr. Khoa", "Ms. Thao", "Mr. Bao", "Ms. Vy", "Mr. Duc", "Ms. Hanh", "Mr. Phuc", "Ms. Ngoc"];
+/** Places in a batch whose hotel has no contact name: the agent writes "Hi team" for them (the review's warning line). */
+const NO_CONTACT = new Set([7, 23, 41]);
+/** Who the email is addressed to at the hotel `i`-th in its batch, or null when the registry has no contact name. */
+export const contactAt = (i: number) => (NO_CONTACT.has(i) ? null : CONTACTS[i % CONTACTS.length]);
+/** How many of the first `size` hotels of a batch have no contact name. */
+export const noContactIn = (size: number) => [...NO_CONTACT].filter((i) => i < size).length;
+
+/** `who`: which recipients get this email; `wait`: days after the previous email. */
 export type EmailDraft = { day: string; when: string; who: string; wait?: number; subject: string; body: string };
 
 /**
- * The sequence written for one hotel, after the edits the user asked for (shorter, no price line). Follow-ups go by
- * what the hotel did with Day 1: Day 4 only to those who didn't open it (so it has its own subject, not "Re:"), Day 8
- * only to those who opened but didn't click (they read it, so it asks for one small next step).
+ * The 3 emails written for one hotel, after the edits the user asked for (shorter, no price line). Email 2 goes only to
+ * those who didn't open email 1 (so it has its own subject, not "Re:"); email 3 to those who opened but didn't reply.
+ * `product`: what the user sells, when it isn't the sample tiles (the same flow for any product, storyboard 2026-12-02);
+ * `subjectB`: the subject that got more opens in the first batch; `greet`: the contact's name ("Hi team" without one).
  */
-export function emailsFor(company: string, opts: { short: boolean; noPrice: boolean; count: 1 | 3 }): EmailDraft[] {
+export function emailsFor(
+  company: string,
+  opts: { short: boolean; noPrice: boolean; product?: string; subjectB?: boolean; greet?: string | null }
+): EmailDraft[] {
   const sign = AGENT_USER.name.split(" ")[0];
+  const hi = `Hi ${opts.greet === undefined ? "Mr. Tuan" : (opts.greet ?? "team")},`;
+  const d2 = { day: "Day 4", when: "Only to those who didn't open email 1", who: "Didn't open email 1", wait: 3 };
+  const d3 = { day: "Day 8", when: "Only to those who opened but didn't reply", who: "Opened, didn't reply", wait: 4 };
+  const product = opts.product && !/tile/i.test(opts.product) ? opts.product : null;
+  if (product) {
+    const P = product[0].toUpperCase() + product.slice(1);
+    return [
+      { day: "Day 1", when: "", who: "Every recipient", subject: `${P} for ${company}`, body: `${hi}\n\n${COMPANY} makes ${product}, and we'd like ${company} to try it before you decide anything.\n\nCould I send a free sample this week? Reply with an address and it goes out tomorrow.\n\n${AGENT_USER.name}, ${COMPANY}` },
+      { ...d2, subject: `A free sample of ${product}`, body: `${hi}\n\nA short note in case my last email got buried: a free sample of our ${product} is yours if you'd like one. Shall I send it to ${company}?\n\n${sign}` },
+      { ...d3, subject: `Still curious about ${product}?`, body: `${hi}\n\nYou had a look at our ${product} last week. Want a sample to see it for yourself? Just reply with the address.\n\n${sign}` },
+    ];
+  }
   const price = opts.noPrice ? "" : "Prices start at 280,000 VND per m², and samples are free for hotels.\n\n";
-  const d4 = { day: "Day 4", when: "Only to those who didn't open Day 1", who: "Didn't open Day 1", wait: 3 };
-  const d8 = { day: "Day 8", when: "Only to those who opened but didn't click", who: "Opened, didn't click", wait: 4 };
-  const all: EmailDraft[] = opts.short
+  const subject1 = opts.subjectB ? `Tiles that stay white in sea air, for ${company}` : `New wall tiles for ${company}'s next renovation`;
+  return opts.short
     ? [
-        { day: "Day 1", when: "", who: "Every hotel", subject: `New wall tiles for ${company}`, body: `Hello,\n\n${COMPANY} has a new glazed wall tile made for humid coastal buildings. It doesn't stain or fade.\n\n${price}Can I send ${company} a sample box this week?\n\n${AGENT_USER.name}, ${COMPANY}` },
-        { ...d4, subject: "Wall tiles that hold up in sea air", body: `Hello,\n\nOur new glazed wall tiles hold up in sea air and are easy to clean. Can I send ${company} a 2-page sheet?\n\n${sign}` },
-        { ...d8, subject: `A free sample box for ${company}?`, body: `Hello,\n\nYou read about our new wall tiles last week. Want a free sample box to see them in your rooms?\n\n${sign}` },
+        { day: "Day 1", when: "", who: "Every hotel", subject: subject1, body: `${hi}\n\n${COMPANY} has a new glazed wall tile made for humid coastal buildings. It doesn't stain or fade.\n\n${price}Can I send ${company} a sample box this week?\n\n${AGENT_USER.name}, ${COMPANY}` },
+        { ...d2, subject: "Wall tiles that hold up in sea air", body: `${hi}\n\nOur new glazed wall tiles hold up in sea air and are easy to clean. Can I send ${company} a 2-page sheet?\n\n${sign}` },
+        { ...d3, subject: `A free sample box for ${company}?`, body: `${hi}\n\nYou read about our new wall tiles last week. Want a free sample box to see them in your rooms?\n\n${sign}` },
       ]
     : [
-        { day: "Day 1", when: "", who: "Every hotel", subject: `New wall tiles for ${company}'s next renovation`, body: `Hello,\n\n${COMPANY} has launched a new range of glazed wall tiles made for humid coastal buildings: they don't stain, fade or grow mould, and they're easy to clean between guests.\n\n${price}Could I send ${company} a sample box this week? Reply with an address and it goes out tomorrow.\n\n${AGENT_USER.name}\n${COMPANY}` },
-        { ...d4, subject: "Wall tiles that hold up in sea air", body: `Hello,\n\n${COMPANY} makes glazed wall tiles for coastal hotels: they don't stain, fade or grow mould. A 2-page sheet covers how the glaze holds up in sea air and how fast we deliver.\n\nShall I send it to ${company}?\n\n${sign}` },
-        { ...d8, subject: `A free sample box for ${company}?`, body: `Hello,\n\nYou had a look at our new wall tiles last week. The easiest next step is to see them in person: I can send a free sample box of the white gloss and the stone finish.\n\nShould I send one to ${company}? Just reply with the address.\n\n${AGENT_USER.name}` },
+        { day: "Day 1", when: "", who: "Every hotel", subject: subject1, body: `${hi}\n\nLow season is when most hotels redo their rooms. ${COMPANY} has a new range of glazed wall tiles made for the coast: they don't stain, fade or grow mould in sea air, and they're easy to clean between guests.\n\n${price}Could I send ${company} a sample box this week? Reply with an address and it goes out tomorrow.\n\n${AGENT_USER.name}\n${COMPANY}` },
+        { ...d2, subject: "Wall tiles that hold up in sea air", body: `${hi}\n\n${COMPANY} makes glazed wall tiles for coastal hotels: they don't stain, fade or grow mould. A 2-page sheet covers how the glaze holds up in sea air and how fast we deliver.\n\nShall I send it to ${company}?\n\n${sign}` },
+        { ...d3, subject: `A free sample box for ${company}?`, body: `${hi}\n\nYou had a look at our new wall tiles last week. The easiest next step is to see them in person: I can send a free sample box of the white gloss and the stone finish.\n\nShould I send one to ${company}? Just reply with the address.\n\n${AGENT_USER.name}` },
       ];
-  return all.slice(0, opts.count);
 }
 
-/** The one reply in the first hour, and the answer the agent drafts for it. */
+/** The reply that needs the user (step 4), and the answer the agent drafts for it. */
 export const FIRST_REPLY = {
-  company: "Hai Van Bay Resort",
+  company: "Sala Hotel",
   from: "Thu Nguyen, Purchasing",
-  after: "14 min after Day 1",
+  after: "Wed 9:10",
   text: "Hi Linh, we're renovating 40 rooms in March. Could you send samples of the white gloss and a price list?",
   draft: `Hello Thu,\n\nThanks for the quick reply. I'll send the white gloss samples and our 2026 price list tomorrow. Which address should they go to, and who should I mark them for?\n\n${AGENT_USER.name}\n${COMPANY}`,
 };
-
-/** Adding Quy Nhon after the first send (a suggestion at the end of the run). */
-export const QUY_NHON = { found: 46, email: 39, credits: 33 };
+/** The replies that came in without needing the user, by Friday. */
+export const MORE_REPLIES = ["My Khe Sunrise Hotel", "Son Tra Green Resort"];
 
 // ---------- non-happy paths (demo) ----------
 
 /**
  * The run's non-happy paths, for demos (PATTERNS 9.19, AI UX "Eight States"). Pick one with `?demo=` on /agent before
  * typing the job (read when the job starts, so it can be switched between runs without a reload):
- *   ?demo=partial  Day 1 ends "Sent to 198 of 214 · 16 bounced": retry the 12 temporary bounces only.
- *   ?demo=mailbox  The sender mailbox disconnects halfway through the Day 1 send: the run pauses, Reconnect resumes it.
- *   ?demo=limit    The domain's daily send limit: warned on the send card, 120 go today, the rest queue for tomorrow.
- * Short of credits: `?credits=100` (not enough for the unlock) or `?credits=180` (enough for the unlock, not for the
- * send after it: the unlock question warns before the wall).
+ *   ?demo=mailbox  The sender mailbox disconnects halfway through the first send: it pauses, Reconnect resumes it.
+ *   ?demo=limit    The domain's daily send limit: 20 go today, the rest the next morning, said in the agent's update.
+ * Bounces need no demo: the first update always says how many bounced and that the agent took them off the list.
+ * Short of credits: `?credits=20` (not enough for the first batch: the review card offers Top up).
  */
-export type Demo = "partial" | "mailbox" | "limit";
-export const DEMOS: Demo[] = ["partial", "mailbox", "limit"];
-
-/** Day 1's bounces in the partial demo: soft ones (full inbox, busy server) can be retried; hard ones (the address
- *  doesn't exist) are suppressed and never emailed again (PRD-02 BR-RULE-EC-15). */
-export const BOUNCES = { total: 16, temporary: 12, gone: 4 };
+export type Demo = "mailbox" | "limit";
+export const DEMOS: Demo[] = ["mailbox", "limit"];
 
 /**
  * The daily send limit in the limit demo: the sender's domain cap (warm-up rung, DOMAIN_DAILY_CAP) with most of it used
  * by today's schedules. Rows past it wait for the next day, never fail (PRD-02 BR-RULE-EC-07); the live app's worker
  * defers them to the next UTC midnight (Repo automation-run.ts), which is 7:00 AM in the workspace's GMT+7.
  */
-export const SEND_LIMIT = { domain: "northwind-ceramics.com", cap: 1000, usedToday: 880, resets: "tomorrow, 7:00 AM GMT+7" };
+export const SEND_LIMIT = { domain: "northwind-ceramics.com", cap: 1000, usedToday: 980, resets: "tomorrow, 7:00 AM GMT+7" };
 
 // ---------- start screen ----------
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SquarePenIcon, XIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
@@ -14,7 +14,7 @@ import { HistoryMenu, PastThread } from "./history-menu";
 import { pastChat } from "./past-chats";
 import { StartView } from "./start-view";
 import { AGENT_MENUS } from "./prompt-menus";
-import { running, waitingOk } from "./run-model";
+import { PLAN_HINT, running, waitingOk } from "./run-model";
 import { COLUMN, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
 
 // The /agent agent minimised, docked on the right of every other page (Apollo's AI Assistant). It is the app's one
@@ -101,9 +101,9 @@ export function AgentDock({
               key={prefill.n}
               initialText={prefill.text}
               onSend={(t) => run.handleText(t)}
-              stoppable={running(run.s) && run.s.work !== "unlock"}
+              stoppable={running(run.s)}
               onStop={run.stop}
-              placeholder={run.s.ask || waitingOk(run.s) ? "Or tell me what you want…" : run.s.leads?.awaiting ? "Type your answer" : "Ask or change anything"}
+              placeholder={run.s.step === "plan" && !run.s.work ? PLAN_HINT : run.s.ask || waitingOk(run.s) ? "Or tell me what you want…" : run.s.leads?.awaiting ? "Type your answer" : "Ask anything"}
             />
           }
         />
@@ -130,7 +130,12 @@ function DockComposer({
   placeholder: string;
 }) {
   const [text, setText] = useState(initialText);
-  useComposeInChat(setText);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  // "Edit" on a message, or "Change something" on the Plan: the words (or none) here, the cursor in the composer.
+  useComposeInChat((t) => {
+    setText(t);
+    ref.current?.focus();
+  });
   return (
     <ChatComposer
       busy={false}
@@ -140,6 +145,7 @@ function DockComposer({
       stoppable={stoppable}
       onStop={onStop}
       placeholder={placeholder}
+      textareaRef={ref}
       inline
       surfaceClassName={FLOAT_COMPOSER}
       menus={AGENT_MENUS}

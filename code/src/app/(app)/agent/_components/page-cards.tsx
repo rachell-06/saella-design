@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { INLINE_TABLE } from "./agent-tables";
-import { SUGGEST_LIST, SUGGEST_ROW } from "./choice-card";
+import { AGENT_BUBBLE, SUGGEST_LIST, SUGGEST_ROW, USER_INK } from "./choice-card";
 import { PageLink } from "./leads-cards";
 import type { AnswerCell, AnswerTable, FollowItem } from "./page-answers";
 import { ResultShell } from "./result-cards";
@@ -87,15 +87,18 @@ export function PageFollowView({
   if (!latest && e.form !== "confirm") return null;
   return (
     <div
-      className={cn("flex flex-col gap-2.5", delay > 0 && "animate-in fade-in slide-in-from-bottom-1 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none")}
+      className={cn("flex flex-col gap-2", delay > 0 && "animate-in fade-in slide-in-from-bottom-1 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none")}
       style={delay > 0 ? { animationDelay: `${delay}ms` } : undefined}
     >
-      <p className="text-base leading-7">{lead}</p>
+      <p className={AGENT_BUBBLE}>{lead}</p>
       {latest && e.form === "confirm" && (
         <div className="flex justify-end">
           <Button
             variant="ghost"
-            className="h-auto gap-1.5 rounded-[1.5rem] bg-muted px-4 py-2 text-base font-normal hover:bg-foreground/10 hover:text-foreground"
+            className={cn(
+              USER_INK,
+              "h-auto gap-1.5 hover:bg-foreground/85 hover:text-background dark:hover:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_22%)] dark:hover:text-foreground"
+            )}
             onClick={() => onPick(e.items[0])}
           >
             {e.items[0].text}

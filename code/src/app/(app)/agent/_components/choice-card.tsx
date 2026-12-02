@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 // What the agent asks the user, Grok style (boss feedback 2026-12-02: the chat showed too much): the question is the last
 // sentence of the agent's words, its options are light ↳ rows right under them (ChoiceRows), and the composer takes any
 // other answer. The cards that still need the user's word on something they wrote or proposed (the reply draft, the
-// Quy Nhon offer, the bounces, the mailbox, a Leads unlock or clean-up) keep the flat ActionCard.
+// mailbox, a Leads unlock or clean-up) keep the flat ActionCard.
 
 export type ChoiceOption = {
   value: string;
@@ -68,25 +68,6 @@ export function ActionCard({
   );
 }
 
-/**
- * A section that slides open (Beautiful UI's RecommendationCard drawer, MIT): it grows from 0 to its height, the content
- * fades in. Closed, it can't be tabbed into.
- */
-export function CardDrawer({ open, children }: { open: boolean; children: React.ReactNode }) {
-  return (
-    <div
-      className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-300 ease-emphasized motion-reduce:transition-none",
-        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-      )}
-    >
-      <div className="min-h-0 overflow-hidden" inert={!open}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 /** A value set off in the agent's sentence (a count, a date), after Beautiful UI's ValuePill (MIT): neutral, no dot. */
 export function ValuePill({ children }: { children: React.ReactNode }) {
   return (
@@ -131,6 +112,42 @@ export const SUGGEST_LIST = "-mx-2 flex flex-col divide-y divide-border/70 borde
 /** Rows fade up one after another once the words above them have landed. */
 export const SUGGEST_RISE = "animate-in fade-in slide-in-from-bottom-2 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none";
 
+// Bubbles, Grok style (boss feedback 2026-12-02: who said what must read at a glance; PATTERNS 9.19 "Bong bóng"). One
+// radius for both speakers, 20px (outside the DS scale, like the composer's pill), 12px × 16px padding, 16px text.
+/** The agent's words as one left-aligned light-grey bubble (a plain element: one paragraph, e.g. a page answer's lead). */
+export const AGENT_BUBBLE = "w-fit max-w-[85%] rounded-[1.25rem] bg-muted px-4 py-3 text-[15px] leading-[1.6] wrap-break-word";
+/**
+ * One agent turn in one bubble (Grok Bot, designer 2026-12-02: "one area"): its paragraphs 12px apart, then what belongs
+ * to it as sections (BUBBLE_SECTION: a Plan, the review, a reply draft, the ↳ options). Grows to 90% of the column when it
+ * holds a section (`data-wide`). Relative: the hover actions sit at its right.
+ */
+export const AGENT_MSG = `${AGENT_BUBBLE} relative flex flex-col gap-3 has-[[data-wide]]:w-full has-[[data-wide]]:max-w-[90%]`;
+/** A part of the bubble under its words (a card to OK, a reply draft): no frame or rule of its own, 12px between its
+ *  title, rows and buttons (designer 2026-12-02: the buttons already say a decision is needed). */
+export const BUBBLE_SECTION = "flex flex-col gap-3 pt-1";
+/** ↳ rows inside the bubble: compact, a hairline between each in the bubble's tint. */
+export const BUBBLE_LIST = "-mx-4 flex flex-col divide-y divide-foreground/10 border-t border-foreground/10";
+export const BUBBLE_ROW =
+  "group/row h-auto min-h-10 w-full items-start justify-start gap-2.5 rounded-none px-4 py-2.5 text-left text-[15px] font-normal whitespace-normal hover:bg-foreground/5 dark:hover:bg-foreground/5 [&>svg]:mt-0.5 [&>svg]:text-subtle-foreground";
+
+/**
+ * A system row (Grok's "Message from …"): small, muted, centred across the column. The agent's work line, a decision
+ * once made ("Plan approved"), the time of an update ("Tue 17:00").
+ */
+export function SystemRow({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn("flex min-h-7 w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-center text-xs text-subtle-foreground tabular-nums", className)}>
+      {children}
+    </div>
+  );
+}
+/** The user's words: solid ink, white text; dark mode a mid grey (muted lifted 15% toward the text, ~10:1) with light
+ *  text, above the agent's darker grey. For a plain element (the "Yes" chip); `USER_BUBBLE` is the same on a Bubble. */
+export const USER_INK =
+  "rounded-[1.25rem] bg-foreground px-4 py-3 text-[15px] leading-[1.6] font-normal text-background dark:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_15%)] dark:text-foreground";
+export const USER_BUBBLE =
+  "max-w-[85%] *:data-[slot=bubble-content]:rounded-[1.25rem] *:data-[slot=bubble-content]:bg-foreground *:data-[slot=bubble-content]:px-4 *:data-[slot=bubble-content]:py-3 *:data-[slot=bubble-content]:text-background dark:*:data-[slot=bubble-content]:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_15%)] dark:*:data-[slot=bubble-content]:text-foreground";
+
 /**
  * The options of the agent's question, right under its words (Grok's follow-up suggestions): a ↳ row each, the title
  * and at most a short muted consequence on one line, the recommended one first with a green "Recommended" badge. A
@@ -148,10 +165,10 @@ export function ChoiceRows({ label, options, onPick }: { label: string; options:
     recommended ? () => onPick(recommended) : undefined
   );
   return (
-    <ul aria-label={label} className={SUGGEST_LIST}>
+    <ul aria-label={label} className={BUBBLE_LIST}>
       {sorted.map((o, i) => (
         <li key={o.value} className={SUGGEST_RISE} style={{ animationDelay: `${i * 90}ms` }}>
-          <Button variant="ghost" className={SUGGEST_ROW} disabled={!!o.blocked} aria-keyshortcuts={String(i + 1)} onClick={() => onPick(o)}>
+          <Button variant="ghost" className={BUBBLE_ROW} disabled={!!o.blocked} aria-keyshortcuts={String(i + 1)} onClick={() => onPick(o)}>
             <CornerDownRightIcon aria-hidden />
             <span className="min-w-0 flex-1 tabular-nums">
               <span>{o.title}</span>
@@ -164,8 +181,8 @@ export function ChoiceRows({ label, options, onPick }: { label: string; options:
               )}
             </span>
           </Button>
-          {o.blocked && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1 pl-8 text-sm text-subtle-foreground tabular-nums">{o.blocked}</div>}
-          {o.note && !o.blocked && <p className="pb-1 pl-8 text-sm text-pretty text-warning-soft-foreground tabular-nums">{o.note}</p>}
+          {o.blocked && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1.5 pl-7 text-[15px] text-subtle-foreground tabular-nums">{o.blocked}</div>}
+          {o.note && !o.blocked && <p className="pb-1.5 pl-7 text-[15px] text-pretty text-warning-soft-foreground tabular-nums">{o.note}</p>}
         </li>
       ))}
     </ul>

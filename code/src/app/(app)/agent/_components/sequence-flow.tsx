@@ -5,50 +5,31 @@ import { MailIcon } from "lucide-react";
 import { StatusBadge } from "@/components/saella/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FOLLOW_UP_AT } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
-import { useShowCard } from "./gate-card";
 import { campaignStatus, emailList } from "./result-cards";
-import { type FollowDay, type RunState, followAudience, n, recipients, resultsIn } from "./run-model";
+import { type RunState, batchSize, n, resultsIn } from "./run-model";
 
 // The 3-email sequence as a flowchart, after Beautiful UI's Flowchart (MIT): the emails are nodes on a dotted canvas,
 // joined by measured curves. It branches the way the sequence really works: Day 1 goes to every hotel; Day 4 only to
 // those who didn't open it, Day 8 only to those who opened but didn't click (emailsFor). Nodes stay neutral; the only
-// colour is the state badge from the tokens. In the detail panel only (the thread lists the emails as plain rows since
+// colour is the state badge from the tokens. In the result modal only (the thread lists the emails as plain rows since
 // 2026-12-02): a node lights its path and scrolls to the email below. Not taken: dragging nodes and the condition
 // dropdowns: the sequence is fixed here, and a canvas that moves would read as editable.
 
-/** Where Day 1 stands: the send's own status, or the approval it waits for. */
+/** Where email 1 stands: the send's own status, or the review it waits for. */
 export function day1State(s: RunState): React.ReactNode {
-  if (s.gate) {
-    const cs = campaignStatus(s);
-    return <StatusBadge status={cs.status} label={cs.label} />;
-  }
-  if (s.campaign) return <Badge variant="outline">Waiting for your OK</Badge>;
-  return null;
+  if (!s.campaign) return null;
+  const cs = campaignStatus(s);
+  return cs.label ? <Badge variant="outline">{cs.label}</Badge> : <StatusBadge status={cs.status} />;
 }
 
-/** Each follow-up has its own OK, proposed once Day 1's results are in. */
-export function followState(s: RunState, day: FollowDay): React.ReactNode {
-  const fu = s.fu[day];
-  if (fu === "ask") return <Badge variant="outline">Waiting for your OK</Badge>;
-  if (fu === "yes") return <Badge variant="success">{s.fuEdit[day] ? "Approved · edited" : "Approved"}</Badge>;
-  if (fu === "skip") return <Badge variant="secondary">Skipped</Badge>;
-  return <Badge variant="secondary">Proposed after Day 1 results</Badge>;
+/** Emails 2 and 3 go out on the plan's rhythm with no further OK (storyboard 2026-12-02). */
+export function followState(s: RunState): React.ReactNode {
+  return <Badge variant="secondary">{resultsIn(s) ? "Goes out on its own" : "After email 1"}</Badge>;
 }
 
 const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 
-/** Tells an open Emails panel to show a step. */
-export const STEP_EVENT = "saella:sequence-step";
-
-/** A step to scroll to when the panel opens from an email row in the thread. */
-let pendingStep: number | null = null;
-export function takePendingStep() {
-  const k = pendingStep;
-  pendingStep = null;
-  return k;
-}
 
 type NodeId = "d1" | "c4" | "c8" | "d4" | "d8";
 const EDGES: [NodeId, NodeId][] = [
@@ -59,17 +40,6 @@ const EDGES: [NodeId, NodeId][] = [
 ];
 /** The nodes on each step's path, to light the curves leading to it. */
 const PATH: Record<number, NodeId[]> = { 0: ["d1"], 1: ["d1", "c4", "d4"], 2: ["d1", "c8", "d8"] };
-
-/** Opens the Emails panel on one email (an email row in the thread): the panel picks it up on opening, or at once when
- *  it's already open. */
-export function useOpenStep() {
-  const show = useShowCard();
-  return (i: number) => {
-    pendingStep = i;
-    show("emails");
-    window.dispatchEvent(new CustomEvent(STEP_EVENT, { detail: i }));
-  };
-}
 
 export function SequenceFlow({
   s,
@@ -121,18 +91,13 @@ export function SequenceFlow({
     else nodes.current.delete(id);
   };
   const lit = PATH[hover ?? selected ?? -1] ?? [];
-  const sent = s.gate === "now";
-  const results = resultsIn(s);
 
   const step = (i: number, id: NodeId) => {
     const e = list[i];
-    const day = i === 0 ? null : ((i === 1 ? 4 : 8) as FollowDay);
-    // Who it reaches and when, from the run (counts only once Day 1's results are in; dates only once it's sent).
-    const meta =
-      day === null
-        ? `To ${n(recipients(s))} hotels`
-        : [results && `${n(followAudience(s, day))} hotels`, sent && `${FOLLOW_UP_AT[day].date}, ${FOLLOW_UP_AT[day].time}`].filter(Boolean).join(" · ");
-    const state = day === null ? day1State(s) : followState(s, day);
+    const day = i === 0 ? null : i === 1 ? 4 : 8;
+    // Who it reaches and when: email 1 to the batch, the follow-ups by what each hotel did with it.
+    const meta = day === null ? `To ${n(batchSize(s, Math.max(1, s.batch)))} hotels` : `${e.wait} days later`;
+    const state = day === null ? day1State(s) : followState(s);
     const on = selected === i;
     return (
       <Button
@@ -155,7 +120,7 @@ export function SequenceFlow({
           <MailIcon className="size-4" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-          <span className="font-medium">{day === null ? "Day 1" : `Day ${day} follow-up`}</span>
+          <span className="font-medium">{day === null ? "Email 1" : `Email ${i + 1} · Day ${day}`}</span>
           <span className="truncate text-muted-foreground">{e.subject}</span>
           {(meta || state) && (
             <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground tabular-nums">

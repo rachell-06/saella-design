@@ -245,14 +245,6 @@
 [data-sidebar="sidebar"]:has([data-nav-pending]) [data-sidebar="menu-button"][data-active]:not([data-active="false"]):not([data-nav-pending]) svg {
   color: inherit;
 }
-/* Agent thread (after Beautiful UI's LoadingState, MIT): the dot-grid loader's wave, each cell brightening in turn.
-   Switched off under reduced motion where it is used (work-log.tsx PixelLoader). */
-@keyframes pixel-on {
-  0%, 100% { opacity: 0.15; }
-  18%, 42% { opacity: 1; }
-  62% { opacity: 0.15; }
-}
-
 /* Shine on the sidebar's Agent button, after the landing page's CTA (Saella LP src/index.css .btn-shine): a soft light
    streak sweeps across it. LP loops it every 3.6s; here it runs once when the page opens and again on each hover or
    keyboard focus, never on a loop (DESIGN.md §7: no infinitely looping animation on controls). Off under reduced motion. */
@@ -294,101 +286,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .btn-shine::after { display: none; }
-}
-
-/* Tactile highlight (components/saella/tactile-highlight.tsx; designer 2026-12-01, after 21st.dev's tactile-highlight):
-   a solid primary block, tilted -1.5deg, sweeps in behind the words from the left with a small overshoot; a clipped copy
-   of the words in primary-foreground follows the block's edge, so they flip colour where it has passed. Hover tilts and
-   lifts it (`rotate` / `translate`, apart from the sweep's `scale`). Reduced motion: drawn, no sweep. */
-.tactile-hl {
-  position: relative;
-  display: inline-block;
-  padding: 0 0.16em;
-  margin: 0 0.06em 0 -0.02em;
-  isolation: isolate;
-}
-.tactile-hl-block {
-  position: absolute;
-  inset: 0.06em 0 0.02em;
-  z-index: -1;
-  border-radius: 0.14em;
-  background: var(--primary);
-  rotate: -1.5deg;
-  scale: 0 1;
-  transform-origin: left center;
-  animation: tactile-hl-draw 0.4s cubic-bezier(0.34, 1.3, 0.64, 1) var(--tactile-delay, 0.1s) forwards;
-  transition: rotate 0.25s cubic-bezier(0.34, 1.5, 0.64, 1), translate 0.25s cubic-bezier(0.34, 1.5, 0.64, 1),
-    box-shadow 0.25s ease;
-}
-.tactile-hl-ink {
-  position: absolute;
-  inset: 0;
-  padding: inherit;
-  color: var(--primary-foreground);
-  clip-path: inset(0 100% 0 0);
-  animation: tactile-hl-ink 0.4s cubic-bezier(0.22, 1, 0.36, 1) var(--tactile-delay, 0.1s) forwards;
-  pointer-events: none;
-}
-.tactile-hl:hover .tactile-hl-block {
-  rotate: -3deg;
-  translate: 0 -0.04em;
-  /* A darker orange edge under the lifted block (not mixed with --foreground: its ink is green-grey). */
-  box-shadow: 0 0.12em 0 color-mix(in oklch, var(--primary), black 30%);
-}
-@keyframes tactile-hl-draw {
-  to { scale: 1 1; }
-}
-@keyframes tactile-hl-ink {
-  to { clip-path: inset(0 0 0 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tactile-hl-block { animation: none; scale: 1 1; transition: none; }
-  .tactile-hl-ink { animation: none; clip-path: none; }
-}
-
-/* Word reel (components/saella/word-reel.tsx; designer 2026-12-01, after 21st.dev's username reel): one line tall,
-   clipped top and bottom only (overflow-y: clip leaves x visible, so a longer word may spill into the spaces), the
-   column of words ticks up one word at a time (keyframes written by WordReel, slower each step) and lands on the last.
-   The fade at the edges goes once it has landed. Reduced motion: on the last word, still. */
-.word-reel {
-  position: relative;
-  display: inline-block;
-  height: 1lh;
-  /* The mask clips to the box: widen it for longer words without moving the sentence. */
-  padding: 0 0.4em;
-  margin: 0 -0.4em;
-  vertical-align: top;
-  overflow-x: visible;
-  overflow-y: clip;
-  mask-image: linear-gradient(transparent, black 22%, black 78%, transparent);
-  /* While it rolls, `--reel-pad` of room each side so longer words don't touch their neighbours (designer
-     2026-12-01); it closes up as the reel lands. Delays (the reel's end) are set inline by WordReel. */
-  animation: word-reel-unmask 0s linear forwards, word-reel-settle 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.word-reel-column {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  white-space: nowrap;
-  translate: -50% 0;
-}
-.word-reel-column > span {
-  height: 1lh;
-}
-@keyframes word-reel-settle {
-  from { margin-inline: calc(var(--reel-pad, 0em) - 0.4em); }
-  to { margin-inline: -0.4em; }
-}
-@keyframes word-reel-unmask {
-  to { mask-image: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .word-reel { mask-image: none; animation: none; }
-  /* !important: the roll is set inline. */
-  .word-reel-column { animation: none !important; translate: -50% calc(var(--reel-steps) * -1lh); }
 }
 
 /* Page entrance (app-shell `data-enter`, designer 2026-12-01; as Linear, Vercel, Stripe): on each page, its blocks fade

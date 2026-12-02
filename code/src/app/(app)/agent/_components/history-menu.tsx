@@ -95,7 +95,7 @@ export function PastThread({ run, column }: { run: AgentRun; column: string }) {
           busy={false}
           onSend={(t) => setS(push(s, { t: "user", text: t }, { t: "say", text: PAST_REPLY }))}
           onStop={() => {}}
-          placeholder="Ask or change anything"
+          placeholder="Ask anything"
           inline
           surfaceClassName={FLOAT_COMPOSER}
           menus={AGENT_MENUS}

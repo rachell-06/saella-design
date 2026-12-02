@@ -3,13 +3,14 @@
 import { useSyncExternalStore } from "react";
 import { type ListRow, type Scope, listRows } from "@/lib/mock/agent-run";
 
-// What the user did to the found list by hand, from the list panel's selection bar (detail-panel.tsx): rows unlocked
-// (paid at once through the credits store) and rows taken off the list. Kept outside the run state, like name-fixes.ts,
-// so the panel, the list card and the run's numbers read the same answer; keyed by the run (its start time), so a new
-// run starts with the whole list again. The run's counts read it through `listCounts`: unlockCost (what the agent's
-// "Unlock all" still charges), recipients (who the campaign goes to). The panel stops both actions once sending has
-// started, so those counts never move under a send.
-// Backend: unlock is the companies unlock route; remove drops the rows from the run's audience.
+// What the user did to the found list by hand, from the list view's selection (detail-panel.tsx): rows unlocked (paid
+// at once through the credits store). `removed` stays for rows taken off the list (the list view no longer offers it,
+// boss 2026-12-02: one action; the counts and the thread's preview still honour it). Kept outside the run state, like
+// name-fixes.ts, so the list view, the list card and the run's numbers read the same answer; keyed by the run (its start
+// time), so a new run starts with the whole list again. The run's counts read it through `listCounts`: unlockCost (what
+// the agent's "Unlock all" still charges), recipients (who the campaign goes to). The list view stops unlocking once
+// sending has started, so those counts never move under a send.
+// Backend: unlock is the companies unlock route.
 
 type Store = { run: number; removed: readonly string[]; unlocked: readonly string[] };
 
@@ -59,10 +60,5 @@ export function useListEdits(run: number) {
   return {
     ...st,
     unlock: (ids: string[]) => put({ unlocked: [...new Set([...readListEdits(run).unlocked, ...ids])] }),
-    remove: (ids: string[]) => put({ removed: [...new Set([...readListEdits(run).removed, ...ids])] }),
-    restore: (ids: string[]) => {
-      const back = new Set(ids);
-      put({ removed: readListEdits(run).removed.filter((id) => !back.has(id)) });
-    },
   };
 }

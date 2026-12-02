@@ -2,14 +2,15 @@
 
 import { useSyncExternalStore } from "react";
 
-// Rewrites the user accepted from the selection toolbar on the emails (detail panel, selection-actions.tsx): a part of
+// Rewrites the user accepted from the selection toolbar on the emails (result modal, selection-actions.tsx): a part of
 // an email replaced by the agent's proposal. Kept outside the run state (which only edits follow-ups when they're
 // approved, EmailEdit), like name-fixes.ts: the panel and the thread's card read the same answer; keyed by the run (its
 // start time), so a new run starts clean. Each edit holds the body it was made on: when the run changes that email
 // again ("Make the emails shorter", an edited follow-up), the edit no longer applies and the new text shows.
 // Backend: saved to the campaign's email like any edit in the editor.
 
-type Edit = { base: string; body: string };
+/** `base`/`baseSubject`: the run's own text each change was made on; `subject` only when the subject was edited. */
+type Edit = { base: string; body: string; baseSubject?: string; subject?: string };
 type Store = { run: number; edits: Readonly<Record<string, Edit>> };
 
 let store: Store = { run: 0, edits: {} };
@@ -28,11 +29,20 @@ export function editedBody(run: number, day: string, body: string) {
   return e && e.base === body ? e.body : body;
 }
 
-/** Save the email's new body (`base`: the run's own text it was made on). */
-export function saveEmailEdit(run: number, day: string, base: string, body: string) {
+/** An email's subject with its edit, if it was made on this very subject. */
+export function editedSubject(run: number, day: string, subject: string) {
+  const e = readEmailEdits(run)[day];
+  return e?.subject !== undefined && e.baseSubject === subject ? e.subject : subject;
+}
+
+/** Save the email's new body (`base`: the run's own text it was made on) and, from the modal's editor, its subject.
+ *  A body-only save (the selection toolbar) keeps an earlier subject edit. */
+export function saveEmailEdit(run: number, day: string, base: string, body: string, subject?: { base: string; value: string }) {
   const edits = { ...readEmailEdits(run) };
-  if (body === base) delete edits[day];
-  else edits[day] = { base, body };
+  const prev = edits[day];
+  const subj = subject ? (subject.value !== subject.base ? { baseSubject: subject.base, subject: subject.value } : {}) : prev?.subject !== undefined ? { baseSubject: prev.baseSubject, subject: prev.subject } : {};
+  if (body === base && !("subject" in subj)) delete edits[day];
+  else edits[day] = { base, body, ...subj };
   store = { run, edits };
   subs.forEach((f) => f());
 }

@@ -119,19 +119,14 @@ export function useDockPrefill() {
   return useSyncExternalStore(subscribe, () => prefill, () => PREFILL_NONE);
 }
 
-// ---------- the detail panel on /agent ----------
-// What a result's Open shows in full, on the right of /agent with the chat narrowed to the left (PATTERNS 9.19), or the
-// steps and sources of a piece of work ("work": the work line or the sources button under the agent's answer). One at a
-// time: another Open replaces it, × closes it. From the dock on another page, Open takes the user to /agent with that
-// detail open. Module state like the dock, so it survives the move.
+// ---------- the result modal ----------
+// What a result's Open shows in full, in a full-screen modal over the whole app (result-modal.tsx, PATTERNS 9.19; boss
+// 2026-12-02, was a panel on the right of /agent).
+// One at a time: another Open replaces it, × or Esc closes it. Works the same from /agent and from the dock on any
+// page. Module state like the dock.
 
-export type AgentDetail = "list" | "emails" | "campaign" | "results" | "work";
-/** Which work the "work" panel shows (the feed ids of its work entries) and the part to show first. `n` moves on each
- *  open, so the panel scrolls again when the same section is asked for twice. */
-export type WorkFocus = { ids: number[]; section: "steps" | "sources"; n: number };
+export type AgentDetail = "list" | "emails" | "campaign" | "results";
 let detail: AgentDetail | null = null;
-const FOCUS_NONE: WorkFocus = { ids: [], section: "steps", n: 0 };
-let focus: WorkFocus = FOCUS_NONE;
 
 function setDetail(next: AgentDetail | null) {
   if (next === detail) return;
@@ -139,20 +134,10 @@ function setDetail(next: AgentDetail | null) {
   for (const l of listeners) l();
 }
 
-export const openAgentDetail = (d: Exclude<AgentDetail, "work">) => setDetail(d);
+export const openAgentDetail = (d: AgentDetail) => setDetail(d);
 export const closeAgentDetail = () => setDetail(null);
-
-/** Shows the steps (or the sources) of these pieces of work in the detail panel. */
-export function openWorkDetail(ids: number[], section: WorkFocus["section"]) {
-  focus = { ids, section, n: focus.n + 1 };
-  detail = "work";
-  for (const l of listeners) l();
-}
 
 export function useAgentDetail() {
   return useSyncExternalStore(subscribe, () => detail, () => null);
 }
 
-export function useWorkFocus() {
-  return useSyncExternalStore(subscribe, () => focus, () => FOCUS_NONE);
-}

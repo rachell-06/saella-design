@@ -41,7 +41,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { AGENT_INSTRUCTIONS_HREF, CAMPAIGN_NAME, PAST_TASKS, type PastTask, SCHEDULED_TASKS, TASK_TITLE } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
 import { pastChat } from "./past-chats";
-import { type RunState, hasCampaign, needsYou, running } from "./run-model";
+import { type RunState, needsYou, running } from "./run-model";
 
 // The agent's chats, left of the thread, laid out like Gemini's sidebar (designer 2026-11-27):
 // - top: the agent's face and "Agent", then Search and Hide on the right; no divider under it;
@@ -248,9 +248,7 @@ function currentHint(s: RunState) {
   if (running(s)) return "Working";
   if (needsYou(s)) return "Needs your OK";
   if (s.stopped) return "Stopped";
-  if (s.gate === "now") return "Sent · now";
-  if (s.gate === "schedule") return "Scheduled · now";
-  if (s.gate === "draft") return "Draft saved · now";
+  if (s.sizes.length) return "Sent · now";
   return "Now";
 }
 
@@ -278,8 +276,6 @@ export function TaskList({
   onCollapse: () => void;
 }) {
   const scheduled = [
-    ...(s.gate === "schedule" ? [{ id: "now", title: TASK_TITLE, when: "Next Monday, 9:00" }] : []),
-    ...(s.weekly ? [{ id: "weekly", title: "Weekly report", when: "Every Monday, 8:00" }] : []),
     ...SCHEDULED_TASKS,
   ];
   const started = s.mode === "run" && Boolean(s.job);
@@ -321,7 +317,7 @@ export function TaskList({
   const campaigns = allCampaigns || (focus && !firstFive.some((g) => g.campaign === focus.name)) ? sorted : firstFive;
   const hiddenCampaigns = sorted.length - firstFive.length;
   // The run's own campaign, once it exists, is the most recent one: it leads the list and holds the open chat.
-  const ownCampaign = started && hasCampaign(s);
+  const ownCampaign = started && s.campaign;
 
   // Chats: every chat, newest first (Gemini's "All"), narrowed by the filter.
   const chatsAll = [...PAST_TASKS]
@@ -624,7 +620,7 @@ function ChatResults({
   const hit = (text: string) => text.toLowerCase().includes(q);
   const latest = [...PAST_TASKS].sort((a, b) => a.daysAgo - b.daysAgo);
   const chats = latest.flatMap((g) => g.tasks);
-  const ownCampaign = started && hasCampaign(s) ? CAMPAIGN_NAME : null;
+  const ownCampaign = started && s.campaign ? CAMPAIGN_NAME : null;
   const currentHit = started && (!q || hit(TASK_TITLE));
   const foundChats = q ? chats.filter((t) => hit(t.title)) : chats.slice(0, RECENT_SHOWN - (currentHit ? 1 : 0));
   const foundCampaigns = q

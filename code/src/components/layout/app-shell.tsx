@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { AgentDock } from "@/app/(app)/agent/_components/agent-dock";
 import { AgentRunProvider } from "@/app/(app)/agent/_components/agent-run-provider";
+import { AgentResultModal } from "@/app/(app)/agent/_components/result-modal";
 import { FloatingLauncher } from "@/components/layout/floating-launcher";
 import {
   AppSidebar,
@@ -219,6 +220,8 @@ export function AppShell({
           </ResizablePanelGroup>
         </SidebarInset>
       </SidebarProvider>
+      {/* What the agent made, opened in full over the whole app (from /agent or the dock). */}
+      <AgentResultModal />
       </TopbarCrumbsProvider>
     </AgentRunProvider>
   );

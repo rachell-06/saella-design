@@ -1,37 +1,31 @@
 "use client";
 
-import { ClockIcon, LockIcon, MailIcon, ReplyIcon } from "lucide-react";
-import { StatusBadge } from "@/components/saella/status-badge";
-import { Badge } from "@/components/ui/badge";
+import { useEffect, useRef, useState } from "react";
+import { CheckIcon, ClockIcon, LockIcon, MailIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AGENT_USER, CAMPAIGN_NAME, type EmailDraft, FIRST_REPLY, SEND_WINDOW, WITH_EMAIL, emailsFor, leadEmail, maskedEmail } from "@/lib/mock/agent-run";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { CAMPAIGN_NAME, type EmailDraft, FIRST_REPLY, WITH_EMAIL, emailsFor, leadEmail, maskedEmail } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
-import { ActionCard } from "./choice-card";
-import { Decided, OpenLink } from "./gate-card";
-import { type CardKind, type Points, type RunState, n, recipients, resultsIn, scopeOf, seqCount, stats } from "./run-model";
-import { useOpenStep } from "./sequence-flow";
-import { INLINE_TABLE } from "./agent-tables";
-import { useNameFixes } from "./name-fixes";
-import { isOpen, listCounts, readListEdits, scopeRows, useListEdits } from "./list-edits";
-import { editedBody, useEmailEdits } from "./email-edits";
+import { AGENT_MSG, BUBBLE_SECTION, SystemRow } from "./choice-card";
+import { INLINE_LINK, OpenLink, useShowCard } from "./gate-card";
+import { type CardKind, type Entry, type Points, type RunState, n, resultsIn, scopeOf } from "./run-model";
+import { listCounts } from "./list-edits";
+import { editedBody, editedSubject } from "./email-edits";
 
-// What the agent made, as part of its message (Grok, designer 2026-12-02; was a card with an icon tile and a shadow):
-// a bold title with a muted count, a short preview (a frameless table with thin row lines, or plain rows), and one
-// text link, "Open … →": the whole object in the detail panel beside the chat on /agent (detail-panel.tsx). In the
-// narrow chat and the dock the tables drop columns: container queries (@max-md).
+// What the agent made and what it reports (boss 2026-12-02: the chat isn't an analytics tool): the objects open in full
+// in the result modal (result-modal.tsx, detail-panel.tsx) from a word in the thread ("See list", "Edit email",
+// "Details"); the thread itself only carries the agent's updates (step 4) and the reply it drafted, in their bubble.
 
 type Head = {
+  /** The modal's pill. */
   title: React.ReactNode;
-  /** After the title, muted: "Hotels with email · 214". */
-  count?: React.ReactNode;
-  /** The detail panel's header line ("214 records · 38 unlocked · 176 locked"). */
-  meta?: React.ReactNode;
-  badge?: React.ReactNode;
+  /** The checklist line in the thread: the object in bold ("Hotels"), then what came of it ("214 with email"). */
+  object: string;
+  result: string;
   kind: CardKind;
-  /** The link's words: shows this object in the detail panel on /agent. */
+  /** The link's words: shows this object in the result modal. */
   view: string;
-  label: string;
 };
 
 /**
@@ -61,89 +55,26 @@ export function ResultShell({
       {/* The link that opens it sits at the right of the title line (designer 2026-12-02), not under the preview. */}
       <div className="flex flex-col gap-0.5">
         <div className="flex items-center gap-3">
-          <h3 className="flex min-w-0 flex-1 items-center gap-2 text-base tabular-nums">
+          <h3 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tabular-nums">
             <span className="truncate font-semibold">{title}</span>
             {count !== undefined && <span className="shrink-0 font-normal">· {count}</span>}
             {badge}
           </h3>
           {action && <div className="flex shrink-0">{action}</div>}
         </div>
-        {meta && <p className="truncate text-sm text-subtle-foreground tabular-nums">{meta}</p>}
+        {meta && <p className="truncate text-[15px] text-subtle-foreground tabular-nums">{meta}</p>}
       </div>
       {children}
     </section>
   );
 }
 
-/** The header of each object, shared by its result in the thread and its panel. */
+/** The header of each object, shared by its line in the thread and its modal. */
 export function headOf(card: CardKind, s: RunState): Head {
-  if (card === "list") {
-    const lc = listCounts(s.startedAt, scopeOf(s), s.unlock === "all");
-    return {
-      kind: card,
-      view: "Open list",
-      label: "Hotels with email",
-      title: "Hotels with email",
-      count: n(lc.total),
-      // No meta line (designer 2026-12-02): records / unlocked / locked / names to tidy was too much; the count says it.
-    };
-  }
-  if (card === "emails")
-    return {
-      kind: card,
-      view: "Open emails",
-      label: "Emails",
-      title: seqCount(s) === 3 ? "Email sequence" : "Email",
-      count: seqCount(s) === 3 ? "3 emails" : "Day 1",
-      meta: seqCount(s) === 3 ? "3 steps · 8 days" : "1 step · Day 1",
-    };
-  if (card === "campaign") {
-    const cs = campaignStatus(s);
-    return {
-      kind: card,
-      view: "Open campaign",
-      label: "Campaign",
-      title: CAMPAIGN_NAME,
-      badge: <StatusBadge status={cs.status} label={cs.label} />,
-      meta: `${n(recipients(s))} hotels · ${seqCount(s) === 3 ? "3 emails" : "1 email"}`,
-    };
-  }
-  return {
-    kind: card,
-    view: "Open results",
-    label: "Results",
-    title: resultsIn(s) ? "First-hour results" : "Results so far",
-    count: `${n(s.sent)} sent`,
-    meta: `${n(s.sent)} sent`,
-  };
-}
-
-export function ResultCardView({ card, s, onDraft }: { card: CardKind; s: RunState; onDraft: () => void }) {
-  // The list's count follows the name changes, unlocks and removals made in the panel; the emails show a rewrite
-  // accepted there.
-  useNameFixes(s.startedAt);
-  useEmailEdits(s.startedAt);
-  useListEdits(s.startedAt);
-  const head = headOf(card, s);
-  const action = <OpenLink card={head.kind}>{head.view}</OpenLink>;
-  if (card === "campaign")
-    // One muted line instead of the key/value table: who, from which mailbox, when.
-    return (
-      <ResultShell
-        label={head.label}
-        title={head.title}
-        badge={head.badge}
-        meta={`${n(recipients(s))} hotels in ${scopeOf(s).short} · ${AGENT_USER.email} · ${SEND_WINDOW}`}
-        action={action}
-      />
-    );
-  return (
-    <ResultShell label={head.label} title={head.title} count={head.count} action={action}>
-      {card === "list" && <ListPreview s={s} />}
-      {card === "emails" && <EmailRows s={s} />}
-      {card === "results" && <ResultsPreview s={s} onDraft={onDraft} />}
-    </ResultShell>
-  );
+  if (card === "list") return { kind: card, view: "Open list", title: "Hotels with email", object: "Hotels", result: `${n(listCounts(s.startedAt, scopeOf(s), false).total)} with email` };
+  if (card === "emails") return { kind: card, view: "Open emails", title: "Email sequence", object: "Emails", result: "3-email sequence" };
+  if (card === "campaign") return { kind: card, view: "Open campaign", title: CAMPAIGN_NAME, object: "Campaign", result: campaignStatus(s).status };
+  return { kind: card, view: "Open results", title: "Results so far", object: "Email 1", result: `sent to ${n(s.sent)} hotels` };
 }
 
 // ---------- the list ----------
@@ -159,79 +90,22 @@ export function EmailCell({ r, open, quiet = "text-muted-foreground" }: { r: { n
   );
 }
 
-/** The first three rows of the list, as a frameless table (Grok's inline table). */
-function ListPreview({ s }: { s: RunState }) {
-  const all = s.unlock === "all";
-  // The first rows still on the list, as the panel shows them (list-edits.ts).
-  const st = readListEdits(s.startedAt);
-  const rows = scopeRows(scopeOf(s))
-    .filter((r) => !st.removed.includes(r.id))
-    .slice(0, 3);
-  return (
-    <Table className={INLINE_TABLE}>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Company</TableHead>
-          <TableHead className="@max-md:hidden">City</TableHead>
-          <TableHead>Email</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((r) => (
-          <TableRow key={r.id} className="hover:bg-transparent">
-            <TableCell className="font-medium @max-md:max-w-36 @max-md:truncate">{r.name}</TableCell>
-            <TableCell className="@max-md:hidden">{r.city}</TableCell>
-            <TableCell>
-              <EmailCell r={r} open={isOpen(r, st, all)} quiet="text-foreground" />
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
-
 // ---------- the emails ----------
 
-/** The sequence as written for one hotel, with the follow-ups the user edited before approving them and the rewrites
- *  accepted from the selection toolbar (email-edits.ts; `raw`: without those, the text they were made on). */
-export function emailList(s: RunState, { raw = false }: { raw?: boolean } = {}): EmailDraft[] {
+/** The sequence as written for one hotel, with the rewrites accepted from the selection toolbar (email-edits.ts; `raw`:
+ *  without those, the text they were made on). `subjectB`: the subject the next batch uses (it got more opens). */
+export function emailList(s: RunState, { raw = false, subjectB = s.batch > 1 }: { raw?: boolean; subjectB?: boolean } = {}): EmailDraft[] {
   const hotel = WITH_EMAIL[0].name;
-  return emailsFor(hotel, { short: s.short, noPrice: s.noPrice, count: seqCount(s) }).map((e) => {
-    const edit = e.day === "Day 4" ? s.fuEdit[4] : e.day === "Day 8" ? s.fuEdit[8] : undefined;
-    const fill = (t: string) => t.replaceAll("{{company}}", hotel);
-    const own = edit ? { ...e, subject: fill(edit.subject), body: fill(edit.body) } : e;
-    return raw ? own : { ...own, body: editedBody(s.startedAt, e.day, own.body) };
-  });
+  return emailsFor(hotel, { short: s.short, noPrice: s.noPrice, product: s.brief?.product, subjectB }).map((e) =>
+    raw ? e : { ...e, subject: editedSubject(s.startedAt, e.day, e.subject), body: editedBody(s.startedAt, e.day, e.body) }
+  );
 }
 
-/** Who gets each follow-up, in the thread's short words ("Day 4 · if not opened · subject"). */
-const IF_SHORT: Record<string, string> = { "Day 4": "if not opened", "Day 8": "if opened, no click" };
-
-/**
- * The emails in the thread: one plain row each, "Day 1 · subject", the follow-ups with who gets them, split by thin
- * lines (was the dotted flowchart). A row opens that email in the detail panel.
- */
-function EmailRows({ s }: { s: RunState }) {
-  const openStep = useOpenStep();
-  return (
-    <ol aria-label="Emails in order" className="flex flex-col divide-y divide-border/60">
-      {emailList(s).map((e, i) => (
-        <li key={e.day} className="py-0.5">
-          <Button
-            variant="ghost"
-            aria-label={`Open ${e.day}: ${e.subject}`}
-            className="group/row -mx-2 h-auto w-[calc(100%+1rem)] justify-start gap-0 rounded-md px-2 py-2 text-left text-[15px] font-normal hover:bg-foreground/5 dark:hover:bg-foreground/5"
-            onClick={() => openStep(i)}
-          >
-            <span className="shrink-0 font-medium">{e.day}</span>
-            {IF_SHORT[e.day] && <span className="shrink-0">&nbsp;· {IF_SHORT[e.day]}</span>}
-            <span className="min-w-0 truncate">&nbsp;· {e.subject}</span>
-          </Button>
-        </li>
-      ))}
-    </ol>
-  );
+/** The emails as one recipient gets them: their hotel's name and their contact's (`null`: "Hi team"). */
+export function emailFor(s: RunState, name: string, greet: string | null, subjectB?: boolean): EmailDraft[] {
+  const hotel = WITH_EMAIL[0].name;
+  const fill = (t: string) => t.replaceAll(hotel, name).replace(/^Hi [^,\n]+,/, `Hi ${greet ?? "team"},`);
+  return emailList(s, { subjectB }).map((e) => ({ ...e, subject: fill(e.subject), body: fill(e.body) }));
 }
 
 /**
@@ -244,6 +118,8 @@ export function SequenceSteps({
   meta = true,
   selected,
   body,
+  onSave,
+  locked = [],
 }: {
   list: EmailDraft[];
   states?: React.ReactNode[];
@@ -253,7 +129,12 @@ export function SequenceSteps({
   selected?: number | null;
   /** Draws the body instead of plain text (the panel's selection toolbar). */
   body?: (i: number) => React.ReactNode;
+  /** Edit on each email (the result modal, designer 2026-12-02): subject and body in place, Save / Cancel. */
+  onSave?: (i: number, subject: string, body: string) => void;
+  /** Emails already sent: no Edit on them. */
+  locked?: number[];
 }) {
+  const [editing, setEditing] = useState<number | null>(null);
   return (
     <ol aria-label="Emails in order" className="flex flex-col">
       {list.map((e, i) => (
@@ -265,13 +146,13 @@ export function SequenceSteps({
             selected === i && "[&>div:last-child]:border-l-foreground"
           )}
         >
-          <div className="flex flex-col py-3 pr-3 text-sm">
+          <div className="flex flex-col py-3 pr-3 text-[15px]">
             <span className="font-medium">Step {i + 1}</span>
             <span className="text-muted-foreground">{e.day}</span>
           </div>
           <div className="flex min-w-0 gap-2.5 border-l py-3 pl-4">
             <MailIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+            <div className="flex min-w-0 flex-1 flex-col gap-1 text-[15px]">
               {meta && (
                 <span className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
                   {e.wait && <ClockIcon aria-hidden className="size-3.5" />}
@@ -279,8 +160,21 @@ export function SequenceSteps({
                   {states?.[i]}
                 </span>
               )}
-              <p className="font-medium">{e.subject}</p>
-              {body?.(i) ?? <p className="whitespace-pre-line">{e.body}</p>}
+              {editing === i && onSave ? (
+                <EmailEditor email={e} onCancel={() => setEditing(null)} onSave={(sub, b) => (onSave(i, sub, b), setEditing(null))} />
+              ) : (
+                <>
+                  <div className="flex items-start gap-3">
+                    <p className="min-w-0 flex-1 font-medium">{e.subject}</p>
+                    {onSave && editing === null && !locked.includes(i) && (
+                      <Button variant="outline" size="sm" className="-mt-1 shrink-0" onClick={() => setEditing(i)}>
+                        Edit
+                      </Button>
+                    )}
+                  </div>
+                  {body?.(i) ?? <p className="whitespace-pre-line">{e.body}</p>}
+                </>
+              )}
             </div>
           </div>
         </li>
@@ -289,119 +183,162 @@ export function SequenceSteps({
   );
 }
 
+/** One email being edited in the modal: its subject and body, Save (only when something changed) and Cancel. */
+function EmailEditor({ email, onSave, onCancel }: { email: EmailDraft; onSave: (subject: string, body: string) => void; onCancel: () => void }) {
+  const [subject, setSubject] = useState(email.subject);
+  const [body, setBody] = useState(email.body);
+  const changed = subject.trim() !== email.subject || body !== email.body;
+  return (
+    <div className="flex flex-col gap-2">
+      <Input aria-label={`${email.day} subject`} value={subject} onChange={(ev) => setSubject(ev.target.value)} className="text-[15px] font-medium md:text-[15px]" autoFocus />
+      <Textarea aria-label={`${email.day} body`} value={body} onChange={(ev) => setBody(ev.target.value)} className="min-h-56 text-[15px] leading-relaxed md:text-[15px]" />
+      <div className="flex gap-2">
+        <Button size="sm" disabled={!changed || !subject.trim() || !body.trim()} onClick={() => onSave(subject.trim(), body)}>
+          Save
+        </Button>
+        <Button size="sm" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 // ---------- the campaign ----------
 
-export function campaignStatus(s: RunState): {
-  status: "draft" | "scheduled" | "sending" | "sent" | "paused";
-  label?: string;
-} {
-  if (s.gate === "now") {
-    if (resultsIn(s)) return { status: "sent" };
-    if (s.stopped) return { status: "paused" };
-    if (s.rest === "ask") return { status: "paused", label: "Waiting for you" };
-    if (s.rest === "no") return { status: "paused" };
-    return { status: "sending" };
-  }
-  if (s.gate === "schedule") return { status: "scheduled" };
+export function campaignStatus(s: RunState): { status: "draft" | "sending" | "sent" | "paused"; label?: string } {
+  if (s.work === "send") return { status: s.stopped || s.halt ? "paused" : "sending" };
+  if (resultsIn(s)) return { status: "sent" };
+  if (s.step === "review") return { status: "draft", label: "Waiting for your OK" };
   return { status: "draft" };
 }
 
 // ---------- the results ----------
 
-/** The reply to act on: who, when, what they said, and Draft a reply. */
-export function ReplyRow({ s, onDraft, className }: { s: RunState; onDraft: () => void; className?: string }) {
+/**
+ * The agent's draft of an answer to the reply, opened from "Review reply": a section at the bottom of the update's
+ * bubble (designer 2026-12-02: one area). Who it goes to, their words quoted, the draft on white with a dashed edge (an
+ * agent draft), capped with a fade and "Show full reply" when long; Send reply and Edit (the draft becomes editable in
+ * place). Once sent it goes, with no row after it.
+ */
+function ReplyDraft({ onSend }: { onSend: () => void }) {
+  const [full, setFull] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(FIRST_REPLY.draft);
+  const [long, setLong] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, []);
   return (
-    <article aria-label={`Reply from ${FIRST_REPLY.company}`} className={cn("flex flex-col gap-1.5", className)}>
-      <div className="flex items-center gap-2">
-        <ReplyIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
-        <p className="min-w-0 flex-1 truncate text-sm">
-          <span className="font-medium">{FIRST_REPLY.company}</span>
-          <span className="text-subtle-foreground">
-            {" "}
-            · {FIRST_REPLY.from} · {FIRST_REPLY.after}
-          </span>
-        </p>
-        {s.replySent ? (
-          <Badge variant="success">Replied</Badge>
+    <section aria-label="Reply draft" data-wide className={BUBBLE_SECTION}>
+      <h3 className="text-[15px] font-semibold">
+        To {FIRST_REPLY.from.split(",")[0]}
+        <span className="font-normal text-subtle-foreground"> · {FIRST_REPLY.company}</span>
+      </h3>
+      <blockquote className="border-l-2 border-foreground/15 pl-3 text-[15px] text-muted-foreground">{FIRST_REPLY.text}</blockquote>
+      <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-foreground/20 bg-card px-4 py-3">
+        {editing ? (
+          <Textarea aria-label="Your reply" value={text} onChange={(ev) => setText(ev.target.value)} className="min-h-40 text-[15px] md:text-[15px]" autoFocus />
         ) : (
-          !s.replyDraft && (
-            <Button variant="outline" size="sm" onClick={onDraft}>
-              Draft a reply
-            </Button>
-          )
+          <p
+            ref={ref}
+            className={cn(
+              "text-[15px] whitespace-pre-line",
+              !full && "max-h-24 overflow-hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
+            )}
+          >
+            {text}
+          </p>
+        )}
+        {!editing && (long || full) && (
+          <Button variant="link" className={cn(INLINE_LINK, "self-start text-[15px]")} onClick={() => setFull((v) => !v)} aria-expanded={full}>
+            {full ? "Show less" : "Show full reply"}
+          </Button>
         )}
       </div>
-      <p className="line-clamp-2 text-sm">{FIRST_REPLY.text}</p>
-    </article>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={onSend}>
+          Send reply
+        </Button>
+        {!editing && (
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
 
-/** Four numbers in a row and the first reply: enough to see how it went before opening the panel. */
-function ResultsPreview({ s, onDraft }: { s: RunState; onDraft: () => void }) {
-  const x = stats(s);
-  const cells: [string, number][] = [
-    ["Delivered", x.delivered],
-    ["Opened", x.opened],
-    ["Replied", x.replied],
-    ["Bounced", x.bounced],
-  ];
+/**
+ * An update of step 4 (storyboard 2026-12-02): its time as a centred system row ("Tue 17:00"), then the message as one
+ * bubble. Info has no button ("Details" opens the results); a message that needs the user has its one button (Review
+ * reply) in the bubble, and the draft opens in the same bubble. Done ("Reply sent…") is a system row with a check.
+ * Only Saella orange is an accent: the one button.
+ */
+export function UpdateView({
+  e,
+  s,
+  onReview,
+  onSendReply,
+}: {
+  e: Extract<Entry, { t: "update" }>;
+  s: RunState;
+  onReview: () => void;
+  onSendReply: () => void;
+}) {
+  const show = useShowCard();
+  if (e.tone === "success")
+    return (
+      <SystemRow>
+        <span>{e.time}</span>
+        <span aria-hidden>·</span>
+        <CheckIcon aria-hidden className="size-3.5 shrink-0" />
+        <span>{e.text}</span>
+      </SystemRow>
+    );
   return (
     <>
-      <dl className="grid grid-cols-4 gap-x-4 gap-y-2 @max-md:grid-cols-2">
-        {cells.map(([k, v]) => (
-          <div key={k} className="flex flex-col">
-            <dt className="text-sm text-subtle-foreground">{k}</dt>
-            <dd className="text-base font-medium tabular-nums">{n(v)}</dd>
-          </div>
-        ))}
-      </dl>
-      {resultsIn(s) && <ReplyRow s={s} onDraft={onDraft} className="border-t border-border/60 pt-2" />}
+      <SystemRow>{e.time}</SystemRow>
+      <div className={AGENT_MSG}>
+        {e.tone === "action" ? (
+          <p>
+            <span className="font-semibold">{e.lead}</span>: {e.text}
+          </p>
+        ) : (
+          <p className="text-pretty tabular-nums">
+            {e.text}
+            {e.details && (
+              <>
+                {" "}
+                <Button variant="link" className={INLINE_LINK} onClick={() => show("results")}>
+                  Details
+                </Button>
+              </>
+            )}
+          </p>
+        )}
+        {e.reply && !s.replyDraft && (
+          <Button size="sm" className="self-start" onClick={onReview}>
+            Review reply
+          </Button>
+        )}
+        {e.reply && s.replyDraft && !s.replySent && <ReplyDraft onSend={onSendReply} />}
+      </div>
     </>
   );
 }
 
-/** The agent's draft of an answer to the reply: dashed (an agent draft), Send reply, then one line. */
-export function ReplyCard({ s, onSend }: { s: RunState; onSend: () => void }) {
-  if (s.replySent)
-    return (
-      <Decided ok open={{ card: "results", label: "Open results" }}>
-        Reply sent to {FIRST_REPLY.from.split(",")[0]}, {FIRST_REPLY.company}
-      </Decided>
-    );
+/** Under a say line that changed the emails: one row naming them, with the way to open them. */
+export function PointsLine({ s }: { points: Points; s: RunState }) {
+  const day1 = emailList(s)[0];
   return (
-    <ActionCard
-      dashed
-      label="Reply draft"
-      title={
-        <>
-          To {FIRST_REPLY.from.split(",")[0]}
-          <span className="font-normal text-subtle-foreground"> · {FIRST_REPLY.company}</span>
-        </>
-      }
-      footer={<Button onClick={onSend}>Send reply</Button>}
-    >
-      <p className="text-sm whitespace-pre-line">{FIRST_REPLY.draft}</p>
-    </ActionCard>
-  );
-}
-
-/** Under a say line that changed something: one row naming the object, with the way to open it. */
-export function PointsLine({ points, s }: { points: Points; s: RunState }) {
-  if (points === "weekly")
-    return (
-      <div className="flex items-center gap-2 text-sm">
-        <ClockIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
-        <span className="font-medium">Weekly report</span>
-        <span className="min-w-0 truncate text-subtle-foreground">· Mondays, 8:00 AM GMT+7 · in Scheduled</span>
-      </div>
-    );
-  const count = seqCount(s);
-  const day1 = emailsFor(WITH_EMAIL[0].name, { short: s.short, noPrice: s.noPrice, count })[0];
-  return (
-    <div className="flex items-center gap-2 text-sm">
+    <div className="flex items-center gap-2 text-[15px]">
       <MailIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
-      <span className="shrink-0 font-medium">{count === 3 ? "3 emails" : "1 email"}</span>
-      <span className="min-w-0 flex-1 truncate text-subtle-foreground">· Day 1: {day1.subject}</span>
+      <span className="shrink-0 font-medium">3 emails</span>
+      <span className="min-w-0 flex-1 truncate text-subtle-foreground">· Email 1: {day1.subject}</span>
       <OpenLink card="emails">Open emails</OpenLink>
     </div>
   );

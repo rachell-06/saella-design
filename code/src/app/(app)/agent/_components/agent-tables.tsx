@@ -1,23 +1,18 @@
 "use client";
 
-import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, type LucideIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TableHead } from "@/components/ui/table";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { n } from "./run-model";
 
-// The detail panel's tables, after Beautiful UI's RecordsTable and FilterTable (MIT): dense rows split by thin column
-// lines under a sticky header, a sort arrow beside the column name (faint on hover, solid on the sorted column), status
-// chips with live counts right above the table, rows that fade in when the filter changes, and the count and pages in
-// the frame's own footer. Saella keeps its own Table, tokens and rules (PATTERNS 9.1): every column left-aligned, the
-// header in table-head, no avatars or row numbers (Saella's tables have neither).
+// The agent's tables: the frameless one inside its message (INLINE_TABLE) and, in the result modal, the parts around
+// a table after Beautiful UI's RecordsTable and FilterTable (MIT): a sort arrow beside the column name (faint on hover,
+// solid on the sorted column), rows that fade in when the filter changes, the count and pages in the frame's own footer.
+// The modal's table frame itself is DOC_TABLE (modal-page.tsx). Saella keeps its own Table, tokens and rules (PATTERNS
+// 9.1): every column left-aligned, no avatars or row numbers.
 
-/** Thin vertical lines between cells, none after the last (PATTERNS 9.16, as the batch report). */
-export const DIVIDER = "border-r border-border/50 last:border-r-0";
-/** Records Table density: 13px text, ~36px rows. */
-export const DENSE = "text-dense [&_td]:py-2 [&_th]:h-9";
 /** A table inside the agent's message (Grok's inline table, designer 2026-12-02): no frame or fill, thin row lines, the
  *  header row in muted text; the first column starts on the text's edge. */
 export const INLINE_TABLE =
@@ -25,15 +20,6 @@ export const INLINE_TABLE =
 /** A row coming in when the filter changes (FilterTable): a short fade and drop; off under reduced motion. */
 export const ROW_IN = "animate-in fade-in slide-in-from-top-1 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none";
 export const rowDelay = (i: number) => ({ animationDelay: `${Math.min(i, 12) * 18}ms` });
-
-/**
- * The frame of a table inside the detail panel: the panel scrolls, the table doesn't (no box inside a box), its header
- * sticks to the panel's top. overflow-clip keeps the rounded corners without making the frame a scroller, so the
- * sticky header still follows the panel. Pair with `table-fixed` and column widths so the columns fit the panel and
- * long cells truncate instead of scrolling sideways.
- */
-export const PANEL_TABLE =
-  "overflow-clip rounded-lg border *:data-[slot=table-container]:max-h-none *:data-[slot=table-container]:overflow-visible";
 
 export type Sort<K extends string> = { key: K; dir: 1 | -1 } | null;
 /** Same column: flips the order; another column: ascending. */
@@ -81,43 +67,9 @@ export function SortHead<K extends string>({
   );
 }
 
-export type Chip<K extends string> = { key: K; label: string; count: number; icon?: LucideIcon };
+export type Chip<K extends string> = { key: K; label: string; count: number };
 
-/**
- * Status chips over the table (FilterTable): one per status the rows actually have, each with its live count; the
- * pressed one takes the brand tint. Two or three choices only (PATTERNS 9.1); more go in one Select (FilterSelect).
- * Nothing to filter (All plus a single status) shows nothing.
- */
-export function FilterChips<K extends string>({
-  chips,
-  value,
-  onChange,
-  label,
-}: {
-  chips: Chip<K>[];
-  value: K;
-  onChange: (v: K) => void;
-  label: string;
-}) {
-  const shown = chips.filter((c, i) => i === 0 || c.count > 0);
-  if (shown.length <= 2) return null;
-  return (
-    <ToggleGroup type="single" size="sm" aria-label={label} value={value} onValueChange={(v) => v && onChange(v as K)} className="gap-1">
-      {shown.map((c) => {
-        const Icon = c.icon;
-        return (
-          <ToggleGroupItem key={c.key} value={c.key} aria-label={`${c.label}, ${n(c.count)}`} className="gap-1.5 px-2.5 font-normal data-[state=on]:font-medium">
-            {Icon && <Icon aria-hidden className="text-muted-foreground group-data-[state=on]/toggle:text-current" />}
-            {c.label}
-            <span className="text-muted-foreground tabular-nums group-data-[state=on]/toggle:text-current">{n(c.count)}</span>
-          </ToggleGroupItem>
-        );
-      })}
-    </ToggleGroup>
-  );
-}
-
-/** Four or more statuses: one Select with the count after each (PATTERNS 9.1 "Bộ lọc gọn", 9.7). */
+/** A filter of several statuses: one Select with the count after each (PATTERNS 9.1 "Bộ lọc gọn", 9.7). */
 export function FilterSelect<K extends string>({
   chips,
   value,

@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { CheckIcon, CopyIcon, CornerDownRightIcon, PencilLineIcon, RotateCcwIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
+import { CopyIcon, CornerDownRightIcon, PencilLineIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 import { toast } from "sonner";
 import { splitMentions, mentionTokens } from "@/components/features/agent-chat/prompt-menu";
 import { Hint } from "@/components/saella/hint";
+import { SaellaMini } from "@/components/saella/saella-mini";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent } from "@/components/ui/message";
@@ -18,16 +19,17 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "@/components/ui/message-scroller";
-import { QUESTIONS } from "@/lib/mock/agent-run";
+import { GOAL } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
-import { ChoiceRows, SUGGEST_LIST, SUGGEST_RISE, SUGGEST_ROW } from "./choice-card";
-import { FollowUpCard, GateCard, QuyNhonCard, RestCard, UnlockAsk } from "./gate-card";
-import { BounceCard, MailboxCard } from "./issue-cards";
+import { AGENT_MSG, BUBBLE_LIST, BUBBLE_ROW, ChoiceRows, SUGGEST_RISE, USER_BUBBLE } from "./choice-card";
+import { briefQuestion } from "./brief";
+import { NextCard, PlanCard, ReviewCard } from "./gate-card";
+import { MailboxCard } from "./issue-cards";
 import { BatchCard, CleanCard, CompaniesCard, LeadsAsk, LeadsUnlockCard, LeadsWhoAsk } from "./leads-cards";
 import { PageCard, PageFollowView } from "./page-cards";
-import { PointsLine, ReplyCard, ResultCardView } from "./result-cards";
+import { PointsLine, UpdateView } from "./result-cards";
 import { AGENT_MENUS } from "./prompt-menus";
-import { type AltRow, type Entry, suggestions } from "./run-model";
+import { type AltRow, type Entry, type RunState, campaignOn } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
 import { WorkLog } from "./work-log";
 
@@ -45,16 +47,61 @@ export const FLOAT_COMPOSER =
   // Gemini spacing: a taller pill (min 56px), roomier sides, 16px text, controls centred on one line.
   "min-h-14 px-2 [&_textarea]:py-4 [&_textarea]:text-base [&_[data-slot=input-group-addon]]:self-center rounded-[1.5rem] border-border/70 bg-card/80 shadow-card backdrop-blur-md [&_button]:rounded-full";
 
-// The conversation is the page, step by step like Salesgear's copilot: the agent asks one question, does that step,
-// shows what it made as a card, then asks the next. Apollo's colour and weight: the agent's work is folded into one
+// The conversation is the page, in the five steps of the outreach flow (PATTERNS 9.19, storyboard 2026-12-02): what the
+// user sells and to whom, the agent's Plan, one review of email 1 before sending, its updates against the goal, the
+// next batch. One decision at a time, one primary button; the goal tracker sits under the header once a batch is out. Apollo's colour and weight: the agent's work is folded into one
 // quiet "› Searched for 7s" line (open with live notes while it runs), its reply is the hero (plain text, bold leads,
 // numbered lists), and almost everything is neutral; colour is only the one primary action, the live spinner and
 // small status pills. Grok's restraint (boss feedback 2026-12-02): a question is the last sentence of the agent's words
 // with its options as ↳ rows under them, a send stop is one sentence and its buttons; no card above the composer, no
-// step bar. Hierarchy (PATTERNS 9.19 "Thứ bậc"): what needs the user, what the agent made (part of its message: a bold
-// title, a frameless table or rows, "Open … →"), what it did (one line; its steps and sources open in the panel beside
-// the chat). Answered choices are the user's plain bubble. One rhythm (designer 2026-12-02): 16px between the
-// blocks of a turn, 28px between turns.
+// step bar. One area per message, as the Grok Bot desktop app (designer 2026-12-02: "too much information at
+// different levels"): an agent turn is ONE light-grey bubble on the left holding its words and what belongs to them (a
+// Plan, the review, a reply draft, ↳ options) as sections under a hairline; the user's words a solid ink bubble on the
+// right. Everything else is a centred system row (the work line, a decision once made, an update's time); Copy and the
+// ratings sit at the bubble's right on hover; a small Saella mini under the last bubble of the agent's group. One
+// rhythm: 8px between the blocks of a turn, 24px between turns.
+type Work = Extract<Entry, { t: "work" }>;
+/** The stops that need the user's word, drawn in the bubble of the agent's words that ask for them. */
+const DECISIONS: ReadonlySet<Entry["t"]> = new Set(["plan", "review", "next", "halt"]);
+/** A stop decided and drawn as a system row under the bubble (a send, the mailbox back); the Plan and the next batch
+ *  stay in the bubble without their buttons. */
+const isRow = (x: Entry) => (x.t === "review" && !!x.outcome) || (x.t === "next" && x.outcome === "no") || (x.t === "halt" && !!x.fixed);
+/** A stop still waiting for the user's click. */
+const isPending = (x: Entry) => !("outcome" in x && x.outcome) && !(x.t === "halt" && x.fixed);
+/** The entries drawn as an agent bubble (the avatar goes under the last one of a group). */
+const hasBubble = (e: Entry) => e.t === "say" || e.t === "oos" || (e.t === "update" && e.tone !== "success");
+
+/**
+ * How the feed is drawn, so each agent turn reads words first (designer 2026-12-02): the work line, the agent's bubble,
+ * then the decision. The stops right after a say are drawn inside it (`stops`); pieces of work back to back share one
+ * line (`works`, on the first); `skip` holds the entries drawn elsewhere.
+ */
+function layout(feed: Entry[]) {
+  const skip = new Set<number>();
+  const stops = new Map<number, Entry[]>();
+  const works = new Map<number, Work[]>();
+  feed.forEach((e, i) => {
+    // The reply draft is drawn in the bubble of the update it answers (UpdateView).
+    if (e.t === "reply") skip.add(e.id);
+    if (e.t !== "say") return;
+    const after: Entry[] = [];
+    for (let j = i + 1; j < feed.length && DECISIONS.has(feed[j].t); j++) {
+      after.push(feed[j]);
+      skip.add(feed[j].id);
+    }
+    stops.set(e.id, after);
+  });
+  let run: Work[] | null = null;
+  for (const e of feed) {
+    if (e.t !== "work") run = null;
+    else if (run) {
+      run.push(e);
+      skip.add(e.id);
+    } else works.set(e.id, (run = [e]));
+  }
+  return { skip, stops, works };
+}
+
 /**
  * `footer` (the composer and its note) floats over the bottom of the thread (Gemini): the thread scrolls behind it,
  * keeps room under its last message for it (its height, measured), and fades out under it (the viewport's
@@ -75,45 +122,55 @@ export function ThreadView({
   readOnly?: boolean;
 }) {
   const { s } = run;
-  const lastGate = s.feed.findLast((e) => e.t === "gate")?.id;
-  // Follow-ups go under the agent's latest words only, while they are the end of the thread (the closing line aside).
+  const lay = layout(s.feed);
+  // Follow-ups go under the agent's latest words only, while they are the end of the thread (the closing line and the
+  // results drawn inside the words aside).
   const lastSay = s.feed.findLastIndex((e) => e.t === "say");
-  const followId = !readOnly && lastSay >= 0 && s.feed.slice(lastSay + 1).every((e) => e.t === "closing") ? s.feed[lastSay].id : undefined;
+  const shown = s.feed.filter((e) => !lay.skip.has(e.id));
   // An open question's options go under the agent's latest words, the ones that asked it (an out-of-scope answer after
   // them has its own rows and leaves them where they are).
   const askId = !readOnly && s.mode === "run" && s.ask && lastSay >= 0 ? s.feed[lastSay].id : undefined;
-  // The agent's latest answer keeps its icon row shown; older ones show it on hover.
-  const latestId = s.feed.findLast((e) => e.t === "say" || e.t === "oos")?.id;
+  // The avatar: under the last bubble of each run of the agent's entries (until the user speaks).
+  const avatars = new Set<number>();
+  let lastBubble: number | undefined;
+  for (const e of [...shown, null]) {
+    if (!e || e.t === "user" || e.t === "picked") {
+      if (lastBubble !== undefined) avatars.add(lastBubble);
+      lastBubble = undefined;
+    } else if (hasBubble(e)) lastBubble = e.id;
+  }
   // No "↳ next move" rows under the thread (designer 2026-11-27): the user asks in the composer instead. Only an
   // out-of-scope answer still lists what Saella can do (RowList below).
   return (
+    <>
+    <GoalTracker s={s} column={column} />
     <MessageScrollerProvider autoScroll>
       <MessageScroller className="relative min-h-0 flex-1 [--stack-h:0px]">
         <MessageScrollerViewport className="scroll-pb-[calc(var(--stack-h)+1rem)] [--scroll-fade-b-size:calc(var(--stack-h)+1.5rem)]">
-          <MessageScrollerContent className={`${column} @container gap-4 [--foreground:var(--foreground-strong)] pt-6 pb-[calc(var(--stack-h)+2rem)]`}>
-            {s.feed.map((e, i) => {
-              const prev = s.feed[i - 1];
+          <MessageScrollerContent className={`${column} @container gap-2 [--foreground:var(--foreground-strong)] pt-6 pb-[calc(var(--stack-h)+2rem)]`}>
+            {shown.map((e, i) => {
+              const prev = shown[i - 1];
               const mine = e.t === "user" || e.t === "picked";
               const prevMine = prev?.t === "user" || prev?.t === "picked";
-              // A pill right under the user's own words stays close; otherwise a change of speaker is a new turn.
-              const close = e.t === "picked" && prev?.t === "user";
-              const turn = i > 0 && !close && mine !== prevMine;
-              // One rhythm (designer 2026-12-02, measured): 16px between the blocks of a turn (the list's gap), 28px
-              // between turns, 8px between the user's words and their pick.
+              // A change of speaker is a new turn (a pick right under the user's own words is the same turn).
+              // An update of step 4 arrives later, on its own: it opens a turn too.
+              const turn = i > 0 && (mine !== prevMine || e.t === "update");
+              // One rhythm (bubbles, 2026-12-02): 8px between the blocks of a turn (the list's gap) and between the
+              // user's words and their pick, 24px between turns.
               return (
                 <MessageScrollerItem
                   key={e.id}
                   messageId={String(e.id)}
                   scrollAnchor={mine}
-                  className={cn("[content-visibility:visible]", turn && "mt-3", close && "-mt-2")}
+                  className={cn("[content-visibility:visible]", turn && "mt-4")}
                 >
                   <EntryView
                     e={e}
                     run={run}
-                    live={e.id === lastGate && !s.gate}
-                    follow={e.id === followId}
+                    stops={lay.stops.get(e.id) ?? []}
+                    works={lay.works.get(e.id)}
                     ask={e.id === askId}
-                    latest={e.id === latestId}
+                    avatar={avatars.has(e.id)}
                     readOnly={readOnly}
                   />
                 </MessageScrollerItem>
@@ -138,6 +195,36 @@ export function ThreadView({
         {footer && <FloatingStack className={cn(column, footerClassName)}>{footer}</FloatingStack>}
       </MessageScroller>
     </MessageScrollerProvider>
+    </>
+  );
+}
+
+/**
+ * The goal tracker (storyboard 2026-12-02: measure replies, not hotels found), under the header once a batch is going
+ * out: "1 of 5 replies", a thin brand bar, "Goal". It stays put while the thread scrolls under it.
+ */
+function GoalTracker({ s, column }: { s: RunState; column: string }) {
+  if (s.mode !== "run" || !s.job || !campaignOn(s)) return null;
+  const pct = Math.min(100, (s.replies / GOAL.replies) * 100);
+  return (
+    <div className="shrink-0 border-b bg-background">
+      <div className={cn(column, "flex items-center gap-3 py-2.5 text-sm tabular-nums")}>
+        <span className="shrink-0 font-medium">
+          {s.replies} of {GOAL.replies} replies
+        </span>
+        <div
+          role="progressbar"
+          aria-label="Replies toward the goal"
+          aria-valuemin={0}
+          aria-valuemax={GOAL.replies}
+          aria-valuenow={s.replies}
+          className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+        >
+          <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-emphasized motion-reduce:transition-none" style={{ width: `${pct}%` }} />
+        </div>
+        <span className="shrink-0 text-subtle-foreground">Goal</span>
+      </div>
+    </div>
   );
 }
 
@@ -188,16 +275,16 @@ type FollowUp = {
 };
 
 /**
- * Follow-ups under the agent's latest words (Grok's suggestions): light ↳ rows, fading up one after another once the
- * words have finished; the same rows as a question's options (choice-card ChoiceRows). Also the "what I can do
- * instead" rows under an out-of-scope answer.
+ * Follow-ups in the bubble of the agent's words (Grok's suggestions): light ↳ rows, fading up one after another; the
+ * same rows as a question's options (choice-card ChoiceRows). The "what I can do instead" rows of an out-of-scope
+ * answer.
  */
 function FollowUps({ rows, label = "Follow-ups" }: { rows: FollowUp[]; label?: string }) {
   return (
-    <section aria-label={label} className="mt-2 flex flex-col gap-2">
+    <section aria-label={label} className="flex flex-col gap-2">
       {/* A small heading over the hairline list, as Mobbin's agent (designer 2026-12-02). */}
       <h3 className="text-sm font-medium">{label}</h3>
-    <ul className={SUGGEST_LIST}>
+    <ul className={BUBBLE_LIST}>
       {rows.map((r, i) => {
         const inner = (
           <>
@@ -208,11 +295,11 @@ function FollowUps({ rows, label = "Follow-ups" }: { rows: FollowUp[]; label?: s
         return (
           <li key={r.key} className={SUGGEST_RISE} style={{ animationDelay: `${i * 90}ms` }}>
             {r.href ? (
-              <Button variant="ghost" className={cn(SUGGEST_ROW, FOLLOW_TONE)} asChild>
+              <Button variant="ghost" className={cn(BUBBLE_ROW, FOLLOW_TONE)} asChild>
                 <Link href={r.href}>{inner}</Link>
               </Button>
             ) : (
-              <Button variant="ghost" className={cn(SUGGEST_ROW, FOLLOW_TONE)} onClick={r.prefill ? () => composeInChat(r.text) : r.onClick} disabled={r.disabled}>
+              <Button variant="ghost" className={cn(BUBBLE_ROW, FOLLOW_TONE)} onClick={r.prefill ? () => composeInChat(r.text) : r.onClick} disabled={r.disabled}>
                 {inner}
               </Button>
             )}
@@ -227,18 +314,10 @@ function FollowUps({ rows, label = "Follow-ups" }: { rows: FollowUp[]; label?: s
 /** A follow-up's words: black, as Grok's suggestions (designer 2026-12-02); only the arrow is grey. */
 const FOLLOW_TONE = "text-foreground";
 
-/** What the run can do next from here (run-model suggestions): each one a step it takes at once. */
-function nextSteps(run: AgentRun): FollowUp[] {
-  return suggestions(run.s).map((x) => ({ key: x.id, text: x.text, onClick: () => run.actIfOffered(x.id) }));
-}
-
 function altRows(rows: AltRow[], run: AgentRun): FollowUp[] {
-  const offered = new Set(suggestions(run.s).map((x) => x.id));
-  return rows.map((r, i) => {
-    if (r.kind === "link") return { key: `l${i}`, text: r.text, href: r.href };
-    if (r.kind === "job") return { key: `j${i}`, text: r.text, onClick: () => run.startJob(r.text), disabled: run.s.job };
-    return { key: `a${i}`, text: r.text, onClick: () => run.actIfOffered(r.id), disabled: !offered.has(r.id) };
-  });
+  return rows.map((r, i) =>
+    r.kind === "link" ? { key: `l${i}`, text: r.text, href: r.href } : { key: `j${i}`, text: r.text, onClick: () => run.startJob(r.text), disabled: run.s.job }
+  );
 }
 
 /** The **marked** runs inside a line read as plain text (designer 2026-12-02: no bold in the agent's sentences, only
@@ -256,9 +335,9 @@ function Inline({ text }: { text: string }) {
 }
 
 /**
- * The agent's words (Apollo): plain body text at full contrast, the key number or lead in **bold**, a blank line
- * between paragraphs. A paragraph whose lines start "1. ", "2. "… is a numbered list (options, steps). Sources aren't
- * cited in the sentence: the work line above it opens them (the Steps panel).
+ * The agent's words, inside its one bubble (AGENT_MSG): paragraphs (a blank line apart in the text) 12px apart. A
+ * paragraph whose lines start "1. ", "2. "… is a numbered list (options, steps). Sources aren't cited in the sentence:
+ * the work line counts them (its steps open in place).
  */
 function Rich({ text, tail }: { text: string; tail?: React.ReactNode }) {
   const paras = text.split("\n\n");
@@ -332,47 +411,64 @@ function StreamRich({ text, count }: { text: string; count: number }) {
 }
 
 /**
- * One say line in full, after Beautiful UI's StreamingText (MIT): the answer streams in; once it has landed, what it
- * points to, Undo, the row under it (the sources of the work it follows, then Copy, Good, Bad, Retry) and, on the
- * latest words only, the open question's options (`ask`) or the follow-ups. The row sits above the options, as in Grok.
+ * One say line in full, after Beautiful UI's StreamingText (MIT), as one bubble (Grok Bot): the answer streams in; once it
+ * has landed, in the same bubble, what it points to, Undo and, on the latest words only, the open question's options
+ * (`ask`) or the stop it asks about (`stops`). A stop already decided is a system row under the bubble. Copy and the
+ * ratings sit at the bubble's right on hover, only when nothing in it asks for a click.
  */
 function SayBlock({
   e,
   run,
-  follow,
+  stops,
   ask,
-  latest,
+  avatar,
 }: {
   e: Extract<Entry, { t: "say" }>;
   run: AgentRun;
-  follow: boolean;
+  /** The stops it asks about: in the bubble, or once decided under it. */
+  stops: Entry[];
   ask: boolean;
-  latest: boolean;
+  avatar: boolean;
 }) {
   const count = useStream(e.text, e.at);
   const done = count >= e.text.length;
-  const rows = follow && done ? nextSteps(run) : [];
   const after = "animate-in fade-in duration-300 motion-reduce:animate-none";
+  const open = stops.filter((x) => !isRow(x));
+  const made = stops.filter(isRow);
+  // A turn that ends in a question or a card to OK: the options or buttons follow the words, no hover actions.
+  const decides = ask || open.some(isPending);
   return (
     <>
-      <div className="flex flex-col gap-3 text-base leading-7">
+      <div className={AGENT_MSG}>
         <StreamRich text={e.text} count={count} />
+        {done && e.points && (
+          <div className={after}>
+            <PointsLine points={e.points} s={run.s} />
+          </div>
+        )}
+        {done && e.undo && !e.undone && (
+          <Button variant="link" className={cn("h-auto self-start border-0 p-0", after)} onClick={() => run.undo(e.id, e.undo!)}>
+            Undo
+          </Button>
+        )}
+        {ask && done && <AskOptions run={run} />}
+        {done &&
+          open.map((x) => (
+            <div key={x.id} className="flex flex-col animate-in fade-in slide-in-from-bottom-1 duration-300 ease-emphasized empty:hidden motion-reduce:animate-none">
+              <StopView e={x} run={run} />
+            </div>
+          ))}
+        {!decides && <MessageActions text={e.text} ready={done} />}
       </div>
-      {done && e.points && (
-        <div className={after}>
-          <PointsLine points={e.points} s={run.s} />
-        </div>
-      )}
-      {done && e.undo && !e.undone && (
-        <Button variant="link" className={cn("h-auto self-start border-0 p-0", after)} onClick={() => run.undo(e.id, e.undo!)}>
-          Undo
-        </Button>
-      )}
-      <MessageActions text={e.text} ready={done} latest={latest && !ask} />
-      {ask && done && <AskOptions run={run} />}
-      {rows.length > 0 && <FollowUps rows={rows} />}
+      {avatar && <AgentAvatar />}
+      {done && made.map((x) => <StopView key={x.id} e={x} run={run} />)}
     </>
   );
+}
+
+/** The agent's mark under the last bubble of its group (Grok), on the bubble's left edge. */
+function AgentAvatar() {
+  return <SaellaMini size={24} className="size-6" />;
 }
 
 // One shared clock for "2 min ago": ticks every 30s while a thread is on screen, 0 on the server.
@@ -459,12 +555,12 @@ function UserActions({ text, at, editable }: { text: string; at?: number; editab
 }
 
 /**
- * Under the agent's answer (Grok): the sources of the work it follows (always shown), then Copy, Good response, Bad
- * response and Retry. Shown on the latest answer; on older ones on hover or keyboard focus within the message, and then,
- * with no sources to show, over the gap under the message instead of keeping a blank line of its own. Only once the
- * words have finished streaming. A rating keeps it shown. Mock: the rating stays here, Retry isn't wired.
+ * Beside the agent's answer (Grok): Copy, Good response and Bad response, icons only with tooltips, at the bubble's right
+ * edge (under it, at its right, in a narrow column such as the dock). Shown on hover or keyboard focus within the
+ * message; a rating keeps them shown. Only on plain answers, once the words have finished streaming. Mock: the rating
+ * stays here.
  */
-function MessageActions({ text, ready = true, latest = false, sources }: { text: string; ready?: boolean; latest?: boolean; sources?: React.ReactNode }) {
+function MessageActions({ text, ready = true }: { text: string; ready?: boolean }) {
   const [rating, setRating] = useState<"up" | "down" | null>(null);
   const copy = async () => {
     try {
@@ -475,31 +571,29 @@ function MessageActions({ text, ready = true, latest = false, sources }: { text:
     }
   };
   const rate = (r: "up" | "down") => setRating((cur) => (cur === r ? null : r));
+  if (!ready) return null;
   return (
-    <div className={cn("-ml-1.5 flex h-7 items-center gap-1", !latest && !sources && "absolute top-full left-0 z-[1] mt-0.5", !ready && "invisible")}>
-      {sources}
-      <div className={cn("flex items-center gap-0.5", !latest && !rating && ON_HOVER)}>
-        <Hint label="Copy">
-          <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Copy" onClick={copy}>
-            <CopyIcon />
-          </Button>
-        </Hint>
-        <Hint label="Good response">
-          <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Good response" aria-pressed={rating === "up"} onClick={() => rate("up")}>
-            <ThumbsUpIcon className={cn(rating === "up" && "fill-current")} />
-          </Button>
-        </Hint>
-        <Hint label="Bad response">
-          <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Bad response" aria-pressed={rating === "down"} onClick={() => rate("down")}>
-            <ThumbsDownIcon className={cn(rating === "down" && "fill-current")} />
-          </Button>
-        </Hint>
-        <Hint label="Retry">
-          <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Retry" onClick={() => toast("Not in this preview.")}>
-            <RotateCcwIcon />
-          </Button>
-        </Hint>
-      </div>
+    <div
+      className={cn(
+        "absolute bottom-0 left-full z-[1] ml-1 flex items-center gap-0.5 @max-md:top-full @max-md:right-0 @max-md:bottom-auto @max-md:left-auto @max-md:mt-0.5 @max-md:ml-0 @max-md:rounded-md @max-md:bg-background",
+        !rating && ON_HOVER
+      )}
+    >
+      <Hint label="Copy">
+        <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Copy" onClick={copy}>
+          <CopyIcon />
+        </Button>
+      </Hint>
+      <Hint label="Good response">
+        <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Good response" aria-pressed={rating === "up"} onClick={() => rate("up")}>
+          <ThumbsUpIcon className={cn(rating === "up" && "fill-current")} />
+        </Button>
+      </Hint>
+      <Hint label="Bad response">
+        <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Bad response" aria-pressed={rating === "down"} onClick={() => rate("down")}>
+          <ThumbsDownIcon className={cn(rating === "down" && "fill-current")} />
+        </Button>
+      </Hint>
     </div>
   );
 }
@@ -509,7 +603,7 @@ const MENTIONS = mentionTokens(AGENT_MENUS);
 function MentionText({ text }: { text: string }) {
   return splitMentions(text, MENTIONS).map((r, i) =>
     r.mention ? (
-      <span key={i} className="rounded-sm bg-card/80 px-1 py-px font-medium">
+      <span key={i} className="rounded-sm bg-background/20 px-1 py-px font-medium">
         {r.text}
       </span>
     ) : (
@@ -518,13 +612,8 @@ function MentionText({ text }: { text: string }) {
   );
 }
 
-/**
- * The user's words (Beautiful UI's chat, MIT): a right-aligned bubble with room on its left, no edge, on a light
- * neutral grey as Grok's (designer 2026-12-02; was the light primary tint), the same for typed messages and answered
- * choices.
- */
-// Round like the composer (designer 2026-12-02): a pill on one line, soft corners when it wraps.
-const USER_BUBBLE = "*:data-[slot=bubble-content]:rounded-[1.5rem] *:data-[slot=bubble-content]:bg-muted *:data-[slot=bubble-content]:px-4";
+// The user's words (Beautiful UI's chat, MIT): a right-aligned bubble with room on its left, solid ink as Grok's
+// (USER_BUBBLE, boss feedback 2026-12-02), the same for typed messages and answered choices.
 
 /** A just-arrived entry rises into place (Beautiful UI's chat: user 300ms, agent 450ms); one already there stays put. */
 function useFresh(at: number | undefined) {
@@ -533,21 +622,31 @@ function useFresh(at: number | undefined) {
 }
 const RISE = "animate-in fade-in slide-in-from-bottom-2 ease-emphasized motion-reduce:animate-none";
 
+/** A stop that needs the user's word (or, once decided, its one line). */
+function StopView({ e, run }: { e: Entry; run: AgentRun }) {
+  const { s } = run;
+  if (e.t === "plan") return <PlanCard s={s} outcome={e.outcome} onApprove={() => run.approvePlan()} onChange={run.changePlan} />;
+  if (e.t === "review") return <ReviewCard s={s} batch={e.batch} outcome={e.outcome} onSend={() => run.sendBatch()} onEdit={run.editEmail} />;
+  if (e.t === "next") return <NextCard s={s} outcome={e.outcome} onAnswer={(yes) => run.nextBatch(yes)} />;
+  if (e.t === "halt") return <MailboxCard s={s} fixed={e.fixed} onReconnect={run.reconnect} />;
+  return null;
+}
+
 function EntryView({
   e,
   run,
-  live,
-  follow,
+  stops,
+  works,
   ask,
-  latest,
+  avatar,
   readOnly,
 }: {
   e: Entry;
   run: AgentRun;
-  live: boolean;
-  follow: boolean;
+  stops: Entry[];
+  works?: Work[];
   ask: boolean;
-  latest: boolean;
+  avatar: boolean;
   readOnly: boolean;
 }) {
   const { s } = run;
@@ -557,7 +656,7 @@ function EntryView({
       <Message align="end" className={cn("group/msg pl-16", fresh && cn(RISE, "duration-300"))}>
         <MessageContent className="relative">
           <Bubble variant="muted" className={USER_BUBBLE}>
-            <BubbleContent className="text-base leading-7">
+            <BubbleContent className="text-[15px] leading-[1.6]">
               <MentionText text={e.text} />
             </BubbleContent>
           </Bubble>
@@ -572,7 +671,7 @@ function EntryView({
       <Message align="end" className={cn("group/msg pl-16", fresh && cn(RISE, "duration-300"))}>
         <MessageContent className="relative">
           <Bubble variant="muted" className={USER_BUBBLE}>
-            <BubbleContent className="text-base leading-7">
+            <BubbleContent className="text-[15px] leading-[1.6]">
               <span className="sr-only">You chose: </span>
               {e.text}
             </BubbleContent>
@@ -582,15 +681,9 @@ function EntryView({
       </Message>
     );
   let body: React.ReactNode = null;
-  if (e.t === "work") body = <WorkLog e={e} s={s} onResume={run.resume} />;
-  if (e.t === "card") body = <ResultCardView card={e.card} s={s} onDraft={run.draftReply} />;
-  if (e.t === "reply") body = <ReplyCard s={s} onSend={run.sendReply} />;
-  if (e.t === "gate") body = <GateCard s={s} outcome={e.outcome} sentNow={e.sentNow} live={live} onDecide={run.decide} />;
-  if (e.t === "followup") body = <FollowUpCard s={s} day={e.day} onDecide={(yes, edit) => run.decideFollow(e.day, yes, edit)} />;
-  if (e.t === "rest") body = <RestCard s={s} outcome={e.outcome} onAnswer={run.sendRest} />;
-  if (e.t === "qn") body = <QuyNhonCard s={s} onAnswer={run.quyNhon} />;
-  if (e.t === "bounce") body = <BounceCard s={s} outcome={e.outcome} onDecide={run.decideBounce} />;
-  if (e.t === "halt") body = <MailboxCard s={s} fixed={e.fixed} onReconnect={run.reconnect} />;
+  if (e.t === "work") body = <WorkLog es={works ?? [e]} s={s} onResume={run.resume} />;
+  if (e.t === "update") body = <UpdateView e={e} s={s} onReview={run.reviewReply} onSendReply={run.sendReply} />;
+  if (DECISIONS.has(e.t)) body = <StopView e={e} run={run} />;
   if (e.t === "companies") body = <CompaniesCard e={e} />;
   if (e.t === "batch") body = <BatchCard e={e} />;
   if (e.t === "leadsUnlock") body = <LeadsUnlockCard e={e} onDecide={(yes) => run.decideLeadsUnlock(e.id, yes)} />;
@@ -602,33 +695,28 @@ function EntryView({
   const delay = fresh && said?.t === "say" ? Math.min(2500, said.text.length * 4) + 150 : 0;
   if (e.t === "pageFollow")
     body = <PageFollowView e={e} lead={<Inline text={e.lead} />} latest={e.id === s.feed.at(-1)?.id} delay={delay} onPick={run.followPage} />;
-  if (body && delay && (e.t === "gate" || e.t === "rest" || e.t === "followup"))
+  if (body && delay && DECISIONS.has(e.t))
     body = (
       <div className="animate-in fade-in slide-in-from-bottom-1 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none" style={{ animationDelay: `${delay}ms` }}>
         {body}
       </div>
     );
-  if (e.t === "closing")
-    body = (
-      <p className="flex items-center gap-2 text-sm text-subtle-foreground tabular-nums">
-        <CheckIcon aria-hidden className="size-4 shrink-0" />
-        {e.text}
-      </p>
-    );
   if (e.t === "oos")
     body = (
-      <>
-        <p className="leading-relaxed">{e.text}</p>
-        <MessageActions text={e.text} latest={latest} />
+      <div className={AGENT_MSG}>
+        <p>{e.text}</p>
         <FollowUps label="What Saella can do instead" rows={altRows(e.rows, run)} />
-      </>
+      </div>
     );
-  if (e.t === "say") body = <SayBlock e={e} run={run} follow={follow} ask={ask} latest={latest} />;
+  if (e.t === "say") body = <SayBlock e={e} run={run} stops={stops} ask={ask} avatar={avatar} />;
   if (!body) return null;
   return (
     <Message className={cn("group/msg", fresh && cn(RISE, "duration-450"))}>
-      {/* The parts of one answer (words, the row under them, the options) sit 8px apart. */}
-      <MessageContent className="relative gap-2">{body}</MessageContent>
+      {/* The parts of one turn (a system row, the bubble, the avatar) sit 8px apart. */}
+      <MessageContent className="relative gap-2">
+        {body}
+        {avatar && e.t !== "say" && <AgentAvatar />}
+      </MessageContent>
     </Message>
   );
 }
@@ -642,9 +730,8 @@ function AskOptions({ run }: { run: AgentRun }) {
   // A Leads session asks which task, then who to look for (leads-cards.tsx).
   if (s.ask === "leads") return <LeadsAsk run={run} />;
   if (s.ask === "leadsWho") return <LeadsWhoAsk run={run} />;
-  if (s.ask === "unlock") return <UnlockAsk s={s} onChoose={(all, label) => run.answer("unlock", all ? "all" : "kept", label)} />;
-  if (s.ask !== "scope" && s.ask !== "seq") return null;
-  const q = s.ask;
-  const { title, options } = QUESTIONS[q];
-  return <ChoiceRows label={title} options={[...options]} onPick={(o) => run.answer(q, o.value, o.title)} />;
+  if (s.ask !== "brief" || !s.brief) return null;
+  // Step 1's one follow-up: who or where (brief.ts).
+  const q = briefQuestion(s.brief);
+  return <ChoiceRows label={q.label} options={q.options} onPick={(o) => run.answer("brief", o.value, o.title)} />;
 }

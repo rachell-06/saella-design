@@ -12,7 +12,7 @@ import { rewrite } from "@/lib/mock/rewrite";
 import { cn } from "@/lib/utils";
 import { composeInChat, useStream } from "./thread-view";
 
-// Select words in an email (the detail panel's Emails) and a small toolbar attaches under them, after Beautiful UI's
+// Select words in an email (the result modal's Emails) and a small toolbar attaches under them, after Beautiful UI's
 // SelectionActions (MIT). The pill, its actions and steps are shared (components/saella/selection-actions.tsx, also
 // in the template Letter editor); this host reads the plain-text selection, marks the words, streams the agent's
 // rewrite in their place (batch A's stream) and saves it on Replace. Ask agent hands the words to the chat. The bar
