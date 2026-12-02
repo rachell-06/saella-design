@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useCreditBalance } from "@/lib/mock/credits";
 import { AGENT_USER, BOUNCES } from "@/lib/mock/agent-run";
 import { ActionCard } from "./choice-card";
-import { Decided, Details, ShortOfCredits, creditsCost, plural } from "./gate-card";
+import { Decided, Details, ShortOfCredits, creditsCost } from "./gate-card";
 import { type RunState, n, recipients, restPrice } from "./run-model";
 
 // The run's non-happy paths, after AI UX Playground's "Eight States": each one leads with the counts, says whether
@@ -21,12 +21,12 @@ import { type RunState, n, recipients, restPrice } from "./run-model";
  * cost nothing: sending is charged per send, not per email (PRD-05), so there is nothing to refund; the retry is one
  * more send, 1 credit, all or nothing (decisions.md "Chưa chốt").
  */
-export function BounceCard({ s, outcome, cost: paid, onDecide }: { s: RunState; outcome?: "retry" | "skip"; cost?: number; onDecide: (retry: boolean) => void }) {
+export function BounceCard({ s, outcome, onDecide }: { s: RunState; outcome?: "retry" | "skip"; onDecide: (retry: boolean) => void }) {
   const balance = useCreditBalance();
   if (outcome === "retry")
     return (
       <Decided ok>
-        <span>Retry the {n(BOUNCES.temporary)} temporary bounces</span> · {plural(paid ?? 0, "credit")} used
+        <span>Retry the {n(BOUNCES.temporary)} temporary bounces</span>
       </Decided>
     );
   if (outcome === "skip") return <Decided ok={false}>{n(BOUNCES.temporary)} temporary bounces not retried</Decided>;
@@ -43,7 +43,7 @@ export function BounceCard({ s, outcome, cost: paid, onDecide }: { s: RunState; 
         </span>
       }
       label={`Sent to ${total - BOUNCES.total} of ${total}, ${BOUNCES.total} bounced`}
-      lead={`${creditsCost(cost)} · bounces aren't charged`}
+      lead={creditsCost(cost)}
       footer={
         <>
           <Button size="sm" variant="ghost" onClick={() => onDecide(false)}>
@@ -93,7 +93,6 @@ export function MailboxCard({ s, fixed, onReconnect }: { s: RunState; fixed?: bo
     <ActionCard
       title="Reconnect your mailbox to continue"
       label="Needs you: reconnect your mailbox"
-      lead="Resuming is free"
       footer={
         <Button size="sm" disabled={busy} onClick={reconnect}>
           {busy && <Spinner data-icon="inline-start" />}
@@ -108,7 +107,7 @@ export function MailboxCard({ s, fixed, onReconnect }: { s: RunState; fixed?: bo
         </AlertTitle>
         <AlertDescription>{AGENT_USER.email} disconnected. Trying again won&apos;t help until it&apos;s reconnected.</AlertDescription>
       </Alert>
-      <p className="text-sm text-pretty text-muted-foreground tabular-nums">
+      <p className="text-sm text-pretty text-subtle-foreground tabular-nums">
         Nothing is lost: the campaign, the list and the {n(total - s.sent)} still to send are kept.
       </p>
     </ActionCard>

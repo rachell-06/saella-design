@@ -228,7 +228,8 @@ Font **Geist** (`next/font`). The UI has three languages: **English, Tiếng Vi�
 | Inside controls | 8 / 12px |
 | Between form fields | 16px |
 | Between blocks on a page | 16px; from `md` 24px (`gap-4 md:gap-6`, following Studio Admin) |
-| Content padding | 16px; from `md` 24px (`p-4 md:p-6`) |
+| Content padding | 16px; from `md` 24px on the sides and bottom, 16px on top under the topbar (`p-4 md:p-6 md:pt-4`, designer 2026-12-01) |
+| Page header → what follows; page tabs → their content | 16px from `md` (designer 2026-12-01): `PageHeader` and `LeadsTabs` take `md:-mb-2` off the 24px block gap; a sticky toolbar's own padding counts in the 16px (Overview, Campaigns) |
 
 **Sizes.**
 
@@ -271,7 +272,7 @@ No glow, no colored shadows. One exception: the agent's start page (`/agent`, be
 |---|---|---|
 | Hover, color change | 150–200ms | `ease-standard` |
 | Opening popover, dialog, sheet | 200–300ms | `ease-emphasized` |
-| Page entrance (each page, once; app-shell `data-enter`) | blocks fade + rise 6px, 320ms, 40ms apart; table rows 260ms, 25ms apart | `ease-emphasized` / `ease-standard` |
+| Page entrance (each page, once; app-shell `data-enter`) | blocks fade + rise 6px, 320ms, 40ms apart; table rows 260ms, 30ms apart; `data-enter-list` items (cards, KPI tiles, settings rows) 260ms, 50ms apart; from the 10th item on together (designer 2026-12-01, after Carbon / Flutter / Aura: 30–100ms) | `ease-emphasized` / `ease-standard` |
 | Loading | skeleton or spinner | |
 
 - Not carried over from the LP: shine sweep on buttons, text scrolling on hover, reveal on scroll, parallax.

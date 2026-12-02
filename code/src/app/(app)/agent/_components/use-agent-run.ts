@@ -30,6 +30,7 @@ import {
   followPrice,
   followSay,
   freshRun,
+  gateSay,
   needsYou,
   n,
   outOfScope,
@@ -39,6 +40,7 @@ import {
   quyNhonPrice,
   recipients,
   restPrice,
+  restSay,
   resultsIn,
   running,
   sendPrice,
@@ -53,6 +55,7 @@ import {
   unlockCost,
   unlockedNow,
   waitingFollow,
+  waitingOk,
 } from "./run-model";
 
 /**
@@ -67,12 +70,12 @@ const charge = (p: Price) => {
   return true;
 };
 
-/** How the user answered a question: a pick or the card's own field (a check pill), or the composer (a bubble). */
+/** How the user answered a question: a pick on its rows (a check pill), or the composer (a bubble). */
 type Via = "pill" | "bubble";
 
 /** The agent's first reply: what it will do, the promise to ask, then why it needs the area and the question. */
 const OPENING =
-  "Happy to help. I'll find hotels that could use your new tiles, write the emails and set up the campaign. I'll check with you before anything costs credits or goes out.\n\nFirst, the area: a focused area gives you closer matches. Where should I look?";
+  "Happy to help. I'll find hotels that could use your new tiles, write the emails and set up the campaign. I'll check with you before anything is unlocked or sent.\n\nFirst, the area: a focused area gives you closer matches. Where should I look?";
 
 /** The demo case for a new job, from `?demo=` on the page (lib/mock/agent-run DEMOS); none on the server. */
 function demoFromUrl(): Demo | null {
@@ -102,7 +105,7 @@ export function useAgentRunState() {
   const back = () => setViewed(null);
   const update =(f: (s: RunState) => RunState) => setS(f);
   const say = (st: RunState, text: string, extra: Partial<Extract<Entry, { t: "say" }>> = {}) => push(st, { t: "say", text, ...extra });
-  const answered = (st: RunState, text: string, via: Via) => push({ ...st, ask: null, dismissed: false }, via === "pill" ? { t: "picked", text } : { t: "user", text });
+  const answered = (st: RunState, text: string, via: Via) => push({ ...st, ask: null }, via === "pill" ? { t: "picked", text } : { t: "user", text });
 
   // One tick at a time: each counter moves on a timer, so the work runs at a readable pace.
   const isRunning = running(s);
@@ -124,7 +127,7 @@ export function useAgentRunState() {
   const hasRun = s.mode === "run";
   useEffect(() => setAgentDockAvailable(hasRun), [hasRun]);
 
-  /** The outreach job begins: the first question (the area) comes up above the composer. The `?demo=` case is read
+  /** The outreach job begins: the agent asks the first question (the area), its options under its words. The `?demo=` case is read
    *  here, so it can be switched between runs without a reload. */
   const beginJob = (st: RunState, cmd: string): RunState =>
     askNext(push({ ...st, mode: "run", job: true, demo: demoFromUrl() }, { t: "user", text: cmd }, { t: "say", text: OPENING }), "scope");
@@ -163,15 +166,15 @@ export function useAgentRunState() {
     if (st.ask !== "unlock") return null;
     if (!all) {
       const k = unlockedNow(st);
-      const kept = push({ ...answered(st, label, via), unlock: "kept" as const }, { t: "work", key: "unlock", result: `Using the ${n(k)} already unlocked · no credits` });
-      return askNext(say(kept, `I'll write to the **${n(k)}** hotels you've already unlocked, so no credits are spent. ${SEQ_WHY}`), "seq");
+      const kept = push({ ...answered(st, label, via), unlock: "kept" as const }, { t: "work", key: "unlock", result: `Using the ${n(k)} already unlocked` });
+      return askNext(say(kept, `I'll write to the **${n(k)}** hotels you've already unlocked. ${SEQ_WHY}`), "seq");
     }
     const cost = unlockCost(st);
     if (!spendCredits(cost, { kind: "unlock", label: `Unlocked ${n(cost)} companies` })) return null;
     return startWork({ ...answered(st, label, via), unlock: "all", credits: st.credits + cost, unlocking: 0 }, "unlock");
   };
 
-  /** A pick on the question card (keys 1/2 or a click). */
+  /** A pick on the question's rows (keys 1/2 or a click). */
   const answer = (q: Ask, value: string, label: string) => {
     if (s.ask !== q) return;
     if (q === "scope") return setS(pickScope(s, value as ScopeKey, label, "pill"));
@@ -183,11 +186,12 @@ export function useAgentRunState() {
   };
 
   /**
-   * Words instead of a pick, from the card's own field (a pill) or the composer once the card is closed (a bubble).
+   * Words instead of a pick, typed in the composer while a question is open ("Or tell me what you want…"): a bubble.
    * Mock: the area and what to write go on with the recommended option (the real agent reads the words); the unlock
    * spends credits, so it only goes ahead on clear words and asks again otherwise.
    */
-  const answerText = (text: string, via: Via) => {
+  const answerText = (text: string) => {
+    const via: Via = "bubble";
     const v = text.trim();
     if (!v || !s.ask) return;
     if (s.ask === "scope") return setS(pickScope(s, QUESTIONS.scope.options[0].value, v, via));
@@ -200,10 +204,10 @@ export function useAgentRunState() {
       const next = pickUnlock(s, all, v, via);
       if (next) return setS(next);
     }
-    // Unclear, or short of credits: the card comes back with the question.
+    // Unclear, or short of credits: the agent asks again, its options under the question.
     setS(
       askNext(
-        say(push(s, via === "pill" ? { t: "picked", text: v } : { t: "user", text: v }), `I want to be sure before spending credits. Should I unlock the **${n(unlockCost(s))}** locked emails, or keep to the **${n(unlockedNow(s))}** already unlocked?`),
+        say(push(s, { t: "user", text: v }), `I want to be sure before unlocking. Should I unlock the **${n(unlockCost(s))}** locked emails, or keep to the **${n(unlockedNow(s))}** already unlocked?`),
         "unlock"
       )
     );
@@ -218,7 +222,7 @@ export function useAgentRunState() {
           ? `I've stopped sending: **${n(cur.sent)}** sent, **${n(recipients(cur) - cur.sent)}** not sent yet. Press Continue when you're ready and I'll send the rest.`
           : cur.credits
             ? "I've stopped, and nothing has been sent. Press Continue whenever you want me to pick up again."
-            : "I've stopped. Nothing has been sent and no credits were used. Press Continue whenever you're ready.";
+            : "I've stopped. Nothing has been sent. Press Continue whenever you're ready.";
       return say({ ...cur, stopped: true }, text);
     });
 
@@ -260,10 +264,14 @@ export function useAgentRunState() {
     setS(afterDay1(st, Date.now(), `OK, I've left them. Day 1 reached **${n(recipients(st) - BOUNCES.total)}** of **${n(recipients(st))}** hotels.`));
   };
 
-  /** The approval before sending Day 1 (PATTERNS 9.4): Send now charges the agent's actions, all or nothing. It covers
-   *  Day 1 only; each follow-up gets its own card once Day 1's results are in. */
-  const decide = (g: Exclude<Gate, null>) => {
+  /**
+   * The approval before sending Day 1 (PATTERNS 9.4): a send button charges the agent's actions, all or nothing, and
+   * says how many go now (`split`: 20 first, or all). It covers Day 1 only; each follow-up gets its own OK once Day 1's
+   * results are in. `said`: the user's words when the decision was typed ("schedule it for Monday").
+   */
+  const decide = (g: Exclude<Gate, null>, split?: Split, said?: string) => {
     if (s.gate) return;
+    const base: RunState = { ...(said ? push(s, { t: "user", text: said }) : s), split: split ?? s.split };
     const markGate = (st: RunState, outcome: Exclude<Gate, null>, sentNow?: number, cost?: number): RunState => {
       const i = st.feed.findLastIndex((e) => e.t === "gate");
       const feed = st.feed.map((e, j) => (j === i && e.t === "gate" ? { ...e, outcome, sentNow, cost } : e));
@@ -271,16 +279,14 @@ export function useAgentRunState() {
     };
     if (g === "now") {
       const p = sendPrice();
-      const count = sendsFirst(s) ? FIRST : recipients(s);
-      if (!charge(p)) return; // the card already says it's short and offers Top up
-      // The collapsed card is the record of the decision (PATTERNS 9.4 "Sau khi quyết"); the send line follows.
-      setS(startWork({ ...markGate(s, "now", count, p.total), gate: "now", credits: s.credits + p.total, sent: 0 }, "send"));
+      const count = sendsFirst(base) ? FIRST : recipients(base);
+      if (!charge(p)) return; // the line under the buttons already says it's short and offers Top up
+      // The decided line is the record of the decision (PATTERNS 9.4 "Sau khi quyết"); the send line follows.
+      setS(startWork({ ...markGate(base, "now", count, p.total), gate: "now", credits: s.credits + p.total, sent: 0 }, "send"));
       return;
     }
-    setS(finishRun({ ...markGate(s, g), gate: g }, Date.now()));
+    setS(finishRun({ ...markGate(base, g), gate: g }, Date.now()));
   };
-
-  const setSplit = (split: Split) => update((cur) => ({ ...cur, split }));
 
   /**
    * A follow-up the agent proposed after Day 1's results (designer 2026-11-26: each one needs its own OK). Approve
@@ -325,12 +331,13 @@ export function useAgentRunState() {
 
   const act = (id: SuggestionId) => {
     if (id === "sendnow") {
-      // Back to the approval: Send now still needs the tick on the card.
-      setS(push({ ...s, gate: null, done: false }, { t: "user", text: "Send it now instead" }, { t: "gate" }));
+      // Back to the approval: the agent says it again, and a send button is still the confirmation.
+      const st: RunState = { ...s, gate: null, done: false };
+      setS(push(st, { t: "user", text: "Send it now instead" }, { t: "say", text: gateSay(st) }, { t: "gate" }));
       return;
     }
     if (id === "rest") {
-      setS(push({ ...s, rest: "ask" }, { t: "user", text: `Send to the other ${n(recipients(s) - FIRST)}` }, { t: "rest" }));
+      setS(push({ ...s, rest: "ask" }, { t: "user", text: `Send to the other ${n(recipients(s) - FIRST)}` }, { t: "say", text: restSay(s) }, { t: "rest" }));
       return;
     }
     if (id === "short")
@@ -444,13 +451,16 @@ export function useAgentRunState() {
     // A page session answers about its page (or says what it can answer), never starts the outreach job unasked.
     if (s.page && !s.job) return setS(pageText(push(s, { t: "user", text: v }), v));
     if (!s.job) return setS(beginJob(s, v));
-    if (s.ask) return answerText(v, "bubble");
+    if (s.ask) return answerText(v);
     const low = v.toLowerCase();
-    // The emails can change until Day 1 goes out; a follow-up after that is changed on its own card (Edit first).
+    // The emails can change until Day 1 goes out; a follow-up after that is changed at its own stop (Edit email).
     const idle = !running(s) && s.campaign && s.gate !== "now";
     if (idle && /short|ngắn/.test(low) && !s.short) return act("short");
     if (idle && /price|giá/.test(low) && !s.noPrice) return act("price");
     if (idle && /test|thử/.test(low)) return act("test");
+    // At the send stop, scheduling and keeping it as a draft are typed, not buttons (Grok style, 2026-12-02).
+    if (waitingOk(s) && /schedul|monday|later|tomorrow|lên lịch|hẹn/.test(low)) return decide("schedule", undefined, v);
+    if (waitingOk(s) && /draft|nháp|don'?t send|hold/.test(low)) return decide("draft", undefined, v);
     if (/stop|dừng/.test(low) && running(s)) return stop();
     if (resultsIn(s)) {
       if (/repl|trả lời/.test(low) && !s.replyDraft) return act("reply");
@@ -479,14 +489,12 @@ export function useAgentRunState() {
     s,
     start,
     answer,
-    answerText,
     reconnect,
     decideBounce,
     stop,
     resume,
     decide,
     decideFollow,
-    setSplit,
     sendRest,
     act,
     undo,

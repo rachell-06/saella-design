@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
 import { toast } from "sonner";
-import { SaellaMini } from "@/components/saella/saella-mini";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -59,9 +58,9 @@ export function chatTitle(run: AgentRun): string | undefined {
 
 /**
  * The header's title as a dropdown of every chat: search on top (titles and the agent's last words), Today / Last 7
- * days / Earlier, each row its title and when; the open chat on a soft brand tint, a dot when it needs the user.
+ * days / Earlier, each row its title and when; the open chat on a grey wash, a dot when it needs the user.
  * Picking one opens it here: the live run back, a past chat as a chat of its own, the rest "Not in this preview."
- * The trigger leads with Saella mini, the agent's icon (designer 2026-12-01).
+ * The trigger is the title alone (designer 2026-12-02: no Saella mini, the sidebar's Agent shows her).
  */
 export function ChatSwitcher({
   run,
@@ -87,7 +86,6 @@ export function ChatSwitcher({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" aria-label={`${title}, switch chat`} className={cn("h-8 max-w-full min-w-0 justify-start gap-1.5 px-2", className)}>
-          <SaellaMini size={18} badge={false} aria-hidden className="size-4.5 shrink-0" />
           <span className="min-w-0 truncate">{title}</span>
           <ChevronDownIcon aria-hidden className="text-muted-foreground" />
         </Button>
@@ -168,7 +166,8 @@ function ChatRow({ row: r, onPick }: { row: Row; onPick: (id: string) => void })
       value={r.id || "live"}
       data-current={r.open || undefined}
       onSelect={() => onPick(r.id)}
-      className="gap-2 rounded-lg px-3 py-2 *:[svg]:hidden data-current:bg-primary-soft data-current:data-selected:bg-primary-soft data-current:data-selected:ring-1 data-current:data-selected:ring-ring data-current:data-selected:ring-inset"
+      // The open chat on a plain grey wash, as Grok's history (designer 2026-12-02: no orange fill or outline).
+      className="gap-2 rounded-lg px-3 py-2 *:[svg]:hidden data-current:bg-muted data-current:font-medium"
     >
       <span className="min-w-0 truncate">{r.title}</span>
       {r.dot && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-brand" />}

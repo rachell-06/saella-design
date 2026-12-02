@@ -608,7 +608,7 @@ export function SocialCampaignsScreen() {
             </EmptyHeader>
           </Empty>
         ) : (
-          <div className="overflow-hidden rounded-card border bg-card">
+          <div data-enter-list className="overflow-hidden rounded-card border bg-card">
             {/* Archived view: only campaigns that have archived posts. */}
             {campaigns
               .filter(

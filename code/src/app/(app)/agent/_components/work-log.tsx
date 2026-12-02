@@ -1,34 +1,29 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
-  BuildingIcon,
   CheckIcon,
-  ChevronDownIcon,
-  CoinsIcon,
-  DatabaseIcon,
-  InboxIcon,
+  ChevronRightIcon,
   LockOpenIcon,
   type LucideIcon,
-  MailCheckIcon,
-  MailIcon,
   PenLineIcon,
   PlayIcon,
   RotateCcwIcon,
-  ScrollTextIcon,
   SearchIcon,
   SendIcon,
   Settings2Icon,
-  SquareIcon,
   UnplugIcon,
 } from "lucide-react";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { closeAgentDetail, openWorkDetail, useAgentDetail, useWorkFocus } from "@/lib/mock/agent-status";
 import { cn } from "@/lib/utils";
-import { type Entry, type RunState, WORK_VERB, type WorkKey, liveLabel, workPhases, workTime, workTools } from "./run-model";
+import { useShowDetail } from "./gate-card";
+import { type Entry, type RunState, WORK_VERB, type WorkKey, liveLabel, workPhases, workTime } from "./run-model";
 
-// The agent's work in the thread: the live loader, the folded work log and the tools it used.
+// The agent's work in the thread: one quiet line per piece of work (Grok, designer 2026-12-02). Its steps and the
+// sources it used open in the detail panel beside the chat (work-panel.tsx), never inline: "Searched for 8s ›".
 
 /** The wave across the 3×3 grid: each cell lights up 90ms after its neighbour, a chevron front driving right. */
 const WAVE = Array.from({ length: 9 }, (_, i) => ((i % 3) + Math.abs(Math.floor(i / 3) - 1)) * 90);
@@ -38,7 +33,7 @@ const WAVE = Array.from({ length: 9 }, (_, i) => ((i % 3) + Math.abs(Math.floor(
  * running through it, in the colour of the text beside it. Calmer than a spinner, and it reads as work, not waiting.
  * Reduced motion: the grid stays still at half strength (the elapsed time beside it still ticks).
  */
-export function PixelLoader({ className }: { className?: string }) {
+function PixelLoader({ className }: { className?: string }) {
   return (
     <span aria-hidden className={cn("grid size-3.5 shrink-0 grid-cols-3 place-content-center gap-px", className)}>
       {WAVE.map((delay, i) => (
@@ -64,96 +59,90 @@ function useElapsed(from: number | undefined, on: boolean) {
 }
 
 /** The settled glyph of each kind of work: what it was, at a glance, once the loader stops. */
-const WORK_ICON: Record<WorkKey, LucideIcon> = { find: SearchIcon, unlock: LockOpenIcon, write: PenLineIcon, setup: Settings2Icon, send: SendIcon, retry: RotateCcwIcon };
+export const WORK_ICON: Record<WorkKey, LucideIcon> = { find: SearchIcon, unlock: LockOpenIcon, write: PenLineIcon, setup: Settings2Icon, send: SendIcon, retry: RotateCcwIcon };
 
-/** The Saella sources and settings a piece of work drew on (run-model workTools), each with its icon. */
-const TOOL_ICON: Record<string, LucideIcon> = {
-  "Company registry": DatabaseIcon,
-  "Email check": MailCheckIcon,
-  "Email unlock": LockOpenIcon,
-  Credits: CoinsIcon,
-  "Company settings": BuildingIcon,
-  "Agent instructions": ScrollTextIcon,
-  Campaigns: MailIcon,
-  "Sending settings": Settings2Icon,
-  "Sender mailbox": InboxIcon,
-};
+/** "Searched for 8s", or what it's doing now. */
+export const workIsLive = (e: Extract<Entry, { t: "work" }>, s: RunState) => !e.result && s.work === e.key;
+export const doneLabel = (e: Extract<Entry, { t: "work" }>) => `${WORK_VERB[e.key]} for ${workTime((e.doneAt ?? e.at ?? 0) - (e.at ?? 0))}`;
 
-/** Rows land one after another: 90ms apart, the first few only, so a long log doesn't trickle. */
-const stagger = (i: number) => ({ animationDelay: `${Math.min(i, 4) * 90}ms` });
-const ROW = "flex min-h-7 items-start gap-2 py-1 animate-in fade-in slide-in-from-bottom-2 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none";
-
-/** How long the log stays open after the work is done, so the result line is seen landing before it folds away. */
-const SETTLE_MS = 1200;
-
-/**
- * The agent's work, folded into one quiet line, after Beautiful UI's Thinking "Steps" (MIT). While it runs: the dot
- * loader, "Working" in a shimmer and the seconds, the log open, its notes landing one by one behind a thin timeline
- * that grows with them, the one running now with a small spinning ring. Once done the loader becomes the work's icon,
- * the label settles to "Searched for 7s", and the log folds closed after a beat; the user can reopen it. Stop and
- * Continue stay at the right of the line. Inside, once done: the tools it used, as compact chips.
- */
-export function WorkLog({ e, s, onStop, onResume }: { e: Extract<Entry, { t: "work" }>; s: RunState; onStop: () => void; onResume: () => void }) {
-  const live = !e.result && s.work === e.key;
-  if (!e.result && !live) return null;
-  return <WorkFold e={e} s={s} live={live} onStop={onStop} onResume={onResume} />;
+/** The panel shows these pieces of work now (on /agent): their line and sources button read as pressed. */
+function useShown(ids: number[], section?: "sources") {
+  const onAgentPage = usePathname() === "/agent";
+  const detail = useAgentDetail();
+  const focus = useWorkFocus();
+  return onAgentPage && detail === "work" && ids.some((id) => focus.ids.includes(id)) && (!section || focus.section === section);
 }
 
-function WorkFold({
-  e,
-  s,
-  live,
-  onStop,
-  onResume,
-}: {
-  e: Extract<Entry, { t: "work" }>;
-  s: RunState;
-  live: boolean;
-  onStop: () => void;
-  onResume: () => void;
-}) {
-  // Open while it runs and for a beat after, then closed, unless the user opened or closed it themselves.
-  const [manual, setManual] = useState<boolean | null>(null);
-  const [settling, setSettling] = useState(false);
-  const [wasLive, setWasLive] = useState(live);
-  if (wasLive !== live) {
-    setWasLive(live);
-    if (!live) setSettling(true);
-  }
-  useEffect(() => {
-    if (!settling) return;
-    const id = window.setTimeout(() => setSettling(false), SETTLE_MS);
-    return () => window.clearTimeout(id);
-  }, [settling]);
-  const open = manual ?? (live || settling);
-  // Reopening replays the rows' entrance; the first open counts too.
-  const [opens, setOpens] = useState(0);
-
-  const { phases, at } = workPhases(s, e.key);
-  const tools = workTools(s, e.key);
-  const done = live ? phases.slice(0, at) : phases;
-  const count = live && e.key !== "write" ? liveLabel(s).count : undefined;
+/**
+ * The agent's work, one quiet line. While it runs: the dot loader, the step it's on in a shimmer and the seconds (Stop
+ * is the composer's). Continue at the right once stopped. Once done the loader becomes the work's icon and the line settles to "Searched for 7s ›". A click opens
+ * the steps in the detail panel (a second click closes it). Paused on an error (the mailbox demo), the line itself says
+ * what broke, in the error tone, so nothing needs opening.
+ */
+export function WorkLog({ e, s, onResume }: { e: Extract<Entry, { t: "work" }>; s: RunState; onResume: () => void }) {
+  const live = workIsLive(e, s);
   const working = live && !s.stopped && !s.halt;
   const elapsed = useElapsed(e.at, working);
+  const show = useShowDetail();
+  const pressed = useShown([e.id]);
+  if (!e.result && !live) return null;
+  const { phases, at } = workPhases(s, e.key);
   const Icon = WORK_ICON[e.key];
+  const broke = live && s.halt === "mailbox";
 
-  // The timeline grows to the rows' height with a soft ease, instead of jumping with each new row.
-  const traceRef = useRef<HTMLDivElement>(null);
-  const [lineH, setLineH] = useState(0);
-  useLayoutEffect(() => {
-    const el = traceRef.current;
-    if (!el) return;
-    const sync = () => setLineH(el.offsetHeight);
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [open]);
+  return (
+    <div className="flex min-h-8 items-center gap-2" aria-live="off">
+      <Hint label={pressed ? "Hide steps" : "Show steps"}>
+        <Button
+          variant="ghost"
+          aria-pressed={pressed}
+          onClick={() => (pressed ? closeAgentDetail() : show(() => openWorkDetail([e.id], "steps")))}
+          className={cn(
+            "group/fold -mx-1.5 h-auto min-w-0 gap-2 rounded-md px-1.5 py-1 text-sm font-normal text-subtle-foreground tabular-nums hover:bg-foreground/5 hover:text-foreground aria-pressed:bg-foreground/5 aria-pressed:text-foreground dark:hover:bg-foreground/5",
+            broke && "text-destructive-soft-foreground hover:text-destructive-soft-foreground"
+          )}
+        >
+          {working ? <PixelLoader className="text-subtle-foreground" /> : broke ? <UnplugIcon aria-hidden /> : <Icon aria-hidden />}
+          {working ? (
+            <span className="flex min-w-0 items-baseline gap-1.5">
+              {/* The step it's on, in a shimmer (it's alive), light grey as Grok's "Thought for 15s" (designer 2026-12-02). */}
+              <span className="shimmer truncate text-subtle-foreground motion-reduce:shimmer-none">{phases[at] ?? "Working"}</span>
+              {elapsed !== undefined && <span>{workTime(elapsed)}</span>}
+            </span>
+          ) : (
+            <span key={live ? "stopped" : "done"} className="truncate animate-in fade-in duration-300 motion-reduce:animate-none">
+              {broke ? `Mailbox disconnected · paused at ${liveLabel(s).count}` : live ? (s.halt ? "Paused" : "Stopped") : doneLabel(e)}
+            </span>
+          )}
+          <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
+        </Button>
+      </Hint>
+      {/* Stop is on the composer (its Send turns into ■ while the agent works; Grok, designer 2026-12-02). */}
+      {live && s.stopped && (
+        <Button variant="outline" size="sm" className="ml-auto" onClick={onResume}>
+          <PlayIcon data-icon="inline-start" />
+          Continue
+        </Button>
+      )}
+    </div>
+  );
+}
 
+/**
+ * The steps of one piece of work, in the detail panel (Grok's "Thoughts" panel): the notes, each with its check, the one
+ * running now with a small spinning ring, a paused error in the error tone, then the result line.
+ * Live while the work runs.
+ */
+export function WorkSteps({ e, s }: { e: Extract<Entry, { t: "work" }>; s: RunState }) {
+  const live = workIsLive(e, s);
+  const working = live && !s.stopped && !s.halt;
+  const { phases, at } = workPhases(s, e.key);
+  const done = live ? phases.slice(0, at) : phases;
+  const count = live && e.key !== "write" ? liveLabel(s).count : undefined;
   const rows: React.ReactNode[] = done.map((p) => (
     <>
-      <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" strokeWidth={2.25} />
-      <span className="text-muted-foreground">{p}</span>
+      <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-subtle-foreground" strokeWidth={2.25} />
+      <span>{p}</span>
     </>
   ));
   if (live && phases[at])
@@ -166,11 +155,10 @@ function WorkFold({
         )}
         <span>
           <span className={cn(working && "shimmer motion-reduce:shimmer-none")}>{phases[at]}</span>
-          {count && <span className="text-muted-foreground"> · {count}</span>}
+          {count && <span className="text-subtle-foreground"> · {count}</span>}
         </span>
       </>
     );
-  // Paused on an error (mailbox demo): the row says what broke and where, in the error tone.
   if (live && s.halt === "mailbox")
     rows.push(
       <>
@@ -181,100 +169,19 @@ function WorkFold({
   if (e.result)
     rows.push(
       <>
-        <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" strokeWidth={2.25} />
+        <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-subtle-foreground" strokeWidth={2.25} />
         <span className="sr-only">Done: </span>
         <span>{e.result}</span>
       </>
     );
-
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={(o) => {
-        setManual(o);
-        if (o) setOpens((k) => k + 1);
-      }}
-      className="flex flex-col"
-    >
-      <div className="flex min-h-8 items-center gap-2" aria-live="off">
-        <Hint label={open ? "Collapse" : "Expand"}>
-          <CollapsibleTrigger className="group/fold -mx-1.5 flex w-fit items-center gap-2 rounded-md px-1.5 py-1 text-sm text-muted-foreground transition-colors duration-150 ease-standard outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring tabular-nums motion-reduce:transition-none">
-            {working ? <PixelLoader className="text-foreground" /> : <Icon aria-hidden className="size-4 shrink-0" />}
-            {working ? (
-              <span className="flex items-baseline gap-1.5">
-                {/* The shimmer says it's alive, the seconds say for how long. */}
-                <span className="shimmer font-medium text-foreground motion-reduce:shimmer-none">Working</span>
-                {elapsed !== undefined && <span>{workTime(elapsed)}</span>}
-              </span>
-            ) : (
-              <span key={live ? "stopped" : "done"} className="animate-in fade-in duration-300 motion-reduce:animate-none">
-                {live ? (s.halt ? "Paused" : "Stopped") : `${WORK_VERB[e.key]} for ${workTime((e.doneAt ?? e.at ?? 0) - (e.at ?? 0))}`}
-              </span>
-            )}
-            <ChevronDownIcon
-              aria-hidden
-              className="size-3.5 shrink-0 transition-transform duration-300 ease-emphasized group-aria-expanded/fold:rotate-180 motion-reduce:transition-none"
-            />
-          </CollapsibleTrigger>
-        </Hint>
-        {/* The unlock is one purchase, all or nothing: no Stop. */}
-        {live && !s.stopped && !s.halt && e.key !== "unlock" && (
-          <Button variant="ghost" size="sm" className="ml-auto text-muted-foreground" onClick={onStop}>
-            <SquareIcon data-icon="inline-start" />
-            Stop
-          </Button>
-        )}
-        {live && s.stopped && (
-          <Button variant="outline" size="sm" className="ml-auto" onClick={onResume}>
-            <PlayIcon data-icon="inline-start" />
-            Continue
-          </Button>
-        )}
-      </div>
-      <CollapsibleContent className="min-w-0 overflow-hidden duration-300 ease-emphasized [--radix-accordion-content-height:var(--radix-collapsible-content-height)] data-open:animate-accordion-down data-closed:animate-accordion-up motion-reduce:animate-none">
-        <div className="relative ml-2 pl-4">
-          {/* The timeline, under the header's glyph. */}
-          <span
-            aria-hidden
-            className="absolute top-0 left-0 w-px bg-border transition-[height] duration-500 ease-emphasized motion-reduce:transition-none"
-            style={{ height: Math.max(0, lineH - 6) }}
-          />
-          <div ref={traceRef} key={opens} className="flex flex-col py-0.5 text-sm tabular-nums">
-            {rows.map((r, i) => (
-              <p key={i === rows.length - 1 && e.result ? "result" : i} className={ROW} style={stagger(i)}>
-                {r}
-              </p>
-            ))}
-            {/* What it drew on, only once done, so the live log stays about the work. */}
-            {e.result && tools.length > 0 && <ToolChips tools={tools} />}
-          </div>
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+    <ol className="flex flex-col text-sm tabular-nums">
+      {rows.map((r, i) => (
+        <li key={i} className="flex min-h-7 items-start gap-2 py-1">
+          {r}
+        </li>
+      ))}
+    </ol>
   );
 }
 
-/**
- * The Saella sources and settings a piece of work used, after Beautiful UI's ToolChips (MIT): compact neutral chips,
- * each with its icon, popping in one after another. Not the notes again: what they came from.
- */
-function ToolChips({ tools }: { tools: string[] }) {
-  return (
-    <div className="mt-1 mb-1 flex flex-wrap items-center gap-1.5 pl-6">
-      <span className="sr-only">Used: </span>
-      {tools.map((t, i) => {
-        const Icon = TOOL_ICON[t];
-        return (
-          <span
-            key={t}
-            className="inline-flex h-6 items-center gap-1 rounded-md bg-card px-1.5 text-xs text-muted-foreground ring-1 ring-border animate-in fade-in zoom-in-95 fill-mode-backwards duration-200 ease-emphasized motion-reduce:animate-none"
-            style={{ animationDelay: `${120 + i * 80}ms` }}
-          >
-            {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}
-            {t}
-          </span>
-        );
-      })}
-    </div>
-  );
-}

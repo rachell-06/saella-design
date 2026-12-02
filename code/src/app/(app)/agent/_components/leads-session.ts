@@ -6,7 +6,7 @@ import { type RunState, askNext, freshRun, n, push } from "./run-model";
 
 // The Leads session (PATTERNS 9.20): "Run with agent" on a Leads tab starts a new chat in the agent dock, from what the
 // tab shows. The user's first message is written from the context ("Help me with the 3 companies I selected"); the
-// agent answers in one line and asks which task with the options card (Apollo's AI Assistant). Results come back as
+// agent answers in one line that asks which task, the tasks as rows under it (Apollo's AI Assistant). Results come back as
 // cards in the chat, not as changes to the table. It is the same run as /agent (one thread, one dock): a run with
 // `leads` set and no outreach job. Pure helpers, like run-model.ts; the hook (use-agent-run.ts) does what spends or
 // changes data (the unlock, the clean-up).
@@ -97,7 +97,7 @@ export function leadsOptions(ctx: LeadsContext, unlocked: ReadonlySet<string>, u
   return list.map((o) => (o === rec ? { ...o, recommended: true } : o));
 }
 
-/** A new session: the user's words, the agent's line, and the options card above the composer. */
+/** A new session: the user's words, then the agent's line with the options under it. */
 export function startLeads(ctx: LeadsContext): RunState {
   const title = openingAsk(ctx);
   const st: RunState = { ...freshRun(), mode: "run", startedAt: Date.now(), leads: { ctx, title, awaiting: null } };
@@ -114,12 +114,11 @@ export function runLeadsTask(st: RunState, task: LeadsTask): RunState {
   if (!ctx) return s;
   const unlocked = readUnlocked();
   const blocked = leadsOptions(ctx, unlocked, readSessionUpload()).find((o) => o.value === task)?.blocked;
-  if (blocked) return askNext(say(s, `${blocked}, then ask me again. Or pick another task.`), "leads");
+  if (blocked) return askNext(say(s, `${blocked}, then ask me again. Which other task should I do?`), "leads");
 
   // Ready descriptions to pick (designer 2026-11-30: picking the recommended task shouldn't mean typing); own words
-  // still work, through "Something else…" or the composer.
-  if (task === "describe")
-    return askNext(awaiting(say(s, "Who should I look for? Pick one, or tell me in your own words."), "describe"), "leadsWho");
+  // still work, typed in the composer.
+  if (task === "describe") return askNext(awaiting(say(s, "Who should I look for?"), "describe"), "leadsWho");
 
   if (task === "email") {
     const sel = pick(ctx.selected);
@@ -211,7 +210,7 @@ function describe(s: RunState, text: string): RunState {
 }
 
 /**
- * The user's own words in a Leads session (the card's "Something else…", or the composer), after their bubble is in.
+ * The user's own words in a Leads session (typed in the composer), after their bubble is in.
  * Mock: plain keywords pick the task; a sentence that reads as filters is a description; anything else brings the
  * options back.
  */

@@ -300,7 +300,7 @@ export function OverviewScreen() {
         onValueChange={(v) => setParam({ view: v === "campaign" ? null : v })}
         // Pulled up to the header (designer 2026-12-01: too much space between them): the page gap plus the toolbar's own
         // padding read as a gap of their own.
-        className="-mt-3 gap-2 md:-mt-4 md:gap-4"
+        className="-mt-3 gap-2 md:-mt-2 md:gap-2"
       >
       {/* Toolbar (live app): view tabs on the left, aligned with the filters on the right. It stays at the top while the
           views scroll under it (designer 2026-12-01: switching tabs no longer means scrolling back up). Its line spans the content column, flush with the cards. Was: full bleed to
@@ -376,7 +376,7 @@ export function OverviewScreen() {
       </div>
 
       {/* Keyed by the view so switching tabs plays the panel's entrance (TabsContent). */}
-      <TabsContent key={view} value={view} className="flex flex-col gap-4 text-base md:gap-6">
+      <TabsContent key={view} value={view} data-enter-list className="flex flex-col gap-4 text-base md:gap-6">
       {failed ? (
         <Alert variant="destructive">
           <CircleAlertIcon />

@@ -24,7 +24,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Hint } from "@/components/saella/hint";
-import { SaellaMini } from "@/components/saella/saella-mini";
 import { TextHighlight } from "@/components/saella/text-highlight";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -376,8 +375,8 @@ export function TaskList({
 
   const header = (
     <div className="relative flex h-12 shrink-0 items-center gap-1 pr-2 pl-4">
-      <SaellaMini size={20} badge={false} aria-hidden className="shrink-0" />
-      <h2 className="min-w-0 flex-1 truncate pl-1.5 text-lg font-medium tracking-title">Agent</h2>
+      {/* No Saella mini here (designer 2026-12-02): the sidebar's Agent already shows her; one icon, not three. */}
+      <h2 className="min-w-0 flex-1 truncate text-lg font-medium tracking-title">Agent</h2>
       {sorted.length >= SEARCH_FROM && !searching && (
         <Hint label="Search chats">
           <Button

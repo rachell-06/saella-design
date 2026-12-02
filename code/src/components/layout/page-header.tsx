@@ -33,8 +33,10 @@ export function PageHeader({
   children,
 }: PageHeaderProps) {
   useTopbarCrumbs(breadcrumbs);
+  // md:-mb-2: 16px to whatever follows (tabs, toolbar, first card) instead of the page's 24px block gap
+  // (designer 2026-12-01, DESIGN.md "Spacing").
   return (
-    <header className="flex flex-col gap-3">
+    <header className="flex flex-col gap-3 md:-mb-2">
       <div className={cn("flex flex-wrap justify-between gap-4", centerActions ? "items-center" : "items-start")}>
         <div className="flex min-w-0 flex-col gap-1">
           {/* 24px medium, an app title (not a landing page's 30px). */}

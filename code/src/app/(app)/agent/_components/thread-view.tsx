@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { CheckIcon, CopyIcon, CornerDownLeftIcon, PencilLineIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, CornerDownRightIcon, PencilLineIcon, RotateCcwIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 import { toast } from "sonner";
 import { splitMentions, mentionTokens } from "@/components/features/agent-chat/prompt-menu";
 import { Hint } from "@/components/saella/hint";
@@ -20,19 +20,18 @@ import {
 } from "@/components/ui/message-scroller";
 import { QUESTIONS } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
-import { ChoiceShell } from "./choice-card";
-import { SourceChips } from "./context-cards";
+import { ChoiceRows, SUGGEST_LIST, SUGGEST_RISE, SUGGEST_ROW } from "./choice-card";
 import { FollowUpCard, GateCard, QuyNhonCard, RestCard, UnlockAsk } from "./gate-card";
 import { BounceCard, MailboxCard } from "./issue-cards";
 import { BatchCard, CleanCard, CompaniesCard, LeadsAsk, LeadsUnlockCard, LeadsWhoAsk } from "./leads-cards";
 import { PageCard, PageFollowView } from "./page-cards";
 import { PointsLine, ReplyCard, ResultCardView } from "./result-cards";
 import { AGENT_MENUS } from "./prompt-menus";
-import { ASK_ORDER, type AltRow, type Entry, suggestions } from "./run-model";
+import { type AltRow, type Entry, suggestions } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
 import { WorkLog } from "./work-log";
 
-/** The readable column the thread, the question card and the composer share (Claude, Unify: ~720px of text). */
+/** The readable column the thread and the composer share (Claude, Unify: ~720px of text). */
 export const COLUMN = "mx-auto w-full max-w-3xl px-6";
 
 /** The same column in the dock beside other pages (~420px). */
@@ -50,13 +49,16 @@ export const FLOAT_COMPOSER =
 // shows what it made as a card, then asks the next. Apollo's colour and weight: the agent's work is folded into one
 // quiet "› Searched for 7s" line (open with live notes while it runs), its reply is the hero (plain text, bold leads,
 // numbered lists), and almost everything is neutral; colour is only the one primary action, the live spinner and
-// small status pills. Hierarchy (PATTERNS 9.19 "Thứ bậc"): what needs the user (ActionCard), what the agent made
-// (result cards: hairline, icon tile, one Open action), what it did (the fold). Answered choices are small neutral
-// check pills on the user's side. Turns sit far apart, the parts of a turn close together.
+// small status pills. Grok's restraint (boss feedback 2026-12-02): a question is the last sentence of the agent's words
+// with its options as ↳ rows under them, a send stop is one sentence and its buttons; no card above the composer, no
+// step bar. Hierarchy (PATTERNS 9.19 "Thứ bậc"): what needs the user, what the agent made (part of its message: a bold
+// title, a frameless table or rows, "Open … →"), what it did (one line; its steps and sources open in the panel beside
+// the chat). Answered choices are the user's plain bubble. One rhythm (designer 2026-12-02): 16px between the
+// blocks of a turn, 28px between turns.
 /**
- * `footer` (the step tracker, the question card and the composer) floats over the bottom of the thread (Gemini): the
- * thread scrolls behind it, keeps room under its last message for it (its height, measured), and fades out under it
- * (the viewport's scroll-fade mask, as tall as the stack). The scroll-to-latest button sits centred just above it.
+ * `footer` (the composer and its note) floats over the bottom of the thread (Gemini): the thread scrolls behind it,
+ * keeps room under its last message for it (its height, measured), and fades out under it (the viewport's
+ * scroll-fade mask, as tall as the stack). The scroll-to-latest button sits centred just above it.
  */
 export function ThreadView({
   run,
@@ -77,22 +79,43 @@ export function ThreadView({
   // Follow-ups go under the agent's latest words only, while they are the end of the thread (the closing line aside).
   const lastSay = s.feed.findLastIndex((e) => e.t === "say");
   const followId = !readOnly && lastSay >= 0 && s.feed.slice(lastSay + 1).every((e) => e.t === "closing") ? s.feed[lastSay].id : undefined;
+  // An open question's options go under the agent's latest words, the ones that asked it (an out-of-scope answer after
+  // them has its own rows and leaves them where they are).
+  const askId = !readOnly && s.mode === "run" && s.ask && lastSay >= 0 ? s.feed[lastSay].id : undefined;
+  // The agent's latest answer keeps its icon row shown; older ones show it on hover.
+  const latestId = s.feed.findLast((e) => e.t === "say" || e.t === "oos")?.id;
   // No "↳ next move" rows under the thread (designer 2026-11-27): the user asks in the composer instead. Only an
   // out-of-scope answer still lists what Saella can do (RowList below).
   return (
     <MessageScrollerProvider autoScroll>
       <MessageScroller className="relative min-h-0 flex-1 [--stack-h:0px]">
         <MessageScrollerViewport className="scroll-pb-[calc(var(--stack-h)+1rem)] [--scroll-fade-b-size:calc(var(--stack-h)+1.5rem)]">
-          <MessageScrollerContent className={`${column} @container gap-3 pt-6 pb-[calc(var(--stack-h)+2.5rem)]`}>
+          <MessageScrollerContent className={`${column} @container gap-4 [--foreground:var(--foreground-strong)] pt-6 pb-[calc(var(--stack-h)+2rem)]`}>
             {s.feed.map((e, i) => {
               const prev = s.feed[i - 1];
               const mine = e.t === "user" || e.t === "picked";
-              // A new turn of the user's gets room above it; a pill right under the user's own words stays close.
-              const turn = mine && i > 0 && !(e.t === "picked" && prev?.t === "user");
-              // Turns sit well apart (Beautiful UI's chat: a clear gap before each new ask), the parts of a turn close.
+              const prevMine = prev?.t === "user" || prev?.t === "picked";
+              // A pill right under the user's own words stays close; otherwise a change of speaker is a new turn.
+              const close = e.t === "picked" && prev?.t === "user";
+              const turn = i > 0 && !close && mine !== prevMine;
+              // One rhythm (designer 2026-12-02, measured): 16px between the blocks of a turn (the list's gap), 28px
+              // between turns, 8px between the user's words and their pick.
               return (
-                <MessageScrollerItem key={e.id} messageId={String(e.id)} scrollAnchor={mine} className={cn("[content-visibility:visible]", turn && "mt-8", e.t === "picked" && !turn && i > 0 && "-mt-1")}>
-                  <EntryView e={e} run={run} live={e.id === lastGate && !s.gate} follow={e.id === followId} readOnly={readOnly} />
+                <MessageScrollerItem
+                  key={e.id}
+                  messageId={String(e.id)}
+                  scrollAnchor={mine}
+                  className={cn("[content-visibility:visible]", turn && "mt-3", close && "-mt-2")}
+                >
+                  <EntryView
+                    e={e}
+                    run={run}
+                    live={e.id === lastGate && !s.gate}
+                    follow={e.id === followId}
+                    ask={e.id === askId}
+                    latest={e.id === latestId}
+                    readOnly={readOnly}
+                  />
                 </MessageScrollerItem>
               );
             })}
@@ -109,7 +132,7 @@ export function ThreadView({
         {footer && (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-[calc(var(--stack-h)+4rem)] bg-linear-to-t from-(--thread-ground) from-45% via-(--thread-ground)/85 via-65% to-transparent [--thread-ground:color-mix(in_oklch,var(--muted)_60%,var(--background))]"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-[calc(var(--stack-h)+2rem)] bg-linear-to-t from-(--thread-ground) from-45% via-(--thread-ground)/85 via-65% to-transparent [--thread-ground:var(--background)]"
           />
         )}
         {footer && <FloatingStack className={cn(column, footerClassName)}>{footer}</FloatingStack>}
@@ -165,34 +188,31 @@ type FollowUp = {
 };
 
 /**
- * Follow-ups under the agent's latest words, after Beautiful UI's StreamingText (MIT): plain rows split by hairlines,
- * each with a return arrow, fading up one after another once the words have finished. Also the "what I can do instead"
- * rows under an out-of-scope answer.
+ * Follow-ups under the agent's latest words (Grok's suggestions): light ↳ rows, fading up one after another once the
+ * words have finished; the same rows as a question's options (choice-card ChoiceRows). Also the "what I can do
+ * instead" rows under an out-of-scope answer.
  */
 function FollowUps({ rows, label = "Follow-ups" }: { rows: FollowUp[]; label?: string }) {
-  const cls =
-    "h-auto min-h-9 w-full justify-start gap-2 rounded-md px-2 py-2 text-left font-normal whitespace-normal hover:bg-foreground/5 dark:hover:bg-foreground/5";
   return (
-    <ul aria-label={label} className="-mx-2 flex flex-col">
+    <section aria-label={label} className="mt-2 flex flex-col gap-2">
+      {/* A small heading over the hairline list, as Mobbin's agent (designer 2026-12-02). */}
+      <h3 className="text-sm font-medium">{label}</h3>
+    <ul className={SUGGEST_LIST}>
       {rows.map((r, i) => {
         const inner = (
           <>
-            <CornerDownLeftIcon className="text-muted-foreground" aria-hidden />
+            <CornerDownRightIcon aria-hidden />
             {r.text}
           </>
         );
         return (
-          <li
-            key={r.key}
-            className="border-b border-border/70 py-px animate-in fade-in slide-in-from-bottom-2 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none"
-            style={{ animationDelay: `${i * 90}ms` }}
-          >
+          <li key={r.key} className={SUGGEST_RISE} style={{ animationDelay: `${i * 90}ms` }}>
             {r.href ? (
-              <Button variant="ghost" className={cls} asChild>
+              <Button variant="ghost" className={cn(SUGGEST_ROW, FOLLOW_TONE)} asChild>
                 <Link href={r.href}>{inner}</Link>
               </Button>
             ) : (
-              <Button variant="ghost" className={cls} onClick={r.prefill ? () => composeInChat(r.text) : r.onClick} disabled={r.disabled}>
+              <Button variant="ghost" className={cn(SUGGEST_ROW, FOLLOW_TONE)} onClick={r.prefill ? () => composeInChat(r.text) : r.onClick} disabled={r.disabled}>
                 {inner}
               </Button>
             )}
@@ -200,8 +220,12 @@ function FollowUps({ rows, label = "Follow-ups" }: { rows: FollowUp[]; label?: s
         );
       })}
     </ul>
+    </section>
   );
 }
+
+/** A follow-up's words: black, as Grok's suggestions (designer 2026-12-02); only the arrow is grey. */
+const FOLLOW_TONE = "text-foreground";
 
 /** What the run can do next from here (run-model suggestions): each one a step it takes at once. */
 function nextSteps(run: AgentRun): FollowUp[] {
@@ -217,13 +241,14 @@ function altRows(rows: AltRow[], run: AgentRun): FollowUp[] {
   });
 }
 
-/** Bold runs inside a line: the key number in **bold**. */
+/** The **marked** runs inside a line read as plain text (designer 2026-12-02: no bold in the agent's sentences, only
+ *  titles are bold, as Grok); numbers keep even figures. */
 function Inline({ text }: { text: string }) {
   return text.split(/(\*\*[^*]+\*\*)/).map((part, i) =>
     part.startsWith("**") ? (
-      <strong key={i} className="font-semibold tabular-nums">
+      <span key={i} className="tabular-nums">
         {part.slice(2, -2)}
-      </strong>
+      </span>
     ) : (
       part
     )
@@ -232,17 +257,17 @@ function Inline({ text }: { text: string }) {
 
 /**
  * The agent's words (Apollo): plain body text at full contrast, the key number or lead in **bold**, a blank line
- * between paragraphs. A paragraph whose lines start "1. ", "2. "… is a numbered list (options, steps). `cite` goes
- * right after the first sentence.
+ * between paragraphs. A paragraph whose lines start "1. ", "2. "… is a numbered list (options, steps). Sources aren't
+ * cited in the sentence: the work line above it opens them (the Steps panel).
  */
-function Rich({ text, tail, cite }: { text: string; tail?: React.ReactNode; cite?: React.ReactNode }) {
+function Rich({ text, tail }: { text: string; tail?: React.ReactNode }) {
   const paras = text.split("\n\n");
   return paras.map((para, k) => {
     const end = k === paras.length - 1 ? tail : null;
     const lines = para.split("\n");
     if (lines.length > 1 && lines.every((l) => /^\d+\.\s/.test(l)))
       return (
-        <ol key={k} className="flex list-decimal flex-col gap-1.5 pl-5 marker:text-muted-foreground">
+        <ol key={k} className="flex list-decimal flex-col gap-1.5 pl-5 marker:text-foreground">
           {lines.map((l, i) => (
             <li key={i} className="pl-1">
               <Inline text={l.replace(/^\d+\.\s/, "")} />
@@ -251,18 +276,6 @@ function Rich({ text, tail, cite }: { text: string; tail?: React.ReactNode; cite
           ))}
         </ol>
       );
-    const stop = k === 0 && cite ? /[.!?](?=\s)/.exec(para) : null;
-    if (stop) {
-      const cut = stop.index + 1;
-      return (
-        <p key={k}>
-          <Inline text={para.slice(0, cut)} />
-          {cite}
-          <Inline text={para.slice(cut)} />
-          {end}
-        </p>
-      );
-    }
     return (
       <p key={k}>
         <Inline text={para} />
@@ -296,8 +309,8 @@ export function useStream(text: string, at?: number) {
   return Math.min(count, text.length);
 }
 
-function StreamRich({ text, count, cite }: { text: string; count: number; cite?: React.ReactNode }) {
-  if (count >= text.length) return <Rich text={text} cite={cite} />;
+function StreamRich({ text, count }: { text: string; count: number }) {
+  if (count >= text.length) return <Rich text={text} />;
   const shown = text.slice(0, count);
   const split = Math.max(0, shown.length - STREAM_TAIL);
   // A **bold** run cut in half by the stream: close it for now so the markers never show.
@@ -312,25 +325,38 @@ function StreamRich({ text, count, cite }: { text: string; count: number; cite?:
     <>
       <span className="sr-only">{text}</span>
       <div aria-hidden className="contents">
-        <Rich text={balance(shown.slice(0, split))} tail={tail} cite={cite} />
+        <Rich text={balance(shown.slice(0, split))} tail={tail} />
       </div>
     </>
   );
 }
 
 /**
- * One say line in full, after Beautiful UI's StreamingText (MIT): the answer streams with its source chip in place;
- * once it has landed, what it points to, Undo, the actions row and (on the latest words only) the follow-ups.
+ * One say line in full, after Beautiful UI's StreamingText (MIT): the answer streams in; once it has landed, what it
+ * points to, Undo, the row under it (the sources of the work it follows, then Copy, Good, Bad, Retry) and, on the
+ * latest words only, the open question's options (`ask`) or the follow-ups. The row sits above the options, as in Grok.
  */
-function SayBlock({ e, run, follow }: { e: Extract<Entry, { t: "say" }>; run: AgentRun; follow: boolean }) {
+function SayBlock({
+  e,
+  run,
+  follow,
+  ask,
+  latest,
+}: {
+  e: Extract<Entry, { t: "say" }>;
+  run: AgentRun;
+  follow: boolean;
+  ask: boolean;
+  latest: boolean;
+}) {
   const count = useStream(e.text, e.at);
   const done = count >= e.text.length;
   const rows = follow && done ? nextSteps(run) : [];
   const after = "animate-in fade-in duration-300 motion-reduce:animate-none";
   return (
     <>
-      <div className="flex flex-col gap-2.5 leading-relaxed">
-        <StreamRich text={e.text} count={count} cite={e.src?.length ? <SourceChips src={e.src} s={run.s} /> : undefined} />
+      <div className="flex flex-col gap-3 text-base leading-7">
+        <StreamRich text={e.text} count={count} />
       </div>
       {done && e.points && (
         <div className={after}>
@@ -342,7 +368,8 @@ function SayBlock({ e, run, follow }: { e: Extract<Entry, { t: "say" }>; run: Ag
           Undo
         </Button>
       )}
-      <MessageActions text={e.text} at={e.at} ready={done} />
+      <MessageActions text={e.text} ready={done} latest={latest && !ask} />
+      {ask && done && <AskOptions run={run} />}
       {rows.length > 0 && <FollowUps rows={rows} />}
     </>
   );
@@ -379,12 +406,6 @@ function ago(at: number, now: number) {
   return `${h} h ago`;
 }
 
-/** The quiet line under the floating composer (Gemini's "Gemini can make mistakes"), designer 2026-11-27. */
-export function ComposerNote() {
-  // One line even in the dock (designer 2026-11-30).
-  return <p className="truncate text-center text-xs text-muted-foreground">Can make mistakes. Asks before spending or sending.</p>;
-}
-
 /** "Edit" on a message of the user's: puts its words back in the chat's composer (the page's or the dock's). */
 const COMPOSE_EVENT = "saella:agent-compose";
 export const composeInChat = (text: string) => window.dispatchEvent(new CustomEvent(COMPOSE_EVENT, { detail: text }));
@@ -396,15 +417,17 @@ export function useComposeInChat(setText: (text: string) => void) {
   }, [setText]);
 }
 
-/** The small icon buttons under a message (Beautiful UI's action row, MIT): quiet until hovered, a faint wash on the
- *  thread's grey ground (the ghost hover is the ground's own grey), 14px icons at a lighter stroke. */
+/** The small icon buttons under a message (Grok's row under an answer): muted, a faint wash on hover (the thread's grey
+ *  ground), 16px icons at a lighter stroke. */
 const ACTION_BTN =
-  "size-6 rounded-md text-muted-foreground hover:bg-foreground/5 hover:text-foreground aria-pressed:bg-foreground/5 aria-pressed:text-foreground dark:hover:bg-foreground/5 [&_svg]:stroke-[1.75] [&_svg:not([class*='size-'])]:size-3.5";
-const ACTION_ROW = "flex h-6 items-center gap-0.5 opacity-0 transition-opacity duration-150 ease-standard group-hover/msg:opacity-100 focus-within:opacity-100 motion-reduce:transition-none";
+  "size-7 rounded-md text-subtle-foreground hover:bg-foreground/5 hover:text-foreground aria-pressed:bg-foreground/5 aria-pressed:text-foreground dark:hover:bg-foreground/5 [&_svg]:stroke-[1.75] [&_svg:not([class*='size-'])]:size-4";
+/** Shown on hover or keyboard focus within the message. */
+const ON_HOVER = "opacity-0 transition-opacity duration-150 ease-standard group-hover/msg:opacity-100 focus-within:opacity-100 motion-reduce:transition-none";
 
 /**
  * Under a message of the user's (Apollo): when it was sent, Copy, and Edit, which puts the words back in the composer to
- * change and send again. Right-aligned under the bubble, shown on hover or keyboard focus, keeping its space.
+ * change and send again. Right-aligned under the bubble, shown on hover or keyboard focus, over the gap before the next
+ * turn (it takes no room of its own).
  */
 function UserActions({ text, at, editable }: { text: string; at?: number; editable: boolean }) {
   const now = useNow();
@@ -417,8 +440,8 @@ function UserActions({ text, at, editable }: { text: string; at?: number; editab
     }
   };
   return (
-    <div className={cn(ACTION_ROW, "-mt-1 justify-end")}>
-      {at !== undefined && now > 0 && <span className="mr-1 text-xs text-muted-foreground tabular-nums">{ago(at, now)}</span>}
+    <div className={cn(ON_HOVER, "absolute top-full right-0 z-[1] mt-0.5 flex h-7 items-center gap-0.5")}>
+      {at !== undefined && now > 0 && <span className="mr-1 text-xs text-subtle-foreground tabular-nums">{ago(at, now)}</span>}
       <Hint label="Copy">
         <Button variant="ghost" size="icon-xs" className={ACTION_BTN} aria-label="Copy message" onClick={copy}>
           <CopyIcon />
@@ -436,13 +459,13 @@ function UserActions({ text, at, editable }: { text: string; at?: number; editab
 }
 
 /**
- * Under an agent text turn (Apollo, Beautiful UI's StreamingText): Copy, Good response, Bad response and when it was
- * said. Shown on hover or keyboard focus within the message, and only once the words have finished streaming; the row
- * keeps its space so nothing jumps. A rating keeps it shown. Mock only.
+ * Under the agent's answer (Grok): the sources of the work it follows (always shown), then Copy, Good response, Bad
+ * response and Retry. Shown on the latest answer; on older ones on hover or keyboard focus within the message, and then,
+ * with no sources to show, over the gap under the message instead of keeping a blank line of its own. Only once the
+ * words have finished streaming. A rating keeps it shown. Mock: the rating stays here, Retry isn't wired.
  */
-function MessageActions({ text, at, ready = true }: { text: string; at?: number; ready?: boolean }) {
+function MessageActions({ text, ready = true, latest = false, sources }: { text: string; ready?: boolean; latest?: boolean; sources?: React.ReactNode }) {
   const [rating, setRating] = useState<"up" | "down" | null>(null);
-  const now = useNow();
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text.replace(/\*\*/g, ""));
@@ -453,23 +476,30 @@ function MessageActions({ text, at, ready = true }: { text: string; at?: number;
   };
   const rate = (r: "up" | "down") => setRating((cur) => (cur === r ? null : r));
   return (
-    <div className={cn(ACTION_ROW, "-mt-1 -ml-1", rating && "opacity-100", !ready && "invisible")}>
-      <Hint label="Copy">
-        <Button variant="ghost" size="icon-xs" className={ACTION_BTN} aria-label="Copy" onClick={copy}>
-          <CopyIcon />
-        </Button>
-      </Hint>
-      <Hint label="Good response">
-        <Button variant="ghost" size="icon-xs" className={ACTION_BTN} aria-label="Good response" aria-pressed={rating === "up"} onClick={() => rate("up")}>
-          <ThumbsUpIcon className={cn(rating === "up" && "fill-current")} />
-        </Button>
-      </Hint>
-      <Hint label="Bad response">
-        <Button variant="ghost" size="icon-xs" className={ACTION_BTN} aria-label="Bad response" aria-pressed={rating === "down"} onClick={() => rate("down")}>
-          <ThumbsDownIcon className={cn(rating === "down" && "fill-current")} />
-        </Button>
-      </Hint>
-      {at !== undefined && now > 0 && <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">{ago(at, now)}</span>}
+    <div className={cn("-ml-1.5 flex h-7 items-center gap-1", !latest && !sources && "absolute top-full left-0 z-[1] mt-0.5", !ready && "invisible")}>
+      {sources}
+      <div className={cn("flex items-center gap-0.5", !latest && !rating && ON_HOVER)}>
+        <Hint label="Copy">
+          <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Copy" onClick={copy}>
+            <CopyIcon />
+          </Button>
+        </Hint>
+        <Hint label="Good response">
+          <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Good response" aria-pressed={rating === "up"} onClick={() => rate("up")}>
+            <ThumbsUpIcon className={cn(rating === "up" && "fill-current")} />
+          </Button>
+        </Hint>
+        <Hint label="Bad response">
+          <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Bad response" aria-pressed={rating === "down"} onClick={() => rate("down")}>
+            <ThumbsDownIcon className={cn(rating === "down" && "fill-current")} />
+          </Button>
+        </Hint>
+        <Hint label="Retry">
+          <Button variant="ghost" size="icon-sm" className={ACTION_BTN} aria-label="Retry" onClick={() => toast("Not in this preview.")}>
+            <RotateCcwIcon />
+          </Button>
+        </Hint>
+      </div>
     </div>
   );
 }
@@ -489,11 +519,12 @@ function MentionText({ text }: { text: string }) {
 }
 
 /**
- * The user's words (Beautiful UI's chat, MIT): a right-aligned bubble with room on its left, a hairline edge; Saella's
- * colour rule stays: the light primary tint, the same for typed messages and answered choices (designer 2026-11-27).
+ * The user's words (Beautiful UI's chat, MIT): a right-aligned bubble with room on its left, no edge, on a light
+ * neutral grey as Grok's (designer 2026-12-02; was the light primary tint), the same for typed messages and answered
+ * choices.
  */
-const USER_BUBBLE =
-  "*:data-[slot=bubble-content]:bg-[color-mix(in_srgb,var(--primary-subtle)_70%,var(--card))] *:data-[slot=bubble-content]:px-3.5 *:data-[slot=bubble-content]:ring-1 *:data-[slot=bubble-content]:ring-primary/10";
+// Round like the composer (designer 2026-12-02): a pill on one line, soft corners when it wraps.
+const USER_BUBBLE = "*:data-[slot=bubble-content]:rounded-[1.5rem] *:data-[slot=bubble-content]:bg-muted *:data-[slot=bubble-content]:px-4";
 
 /** A just-arrived entry rises into place (Beautiful UI's chat: user 300ms, agent 450ms); one already there stays put. */
 function useFresh(at: number | undefined) {
@@ -502,15 +533,31 @@ function useFresh(at: number | undefined) {
 }
 const RISE = "animate-in fade-in slide-in-from-bottom-2 ease-emphasized motion-reduce:animate-none";
 
-function EntryView({ e, run, live, follow, readOnly }: { e: Entry; run: AgentRun; live: boolean; follow: boolean; readOnly: boolean }) {
+function EntryView({
+  e,
+  run,
+  live,
+  follow,
+  ask,
+  latest,
+  readOnly,
+}: {
+  e: Entry;
+  run: AgentRun;
+  live: boolean;
+  follow: boolean;
+  ask: boolean;
+  latest: boolean;
+  readOnly: boolean;
+}) {
   const { s } = run;
   const fresh = useFresh((e as { at?: number }).at);
   if (e.t === "user")
     return (
       <Message align="end" className={cn("group/msg pl-16", fresh && cn(RISE, "duration-300"))}>
-        <MessageContent>
+        <MessageContent className="relative">
           <Bubble variant="muted" className={USER_BUBBLE}>
-            <BubbleContent className="text-sm">
+            <BubbleContent className="text-base leading-7">
               <MentionText text={e.text} />
             </BubbleContent>
           </Bubble>
@@ -519,16 +566,15 @@ function EntryView({ e, run, live, follow, readOnly }: { e: Entry; run: AgentRun
       </Message>
     );
   if (e.t === "picked")
-    // An answered choice is the user speaking too: the same bubble as their typed messages, so everything the user said
-    // reads in one colour (designer 2026-11-27), with a check to show it was a pick.
+    // An answered choice is the user speaking too: exactly the bubble of their typed messages, plain text, no icon (Grok,
+    // designer 2026-12-02), so everything the user said reads in one colour.
     return (
       <Message align="end" className={cn("group/msg pl-16", fresh && cn(RISE, "duration-300"))}>
-        <MessageContent>
+        <MessageContent className="relative">
           <Bubble variant="muted" className={USER_BUBBLE}>
-            <BubbleContent className="flex items-center gap-1.5 text-sm">
-              <CheckIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            <BubbleContent className="text-base leading-7">
               <span className="sr-only">You chose: </span>
-              <span className="min-w-0">{e.text}</span>
+              {e.text}
             </BubbleContent>
           </Bubble>
           <UserActions text={e.text} at={e.at} editable={false} />
@@ -536,30 +582,35 @@ function EntryView({ e, run, live, follow, readOnly }: { e: Entry; run: AgentRun
       </Message>
     );
   let body: React.ReactNode = null;
-  if (e.t === "work") body = <WorkLog e={e} s={s} onStop={run.stop} onResume={run.resume} />;
+  if (e.t === "work") body = <WorkLog e={e} s={s} onResume={run.resume} />;
   if (e.t === "card") body = <ResultCardView card={e.card} s={s} onDraft={run.draftReply} />;
   if (e.t === "reply") body = <ReplyCard s={s} onSend={run.sendReply} />;
-  if (e.t === "gate")
-    body = <GateCard s={s} outcome={e.outcome} sentNow={e.sentNow} cost={e.cost} live={live} onDecide={run.decide} onSplit={run.setSplit} />;
-  if (e.t === "followup") body = <FollowUpCard s={s} day={e.day} cost={e.cost} onDecide={(yes, edit) => run.decideFollow(e.day, yes, edit)} />;
+  if (e.t === "gate") body = <GateCard s={s} outcome={e.outcome} sentNow={e.sentNow} live={live} onDecide={run.decide} />;
+  if (e.t === "followup") body = <FollowUpCard s={s} day={e.day} onDecide={(yes, edit) => run.decideFollow(e.day, yes, edit)} />;
   if (e.t === "rest") body = <RestCard s={s} outcome={e.outcome} onAnswer={run.sendRest} />;
   if (e.t === "qn") body = <QuyNhonCard s={s} onAnswer={run.quyNhon} />;
-  if (e.t === "bounce") body = <BounceCard s={s} outcome={e.outcome} cost={e.cost} onDecide={run.decideBounce} />;
+  if (e.t === "bounce") body = <BounceCard s={s} outcome={e.outcome} onDecide={run.decideBounce} />;
   if (e.t === "halt") body = <MailboxCard s={s} fixed={e.fixed} onReconnect={run.reconnect} />;
   if (e.t === "companies") body = <CompaniesCard e={e} />;
   if (e.t === "batch") body = <BatchCard e={e} />;
   if (e.t === "leadsUnlock") body = <LeadsUnlockCard e={e} onDecide={(yes) => run.decideLeadsUnlock(e.id, yes)} />;
   if (e.t === "clean") body = <CleanCard e={e} onDecide={(kept) => run.decideClean(e.id, kept)} onUndo={() => run.undoClean(e.id)} />;
   if (e.t === "pageCard") body = <PageCard e={e} />;
-  if (e.t === "pageFollow") {
-    // Held back until the answer before it has streamed in (useStream: about 4ms a character).
-    const said = s.feed.findLast((x) => x.t === "say" && x.id < e.id);
-    const delay = fresh && said?.t === "say" ? Math.min(2500, said.text.length * 4) + 150 : 0;
+  // What comes right after the agent's words (a send stop's buttons, a page answer's follow-ups) is held back until the
+  // words have streamed in (useStream: about 4ms a character).
+  const said = s.feed.findLast((x) => x.t === "say" && x.id < e.id);
+  const delay = fresh && said?.t === "say" ? Math.min(2500, said.text.length * 4) + 150 : 0;
+  if (e.t === "pageFollow")
     body = <PageFollowView e={e} lead={<Inline text={e.lead} />} latest={e.id === s.feed.at(-1)?.id} delay={delay} onPick={run.followPage} />;
-  }
+  if (body && delay && (e.t === "gate" || e.t === "rest" || e.t === "followup"))
+    body = (
+      <div className="animate-in fade-in slide-in-from-bottom-1 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none" style={{ animationDelay: `${delay}ms` }}>
+        {body}
+      </div>
+    );
   if (e.t === "closing")
     body = (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums">
+      <p className="flex items-center gap-2 text-sm text-subtle-foreground tabular-nums">
         <CheckIcon aria-hidden className="size-4 shrink-0" />
         {e.text}
       </p>
@@ -568,49 +619,32 @@ function EntryView({ e, run, live, follow, readOnly }: { e: Entry; run: AgentRun
     body = (
       <>
         <p className="leading-relaxed">{e.text}</p>
-        <MessageActions text={e.text} at={e.at} />
+        <MessageActions text={e.text} latest={latest} />
         <FollowUps label="What Saella can do instead" rows={altRows(e.rows, run)} />
       </>
     );
-  if (e.t === "say") body = <SayBlock e={e} run={run} follow={follow} />;
+  if (e.t === "say") body = <SayBlock e={e} run={run} follow={follow} ask={ask} latest={latest} />;
   if (!body) return null;
   return (
     <Message className={cn("group/msg", fresh && cn(RISE, "duration-450"))}>
-      {/* The card that needs the user gets room above and below it, so it stands apart from the results. */}
-      <MessageContent className="gap-2.5 has-data-[tier=action]:py-3">{body}</MessageContent>
+      {/* The parts of one answer (words, the row under them, the options) sit 8px apart. */}
+      <MessageContent className="relative gap-2">{body}</MessageContent>
     </Message>
   );
 }
 
 /**
- * The open question, docked right above the composer so the answer is where the eyes already are (Ami AI): numbered
- * options with one Recommended, keys 1/2, "Or write your own response" + Continue, × to answer in the composer.
+ * The open question's options, under the agent's words that asked it (Grok): ↳ rows, keys 1/2, any other answer in the
+ * composer ("Or tell me what you want…", run.handleText). Once picked they go, and the pick is the user's message.
  */
-export function AskCard({ run }: { run: AgentRun }) {
+function AskOptions({ run }: { run: AgentRun }) {
   const { s } = run;
-  if (!s.ask || s.dismissed || s.mode !== "run") return null;
-  // A Leads session asks one thing: which task (leads-cards.tsx).
+  // A Leads session asks which task, then who to look for (leads-cards.tsx).
   if (s.ask === "leads") return <LeadsAsk run={run} />;
   if (s.ask === "leadsWho") return <LeadsWhoAsk run={run} />;
-  const onOther = (text: string) => run.answerText(text, "pill");
-  // The run always asks the same three, in this order: each card says where it sits ("2 / 3").
-  const step = { at: ASK_ORDER.indexOf(s.ask) + 1, of: ASK_ORDER.length };
-  if (s.ask === "unlock")
-    return (
-      <UnlockAsk key="unlock" s={s} step={step} onChoose={(all, label) => run.answer("unlock", all ? "all" : "kept", label)} onOther={onOther} />
-    );
+  if (s.ask === "unlock") return <UnlockAsk s={s} onChoose={(all, label) => run.answer("unlock", all ? "all" : "kept", label)} />;
+  if (s.ask !== "scope" && s.ask !== "seq") return null;
   const q = s.ask;
   const { title, options } = QUESTIONS[q];
-  return (
-    <ChoiceShell
-      // A new question starts clean: the field empty.
-      key={q}
-      title={title}
-      step={step}
-      options={[...options]}
-      onPick={(o) => run.answer(q, o.value, o.title)}
-      onOther={onOther}
-      className="animate-in fade-in slide-in-from-bottom-2 duration-300 ease-emphasized motion-reduce:animate-none"
-    />
-  );
+  return <ChoiceRows label={title} options={[...options]} onPick={(o) => run.answer(q, o.value, o.title)} />;
 }

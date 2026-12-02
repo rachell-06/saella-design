@@ -18,7 +18,7 @@ import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import { chatTitle } from "./chat-switcher";
 import { pastChat, readOnlyRun } from "./past-chats";
 import { AGENT_MENUS } from "./prompt-menus";
-import { ComposerNote, FLOAT_COMPOSER, ThreadView } from "./thread-view";
+import { FLOAT_COMPOSER, ThreadView } from "./thread-view";
 import { push } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
 
@@ -91,18 +91,15 @@ export function PastThread({ run, column }: { run: AgentRun; column: string }) {
       readOnly
       footerClassName="pb-2"
       footer={
-        <>
-          <ChatComposer
-            busy={false}
-            onSend={(t) => setS(push(s, { t: "user", text: t }, { t: "say", text: PAST_REPLY }))}
-            onStop={() => {}}
-            placeholder="Ask or change anything"
-            inline
-            surfaceClassName={FLOAT_COMPOSER}
-            menus={AGENT_MENUS}
-          />
-          <ComposerNote />
-        </>
+        <ChatComposer
+          busy={false}
+          onSend={(t) => setS(push(s, { t: "user", text: t }, { t: "say", text: PAST_REPLY }))}
+          onStop={() => {}}
+          placeholder="Ask or change anything"
+          inline
+          surfaceClassName={FLOAT_COMPOSER}
+          menus={AGENT_MENUS}
+        />
       }
     />
   );

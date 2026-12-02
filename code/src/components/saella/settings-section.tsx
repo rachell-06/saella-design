@@ -53,7 +53,12 @@ export function SettingsSection({
 
 /** The bordered frame of a section: rows divided by hairlines, no shadow (DESIGN.md §2). */
 export function SettingsCard({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("flex flex-col divide-y rounded-card border", className)}>{children}</div>;
+  // data-enter-list: the rows come in one after another with the page (globals.css "Page entrance").
+  return (
+    <div data-enter-list className={cn("flex flex-col divide-y rounded-card border", className)}>
+      {children}
+    </div>
+  );
 }
 
 /** ⓘ with the detail in a tooltip, beside a section title or a row label. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { AgentDock } from "@/app/(app)/agent/_components/agent-dock";
@@ -42,15 +42,12 @@ export function AppShell({
   defaultAgentOpen?: boolean;
   children: React.ReactNode;
 }) {
-  // The sidebar is always the icon rail; hovering it opens the full sidebar over the page (designer 2026-11-28, no
-  // open/close button any more): a short delay so passing the pointer across doesn't flash it, a short grace on leave.
-  // It floats (data-peek, globals.css) instead of pushing the page. Ctrl+B opens and closes it the same way.
-  const [peek, setPeek] = useState(false);
-  const peekTimer = useRef<number | undefined>(undefined);
-  const hoverPeek = (on: boolean) => {
-    window.clearTimeout(peekTimer.current);
-    peekTimer.current = window.setTimeout(() => setPeek(on), on ? 150 : 250);
-  };
+  // Sidebar open by default; its Close button (or Ctrl+B) folds it to the icon rail (designer 2026-12-02, back to the
+  // old version; the hover-to-open rail of 2026-11-28 is gone). The user's last choice (shadcn's sidebar_state cookie)
+  // wins once on the client; the server and the first client render use the default, so hydration matches.
+  const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(null);
+  const savedOpen = useSyncExternalStore(noSubscribe, readSidebarCookie, () => true);
+  const sidebarOpen = sidebarChoice ?? savedOpen;
   // The Agent page is the agent itself (PRD-03 AC-AG-C): no dock or "Ask the agent" over it.
   const pathname = usePathname();
   const onAgentPage = pathname === "/agent";
@@ -104,21 +101,8 @@ export function AppShell({
       >
         Skip to content
       </a>
-      <SidebarProvider
-        open={peek}
-        onOpenChange={(v) => {
-          window.clearTimeout(peekTimer.current);
-          setPeek(v);
-        }}
-        data-peek={peek ? "" : undefined}
-      >
-        <AppSidebar
-          variant="sidebar"
-          collapsible="icon"
-          user={user}
-          onMouseEnter={() => hoverPeek(true)}
-          onMouseLeave={() => hoverPeek(false)}
-        />
+      <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarChoice}>
+        <AppSidebar variant="sidebar" collapsible="icon" user={user} />
         <SidebarInset className="h-svh min-w-0 overflow-hidden md:peer-data-[variant=inset]:h-[calc(100svh-1rem)] md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:shadow-none">
           <ResizablePanelGroup
             orientation="horizontal"
@@ -194,7 +178,7 @@ export function AppShell({
                   key={pathname}
                   // /agent fades only: the intro flight measures where the character sits, so nothing moves under it.
                   data-enter={onAgentPage ? "fade" : ""}
-                  className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6", !onAgentPage && "max-w-screen-2xl", dockShown && "md:pr-14")}
+                  className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6 md:pt-4", !onAgentPage && "max-w-screen-2xl", dockShown && "md:pr-14")}
                 >
                   {/* The way back (← previous page, or the parents) sits at the top of the page, above its title (designer
                       2026-11-30), not in the top bar: there it pushed the search around. */}
@@ -238,6 +222,13 @@ export function AppShell({
       </TopbarCrumbsProvider>
     </AgentRunProvider>
   );
+}
+
+const noSubscribe = () => () => {};
+/** shadcn's SidebarProvider writes "sidebar_state=true|false" on every toggle (components/ui/sidebar.tsx). Open unless
+ *  the user closed it. */
+function readSidebarCookie() {
+  return !/(?:^|;\s*)sidebar_state=false(?:;|$)/.test(document.cookie);
 }
 
 /** The event openAgent() dispatches (components/features/agent-chat/agent-chat-provider.tsx). */

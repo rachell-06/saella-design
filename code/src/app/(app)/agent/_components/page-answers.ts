@@ -29,7 +29,7 @@ export type PageSession = { page: PageRef; title: string; asked: string[] };
 
 /** A small table in the answer card. A cell is text, or a rate with its count in grey ("12.2% (93)", PATTERNS 9.7). */
 export type AnswerCell = string | { text: string; count?: string; muted?: boolean };
-export type AnswerTable = { icon: "chart" | "mail" | "file" | "building" | "users"; title: string; meta?: string; columns: string[]; rows: AnswerCell[][] };
+export type AnswerTable = { title: string; meta?: string; columns: string[]; rows: AnswerCell[][] };
 export type AnswerLink = { label: string; href: string };
 
 /**
@@ -209,7 +209,6 @@ function overview(key: string): Answer {
       ),
       say: `In the last 7 days you sent ${b(t.sends)} emails in ${b(many(t.batches, "batch", "batches"))}. Of the ${b(t.delivered)} delivered, ${b(pct(t.opens, t.delivered) ?? "–")} were opened and ${b(many(t.replies, "reply", "replies"))} came back (${b(pct(t.replies, t.delivered) ?? "–")}).${change}`,
       table: {
-        icon: "chart",
         title: "Last 7 days by campaign",
         meta: "Rates of delivered",
         columns: ["Campaign", "Sent", "Open", "Reply"],
@@ -236,7 +235,6 @@ function overview(key: string): Answer {
       follow: best && confirm(`Want to send ${b(best.name)}, its best email, to more companies?`, sendAgain(best, "")),
       say: `${b(top.name)} has the best reply rate over the last 30 days: ${b(pct(t.replies, t.delivered)!)} (${b(t.replies)} replies of ${b(t.delivered)} delivered), with ${b(pct(t.opens, t.delivered)!)} opened.`,
       table: {
-        icon: "chart",
         title: "Top campaigns, last 30 days",
         meta: "By reply rate · rates of delivered",
         columns: ["Campaign", "Reply", "Open"],
@@ -298,7 +296,7 @@ function overview(key: string): Answer {
   const lead = items.length <= 5 ? NUMBER_WORD[items.length] : n(items.length);
   return {
     say: `${lead} ${items.length === 1 ? "thing needs" : "things need"} a look. ${listWords(items.slice(0, 2).map((i) => i.say))}${items.length > 2 ? "; the rest is below" : ""}.`,
-    table: { icon: "chart", title: "Needs a look", meta: "Last 30 days", columns: ["What", "Why"], rows: items.map((i) => [i.what, i.detail]) },
+    table: { title: "Needs a look", meta: "Last 30 days", columns: ["What", "Why"], rows: items.map((i) => [i.what, i.detail]) },
     follow: actions("How would you like to handle these?", ...items.slice(0, 3).map((i) => i.act)),
   };
 }
@@ -326,7 +324,6 @@ function campaigns(key: string): Answer {
       ),
       say: `You have ${b(act.length)} active ${act.length === 1 ? "campaign" : "campaigns"}.${mt.recipients > 0 ? ` ${b(most.name)} has sent the most: ${b(mt.recipients)} emails.` : ""}`,
       table: {
-        icon: "mail",
         title: `${many(act.length, "active campaign")}`,
         meta: "Rates of delivered",
         columns: ["Campaign", "Templates", "Sent", "Open"],
@@ -364,7 +361,6 @@ function campaigns(key: string): Answer {
         (lo && lo !== hi ? `; ${b(lo.c.name)} is lowest at ${b(pct(lo.t.opens, lo.t.delivered)!)}` : "") +
         `. Rates are of delivered emails.${few ? ` ${many(few, "campaign")} sent too few to judge.` : ""}`,
       table: {
-        icon: "mail",
         title: "Open rate by campaign",
         meta: `${many(sent.length, "campaign")} that sent · rates of delivered`,
         columns: ["Campaign", "Open", "Delivered"],
@@ -397,7 +393,6 @@ function campaigns(key: string): Answer {
       `${b(top.c.name)} needs one most: ${b(top.t.opens)} people opened ${b(top.t.name)} and nothing follows it yet.` +
       (second ? ` ${b(second.c.name)} has none either (${b(second.t.opens)} opened).` : ""),
     table: {
-      icon: "mail",
       title: "First emails with no follow-up",
       meta: "Active campaigns",
       columns: ["Campaign", "Email", "Opened"],
@@ -433,7 +428,6 @@ function report(page: PageRef, key: string): Answer {
       follow: more("To look closer at this send:", "meet", "bounces"),
       say: `${b(batchTitle(x))} went to ${b(x.sent)} people and ${b(m.delivered)} got it. ${b(pct(m.opens, m.delivered)!)} opened, ${b(pct(m.clicks, m.delivered)!)} clicked and ${b(many(m.replies, "person", "people"))} replied.${so}`,
       table: {
-        icon: "chart",
         title: "This send",
         meta: "Delivered and bounce of sent · the rest of delivered",
         columns: ["Result", "Rate"],
@@ -461,7 +455,6 @@ function report(page: PageRef, key: string): Answer {
       follow: more("To see more of this send:", "summary", "bounces"),
       say: `${b(meet.length)} ${meet.length === 1 ? "person is" : "people are"} willing to meet, out of ${b(many(m.replies, "reply", "replies"))}. Reply while it's fresh.`,
       table: {
-        icon: "users",
         title: `Willing to meet · ${n(meet.length)}`,
         columns: ["Name", "Company"],
         rows: meet.slice(0, 5).map((r) => [r.name, r.company]),
@@ -479,7 +472,6 @@ function report(page: PageRef, key: string): Answer {
     follow: more("To keep the next send clean:", "upload.noEmail", "summary"),
     say: `${b(m.bounces)} of ${b(x.sent)} sent bounced (${b(pct(m.bounces, x.sent)!)}), spread over ${b(many(doms.length, "domain"))}; the most at ${listWords(tops.map((d) => b(d.domain)))} (${b(doms[0].bounced)}${tops.length > 1 ? " each" : ""}).${level} The report doesn't keep a reason for each address.`,
     table: {
-      icon: "chart",
       title: "Bounces by domain",
       meta: "Bounce of sent to that domain",
       columns: ["Domain", "Bounced"],
@@ -497,7 +489,6 @@ function templates(key: string): Answer {
     return {
       say: `${b(unused.length)} ${unused.length === 1 ? "template has" : "templates have"} never been sent: ${listWords(unused.slice(0, 3).map((t) => b(t.name)))}.`,
       table: {
-        icon: "file",
         title: "Never sent",
         columns: ["Template", "Campaign", "Status"],
         rows: unused.map((t) => [t.name, t.campaignName, t.status === "active" ? "Active" : "Inactive"]),
@@ -526,7 +517,6 @@ function templates(key: string): Answer {
   const word = key === "opens" ? "opened" : "replied";
   if (!hi) return { say: `Each of the ${many(sent.length, "template")} delivered fewer than ${LOW} emails, too few to compare yet.` };
   const table: AnswerTable = {
-    icon: "file",
     title: key === "opens" ? "Open rate by template" : "Reply rate by template",
     meta: "Rates of delivered",
     columns: ["Template", key === "opens" ? "Open" : "Reply", "Delivered"],
@@ -571,7 +561,7 @@ function leads(page: PageRef, key: string): Answer {
     go(`find:${k}=${value}`, text, say, { label, href: withParam(path, page.search, k, value) });
   const withEmail = rows.filter((c) => c.email).length;
   const onlyEmail = (text: string) =>
-    narrow("data", "email", text, `Find companies now lists only the ${b(withEmail)} with an email. Unlock the ones you want, 1 credit each.`, "Show only those");
+    narrow("data", "email", text, `Find companies now lists only the ${b(withEmail)} with an email. Unlock the ones you want.`, "Show only those");
   if (page.key === "find") {
     if (key === "more") {
       const unlocked = readUnlocked();
@@ -584,7 +574,7 @@ function leads(page: PageRef, key: string): Answer {
     if (key === "email") {
       const k = withEmail;
       return {
-        say: `${b(k)} of the ${b(rows.length)} companies listed have an email (${b(pct(k, rows.length)!)}). Only those can be unlocked, at 1 credit each.`,
+        say: `${b(k)} of the ${b(rows.length)} companies listed have an email (${b(pct(k, rows.length)!)}). Only those can be unlocked.`,
         follow: k > 0 ? confirm(`Want to see only the ${b(k)} with an email?`, onlyEmail("")) : undefined,
       };
     }
@@ -616,7 +606,6 @@ function leads(page: PageRef, key: string): Answer {
             ? `None of your ${b(rows.length)} unlocked companies has been emailed yet: no batch has reached their addresses.`
             : `${b(fresh.length)} of your ${b(rows.length)} unlocked companies haven't been emailed yet.`,
         table: {
-          icon: "building",
           title: `Not emailed yet · ${n(fresh.length)}`,
           columns: ["Company", "Email"],
           rows: fresh.slice(0, 4).map((c) => [c.name, c.email ?? ""]),
@@ -628,7 +617,6 @@ function leads(page: PageRef, key: string): Answer {
   const inds = tally(rows.map((c) => c.isic));
   const emailIn = (code: string) => rows.filter((c) => c.isic === code && c.email).length;
   const table: AnswerTable = {
-    icon: "building",
     title: "By industry",
     meta: `${many(rows.length, "company", "companies")} listed`,
     columns: ["Industry", "Companies", "With email"],
@@ -684,7 +672,7 @@ function upload(key: string): Answer {
     const label: Record<string, string> = { bad_format: "Not a usable address", no_mailbox: "Mailbox doesn't exist", low_quality: "Refused after failures", complained: "Marked as spam", bounced: "Bounced", flagged: "Flagged by you" };
     return {
       say: `Every contact has an email, but ${b(s.do_not_send)} of ${b(book.length)} can't be emailed (Do not send); they're left out when you send. Another ${b(s.caution)} are Send with caution: they still get emails but may bounce.`,
-      table: { icon: "users", title: `Do not send · ${n(s.do_not_send)}`, columns: ["Why", "Contacts"], rows: why.map(([r, k]) => [label[r] ?? r, n(k)]) },
+      table: { title: `Do not send · ${n(s.do_not_send)}`, columns: ["Why", "Contacts"], rows: why.map(([r, k]) => [label[r] ?? r, n(k)]) },
       // New batch on Self-upload (`?source=contacts`) leaves Do not send out by itself.
       follow: confirm(
         `Want to start a batch for the ${b(book.length - s.do_not_send)} who can be emailed?`,
@@ -706,7 +694,6 @@ function upload(key: string): Answer {
     follow: after,
     say: `${b(dupes.length)} ${dupes.length === 1 ? "email is" : "emails are"} saved more than once, ${b(many(extra, "extra contact"))} in all. Batches send to each address once, so no one gets the email twice.`,
     table: {
-      icon: "users",
       title: `Saved more than once · ${n(dupes.length)}`,
       columns: ["Email", "Saved as"],
       rows: dupes.slice(0, 4).map(([email, cs]) => [email, cs.map((c) => `${c.firstName} ${c.lastName}`.trim() || c.company).join(" · ")]),

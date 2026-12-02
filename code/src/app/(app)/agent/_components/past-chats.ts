@@ -27,7 +27,6 @@ const TRANSCRIPTS: Record<string, RunState> = {
     {
       t: "pageCard",
       table: {
-        icon: "mail",
         title: "Spring price list · first email",
         meta: "Rates of delivered",
         columns: ["Sent", "Delivered", "Open", "Reply"],

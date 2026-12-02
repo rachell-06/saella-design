@@ -119,6 +119,18 @@ export function ContactsScreen() {
     if (importing) beforeUpload.current = new Set(getContacts());
   }, [importing]);
   const [editing, setEditing] = useState<BookContact | "new" | null>(null);
+  // ?open=upload | add: the Leads header's Upload contacts / Add contact, clicked on another Leads tab (designer
+  // 2026-12-01), open their dialog here; a tick after load, as the preview above, then the param goes.
+  const openAsk = params.get("open");
+  useEffect(() => {
+    if (openAsk !== "upload" && openAsk !== "add") return;
+    const t = window.setTimeout(() => {
+      if (openAsk === "upload") setImporting(true);
+      else setEditing("new");
+      router.replace("/contacts", { scroll: false });
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [openAsk, router]);
   const [toDelete, setToDelete] = useState<BookContact | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(params.get("contact"));
   const activityState = (["loading", "empty", "error"] as const).find((s) => s === params.get("activity")) as ActivityState | undefined;
@@ -325,7 +337,7 @@ export function ContactsScreen() {
 
   return (
     // Full height like Find companies (companies-screen.tsx); only the table scrolls.
-    <div className="-mb-8 flex h-[calc(100svh-8.5rem)] min-h-[560px] flex-col gap-4 md:gap-6">
+    <div className="-mb-8 flex h-[calc(100svh-8rem)] min-h-[560px] flex-col gap-4 md:gap-6">
       {/* An empty book shows the main actions in its empty state instead, so the page keeps one solid button. */}
       <PageHeader
         title={LEADS_TITLE}

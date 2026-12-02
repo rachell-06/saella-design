@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { ArrowRightIcon, BuildingIcon, LockIcon, SendIcon } from "lucide-react";
+import { ArrowRightIcon, LockIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -10,26 +10,24 @@ import { type Company, companies, maskEmail } from "@/lib/mock/companies";
 import { useCreditBalance } from "@/lib/mock/credits";
 import { type CleanFix, agentMatches, filtersSummary, findCompaniesHref, useSessionUpload } from "@/lib/mock/lead-agent";
 import { quoteUnlock, useUnlocks } from "@/lib/mock/unlocks";
-import { cn } from "@/lib/utils";
-import { DENSE, DIVIDER } from "./agent-tables";
-import { ActionCard, type ChoiceOption, ChoiceShell, ValuePill } from "./choice-card";
-import { Decided, ShortOfCredits, creditsCost, plural } from "./gate-card";
+import { INLINE_TABLE } from "./agent-tables";
+import { ActionCard, type ChoiceOption, ChoiceRows, ValuePill } from "./choice-card";
+import { Decided, ShortOfCredits, TEXT_LINK, creditsCost, plural } from "./gate-card";
 import { leadsOptions, whoOptions } from "./leads-session";
 import { ResultShell } from "./result-cards";
 import { type Entry, n } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
 
-// A Leads session's cards in the thread (leads-session.ts, PATTERNS 9.20): the options card above the composer, then
-// what the task made, in the /agent run's own shapes: result cards (companies found, companies ready to email) and
+// A Leads session's cards in the thread (leads-session.ts, PATTERNS 9.20): the task rows under the agent's question, then
+// what the task made, in the /agent run's own shapes: results in the agent's message (companies found, companies ready to email) and
 // cards that need the user (the unlock with its cost, the clean-up with Apply). Results stay in the chat: the table on
-// the left doesn't change; each result card opens the real page.
+// the left doesn't change; each result links to the real page.
 
 const byId = new Map(companies.map((c) => [c.id, c]));
 const pick = (ids: readonly string[]) => ids.map((id) => byId.get(id)).filter((c): c is Company => !!c);
-const RISE = "animate-in fade-in slide-in-from-bottom-2 duration-300 ease-emphasized motion-reduce:animate-none";
 
-/** "Select one of the following" (Apollo's AI Assistant): the Leads tasks, docked above the composer like the run's
- *  other questions. Numbers follow the unlocks and the upload as they change. */
+/** "Which task?" (Apollo's AI Assistant): the Leads tasks as rows under the agent's question, like the run's other
+ *  questions. Numbers follow the unlocks and the upload as they change. */
 export function LeadsAsk({ run }: { run: AgentRun }) {
   const { unlocked } = useUnlocks();
   const upload = useSessionUpload();
@@ -38,59 +36,41 @@ export function LeadsAsk({ run }: { run: AgentRun }) {
   const options: ChoiceOption[] = leadsOptions(ctx, unlocked, upload).map((o) => ({
     value: o.value,
     title: o.title,
-    detail: o.detail,
+    hint: o.detail,
     recommended: o.recommended,
     blocked: o.blocked,
   }));
-  return (
-    <ChoiceShell
-      key="leads"
-      title="Select one of the following"
-      options={options}
-      onPick={(o) => run.answer("leads", o.value, o.title)}
-      onOther={(text) => run.answerText(text, "pill")}
-      className={RISE}
-    />
-  );
+  return <ChoiceRows label="Tasks" options={options} onPick={(o) => run.answer("leads", o.value, o.title)} />;
 }
 
-/** "Who should I look for?": ready descriptions with what they search and how many match; own words via "Something
- *  else…". Picking one runs the search. */
+/** "Who should I look for?": ready descriptions with what they search and how many match; own words in the composer.
+ *  Picking one runs the search. */
 export function LeadsWhoAsk({ run }: { run: AgentRun }) {
-  const options: ChoiceOption[] = whoOptions();
-  return (
-    <ChoiceShell
-      key="leadsWho"
-      title="Who should I look for?"
-      options={options}
-      onPick={(o) => run.answer("leadsWho", o.value, o.title)}
-      onOther={(text) => run.answerText(text, "pill")}
-      className={RISE}
-    />
-  );
+  const options: ChoiceOption[] = whoOptions().map((o) => ({ value: o.value, title: o.title, hint: o.detail, recommended: o.recommended }));
+  return <ChoiceRows label="Who to look for" options={options} onPick={(o) => run.answer("leadsWho", o.value, o.title)} />;
 }
 
-/** A small table of companies inside a result card (the /agent list card's shape): name, country, email. */
+/** A small frameless table of companies in the agent's message (the /agent list's shape): name, country, email. */
 function CompanyRows({ rows, open }: { rows: Company[]; open: boolean }) {
   return (
-    <Table className={cn(DENSE, "[&_th]:h-8 [&_td]:py-1.5")}>
+    <Table className={INLINE_TABLE}>
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead className={cn(DIVIDER, "pl-3")}>Company</TableHead>
-          <TableHead className={cn(DIVIDER, "@max-md:hidden")}>Country</TableHead>
-          <TableHead className={cn(DIVIDER, "pr-3")}>Email</TableHead>
+        <TableRow>
+          <TableHead>Company</TableHead>
+          <TableHead className="@max-md:hidden">Country</TableHead>
+          <TableHead>Email</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.map((c) => (
           <TableRow key={c.id} className="hover:bg-transparent">
-            <TableCell className={cn(DIVIDER, "max-w-44 truncate pl-3 font-medium @max-md:max-w-36")}>{c.name}</TableCell>
-            <TableCell className={cn(DIVIDER, "text-muted-foreground @max-md:hidden")}>{c.country}</TableCell>
-            <TableCell className={cn(DIVIDER, "max-w-44 truncate pr-3 tabular-nums")}>
+            <TableCell className="max-w-44 truncate font-medium @max-md:max-w-36">{c.name}</TableCell>
+            <TableCell className="@max-md:hidden">{c.country}</TableCell>
+            <TableCell className="max-w-44 truncate tabular-nums">
               {!c.email ? null : open ? (
                 c.email
               ) : (
-                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5 text-subtle-foreground">
                   <LockIcon className="size-3.5 shrink-0" aria-label="Locked" />
                   {maskEmail(c.email)}
                 </span>
@@ -103,6 +83,18 @@ function CompanyRows({ rows, open }: { rows: Company[]; open: boolean }) {
   );
 }
 
+/** A text link to a real page, in the result's foot ("Open in Find companies →"). */
+export function PageLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Button variant="link" className={TEXT_LINK} asChild>
+      <Link href={href}>
+        {children}
+        <ArrowRightIcon aria-hidden data-icon="inline-end" />
+      </Link>
+    </Button>
+  );
+}
+
 /** Companies the agent found (a description, or "like these"): the count Find companies will show, the first rows,
  *  and Find companies with the same filters, marked as the agent's. */
 export function CompaniesCard({ e }: { e: Extract<Entry, { t: "companies" }> }) {
@@ -110,15 +102,11 @@ export function CompaniesCard({ e }: { e: Extract<Entry, { t: "companies" }> }) 
   const found = agentMatches(e.filters, unlocked);
   return (
     <ResultShell
-      icon={BuildingIcon}
       label="Companies found"
-      title={`${n(found.length)} ${found.length === 1 ? "company" : "companies"} found`}
+      title="Companies found"
+      count={n(found.length)}
       meta={filtersSummary(e.filters)}
-      footer={
-        <Button variant="outline" size="sm" asChild>
-          <Link href={findCompaniesHref(e.filters)}>Open in Find companies</Link>
-        </Button>
-      }
+      action={<PageLink href={findCompaniesHref(e.filters)}>Open in Find companies</PageLink>}
     >
       {found.length > 0 && <CompanyRows rows={found.slice(0, 3)} open={false} />}
     </ResultShell>
@@ -131,15 +119,11 @@ export function BatchCard({ e }: { e: Extract<Entry, { t: "batch" }> }) {
   const rows = pick(e.ids);
   return (
     <ResultShell
-      icon={SendIcon}
       label="Companies to email"
-      title={`${n(rows.length)} ${rows.length === 1 ? "company" : "companies"} to email`}
+      title="Companies to email"
+      count={n(rows.length)}
       meta="Unlocked · picked in New batch"
-      footer={
-        <Button variant="outline" size="sm" asChild>
-          <Link href={`/batches/new?companies=${e.ids.join(",")}`}>Open New batch</Link>
-        </Button>
-      }
+      action={<PageLink href={`/batches/new?companies=${e.ids.join(",")}`}>Open New batch</PageLink>}
     >
       <CompanyRows rows={rows.slice(0, 3)} open />
     </ResultShell>
@@ -154,10 +138,10 @@ export function LeadsUnlockCard({ e, onDecide }: { e: Extract<Entry, { t: "leads
   if (e.outcome === "yes")
     return (
       <Decided ok>
-        Unlocked {n(e.unlocked ?? 0)} {e.unlocked === 1 ? "company" : "companies"} · {plural(e.cost ?? 0, "credit")} used
+        Unlocked {n(e.unlocked ?? 0)} {e.unlocked === 1 ? "company" : "companies"}
       </Decided>
     );
-  if (e.outcome === "no") return <Decided ok={false}>Nothing unlocked · no credits used</Decided>;
+  if (e.outcome === "no") return <Decided ok={false}>Nothing unlocked</Decided>;
   const targets = pick(e.ids);
   const { fresh, cost } = quoteUnlock(targets, unlocked);
   const short = cost > balance;
@@ -176,7 +160,7 @@ export function LeadsUnlockCard({ e, onDecide }: { e: Extract<Entry, { t: "leads
         </>
       }
     >
-      <p className="text-sm leading-relaxed text-pretty text-muted-foreground">
+      <p className="text-sm leading-relaxed text-pretty text-subtle-foreground">
         Then New batch opens with <ValuePill>{n(targets.length)} {targets.length === 1 ? "company" : "companies"}</ValuePill> picked.
       </p>
       {short && <ShortOfCredits cost={cost} balance={balance} />}
@@ -284,7 +268,7 @@ export function CleanCard({
               />
               <label htmlFor={`${id}-${i}`} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5">
                 <span className="truncate font-medium">{who}</span>
-                <span className="min-w-0 text-muted-foreground">
+                <span className="min-w-0 text-subtle-foreground">
                   <Change fix={f} />
                 </span>
               </label>

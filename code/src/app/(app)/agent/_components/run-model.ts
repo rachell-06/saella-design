@@ -5,6 +5,7 @@ import {
   type Demo,
   FALLBACK_ALTERNATIVES,
   FIRST_REPLY,
+  FOLLOW_UP_AT,
   LEAD_ROWS,
   OUT_OF_SCOPE,
   QUY_NHON,
@@ -42,31 +43,27 @@ export type FollowUp = "ask" | "yes" | "skip" | null;
 /** A follow-up the user changed before approving it ("Edit first"); `{{company}}` is filled per hotel. */
 export type EmailEdit = { subject: string; body: string };
 
-/** A result card in the thread: what the agent made, opened in full in the side panel ("View …") or on the real page
- *  ("Open in … ↗"). */
+/** A result in the thread: what the agent made, part of its message, opened in full in the side panel ("Open … →"). */
 export type CardKind = "list" | "emails" | "campaign" | "results";
 /** The object a say line points to, so a turn that changes something never ends in prose only. */
 export type Points = "emails" | "weekly";
 /** One row under an out-of-scope answer: a real page, a step this run can take now, or the sample job. */
 export type AltRow = ({ kind: "link" } & Alternative) | { kind: "act"; id: SuggestionId; text: string } | { kind: "job"; text: string };
 
-/** Where a say line got its facts, shown as a small source chip after its first sentence (only real Saella sources). */
-export type SourceKey = "registry" | "instructions";
 /** The questions, each asked when the run gets to it: the area, the unlock, what to write. `leads`: which task, in a
- *  Leads session (leads-session.ts); `leadsWho`: which companies to look for, as ready descriptions. */
+ *  Leads session (leads-session.ts); `leadsWho`: which companies to look for, as ready descriptions. The agent's words
+ *  end with the question; its options are rows under them (choice-card ChoiceRows). */
 export type Ask = "scope" | "unlock" | "seq" | "leads" | "leadsWho";
-/** The questions every run asks, in the order it asks them. */
-export const ASK_ORDER: Ask[] = ["scope", "unlock", "seq"];
 /** A piece of work between two questions: one line in the thread, live while it runs, one result line once done. `retry`
  *  re-sends only the bounces that can be retried (partial demo). */
 export type WorkKey = "find" | "unlock" | "write" | "setup" | "send" | "retry";
 
 export type Entry =
   | { id: number; t: "user"; text: string; at?: number }
-  /** An answered choice: a small check pill on the user's side, never a bubble. */
+  /** An answered choice: the user's bubble, plain text like a typed message. */
   | { id: number; t: "picked"; text: string; at?: number }
   /** The agent's words; `at` is when it said them (the hover row's "2 min ago"). Paragraphs split on a blank line. */
-  | { id: number; t: "say"; text: string; undo?: Edit; undone?: boolean; points?: Points; src?: SourceKey[]; at?: number }
+  | { id: number; t: "say"; text: string; undo?: Edit; undone?: boolean; points?: Points; at?: number }
   /** `result` is set once the work is done: the one line that stays. `at` / `doneAt` time the folded "Searched for 7s". */
   | { id: number; t: "work"; key: WorkKey; result?: string; at?: number; doneAt?: number }
   | { id: number; t: "card"; card: CardKind }
@@ -80,7 +77,7 @@ export type Entry =
   | { id: number; t: "bounce"; outcome?: "retry" | "skip"; cost?: number }
   /** The send paused on an error (mailbox demo); `fixed` once reconnected. */
   | { id: number; t: "halt"; fixed?: boolean }
-  /** The run's last line once it's over: time and credits (PATTERNS 9.18). */
+  /** The run's last line once it's over: how it ended and how long it took. */
   | { id: number; t: "closing"; text: string }
   // ---- a Leads session's cards (leads-session.ts, leads-cards.tsx) ----
   /** Companies the agent found for these filters, with the way into Find companies. */
@@ -116,10 +113,8 @@ export type RunState = {
   scope: ScopeKey | null;
   unlock: Unlock | null;
   seq: SeqKey | null;
-  /** The question open above the composer, if any. */
+  /** The question open, if any: its options show under the agent's words. */
   ask: Ask | null;
-  /** The user closed the question card (×) to answer in the composer instead. */
-  dismissed: boolean;
   /** The work running now, if any. */
   work: WorkKey | null;
   stopped: boolean;
@@ -175,7 +170,6 @@ export const freshRun = (): RunState => ({
   unlock: null,
   seq: null,
   ask: null,
-  dismissed: false,
   work: null,
   stopped: false,
   done: false,
@@ -245,41 +239,16 @@ export const restPrice = () => price(0, ["send"]);
 export const followPrice = () => price(0, ["send"]);
 export const quyNhonPrice = () => price(QUY_NHON.credits, ["filter", "send"]);
 
-// ---------- the task rows ----------
-
-export type TaskKey = "find" | "unlock" | "write" | "send" | "follow";
-/** One task row: its label (from the answers so far, else a neutral one) and what it costs (0 = free). */
-export type TaskStep = { key: TaskKey; label: string; cost: number; costText: string };
-
 /**
- * The run's steps with their costs, for the task rows (step-tracker.tsx), from the same price functions that charge
- * later (unlockCost's 1 credit a company, sendPrice, restPrice, followPrice), never a separate number. The unlock is an
- * estimate until it is charged ("~"). Writing and setting up the campaign charge nothing on their own: those agent
- * actions are paid with the send.
+ * Credits the run still needs after the unlock (the send, the rest after 20, the follow-ups), from the same price
+ * functions that charge later: what the balance should keep once the unlock is paid, so the unlock question can warn
+ * before the wall. Writing and setting up the campaign charge nothing on their own: those agent actions are paid with
+ * the send.
  */
-export function taskSteps(s: RunState): TaskStep[] {
-  const toUnlock = unlockCost(s);
-  const send = sendPrice().total + (sendsFirst(s) ? restPrice().total : 0);
-  const steps: TaskStep[] = [
-    { key: "find", label: "Find hotels with an email", cost: 0, costText: "Free" },
-    s.unlock === "kept"
-      ? { key: "unlock", label: `Use the ${n(unlockedNow(s))} already unlocked`, cost: 0, costText: "Free" }
-      : { key: "unlock", label: s.unlock === "all" ? `Unlock ${n(toUnlock)} emails` : "Unlock the emails", cost: toUnlock, costText: `~${plural(toUnlock, "credit")}` },
-    {
-      key: "write",
-      label: s.seq === "one" ? "Write 1 email, set up the campaign" : s.seq === "three" ? "Write 3 emails, set up the campaign" : "Write the emails, set up the campaign",
-      cost: 0,
-      costText: "Free",
-    },
-    { key: "send", label: s.seq === "one" ? "Send the email" : "Send Day 1", cost: send, costText: plural(send, "credit") },
-  ];
-  if (s.seq !== "one") steps.push({ key: "follow", label: "Follow-ups", cost: 2 * followPrice().total, costText: "1 credit each" });
-  return steps;
+export function afterUnlock(s: RunState) {
+  const all: RunState = { ...s, unlock: "all" };
+  return sendPrice().total + (sendsFirst(all) ? restPrice().total : 0) + (s.seq !== "one" ? 2 * followPrice().total : 0);
 }
-
-/** Credits the run still needs after the unlock (the send and the follow-ups): what the balance should keep once the
- *  unlock is paid, so the unlock question can warn before the wall. */
-export const afterUnlock = (s: RunState) => taskSteps({ ...s, unlock: "all" }).filter((x) => x.key === "send" || x.key === "follow").reduce((t, x) => t + x.cost, 0);
 
 // ---------- the work ----------
 
@@ -305,7 +274,6 @@ export const checking = (s: RunState) => s.found >= ROWS;
 export const n = (v: number) => v.toLocaleString("en-US");
 /** Why the agent asks what to write, said right before the question. */
 export const SEQ_WHY = "A short sequence with follow-ups usually gets more replies than a single email. What should I write?";
-const plural = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
 const emailsWord = (s: RunState) => (seqCount(s) === 3 ? "3 emails" : "1 email");
 const day1Word = (s: RunState) => (seqCount(s) === 3 ? "Day 1" : "the email");
 
@@ -381,8 +349,8 @@ export function push(s: RunState, ...entries: NewEntry[]): RunState {
   return { ...s, feed: [...s.feed, ...entries.map((e) => ({ ...e, id: ++entryId, at }) as Entry)] };
 }
 
-/** Opens a question above the composer. */
-export const askNext = (s: RunState, ask: Ask): RunState => ({ ...s, ask, dismissed: false });
+/** Opens a question: the say line just pushed asks it, its options show under it. */
+export const askNext = (s: RunState, ask: Ask): RunState => ({ ...s, ask });
 
 /** Starts a piece of work: its live line comes in at the end of the thread. */
 export const startWork = (s: RunState, key: WorkKey): RunState => push({ ...s, work: key, stopped: false }, { t: "work", key });
@@ -398,8 +366,8 @@ function finishWork(s: RunState, result: string): RunState {
 export const WORK_VERB: Record<WorkKey, string> = { find: "Searched", unlock: "Worked", write: "Wrote", setup: "Worked", send: "Worked", retry: "Worked" };
 
 /**
- * What a piece of work drew on, as quiet chips inside its open fold (after Beautiful UI's ToolChips, MIT): the Saella
- * sources and settings behind the notes, not the notes again. Keeping the already-unlocked emails used nothing.
+ * What a piece of work drew on, the sources button under the agent's answer and the Sources section of the work panel
+ * (Grok, 2026-12-02): the Saella sources and settings behind the notes, not the notes again. Keeping the already-unlocked emails used nothing.
  * Backend: the tool calls of that step (PRD-03 AC-AG-S-01..05), by their user-facing names.
  */
 export function workTools(s: RunState, key: WorkKey): string[] {
@@ -457,12 +425,12 @@ function closingSay(s: RunState, lead?: string) {
   return lead ? `${lead}\n\n${last}` : last;
 }
 
-/** The run is over: the agent's last words, then one closing line with the time and the credits it used (PATTERNS 9.18).
+/** The run is over: the agent's last words, then one closing line with the time (no credits: designer 2026-12-02).
  *  A run stopped by the daily limit ends here too, saying what is still queued, so it never ends on a spinner. */
 export function finishRun(s: RunState, now: number, lead?: string): RunState {
   const ms = Math.max(0, now - s.startedAt);
   const head = s.deferred ? `${n(s.sent)} of ${n(recipients(s))} sent today · ${n(s.deferred)} queued for ${SEND_LIMIT.resets}` : `Done${s.gate !== "now" ? " · not sent" : ""}`;
-  const text = `${head} · ${duration(ms)} · ${s.credits ? `${plural(s.credits, "credit")} used` : "No credits used"}`;
+  const text = `${head} · ${duration(ms)}`;
   return push({ ...s, done: true, endedAt: now }, { t: "say", text: closingSay(s, lead) }, { t: "closing", text }, nextSteps(s));
 }
 
@@ -500,12 +468,30 @@ export function afterDay1(st: RunState, now: number, lead: string): RunState {
 
 const withResults = (st: RunState) => (st.feed.some((e) => e.t === "card" && e.card === "results") ? st : push(st, { t: "card", card: "results" }));
 
-/** Why the agent proposes a follow-up, and the question (the card under it asks the same, with its buttons). */
+// The stops before a send, Grok style (boss feedback 2026-12-02): the agent says it in one go (who, when, what it costs,
+// why), and only the buttons sit under its words (gate-card.tsx). A click on a send button is the confirmation.
+
+/** Day 1's send: who, when and (100+ recipients) why 20 first; no price in the sentence (designer 2026-12-02). */
+export function gateSay(s: RunState) {
+  const to = recipients(s);
+  const head = `Ready to send ${day1Word(s)} to the **${n(to)}** hotels now.`;
+  return canSplit(s) ? `${head} I'd start with **${FIRST}**, so a problem reaches ${FIRST} hotels, not ${n(to)}.` : head;
+}
+
+/** After the first 20: how they went, and the rest's price. */
+export function restSay(s: RunState) {
+  const left = recipients(s) - FIRST;
+  return `The first **${FIRST}** went out with no bounces. Should I send ${day1Word(s)} to the other **${n(left)}** now?`;
+}
+
+/** Why the agent proposes a follow-up, to whom, when and for what: the question the buttons under it answer. */
 export function followSay(s: RunState, day: FollowDay) {
   const k = `**${n(followAudience(s, day))}**`;
+  const at = FOLLOW_UP_AT[day];
+  const when = `on ${at.date} at ${at.time} GMT+7`;
   return day === 4
-    ? `${k} hotels haven't opened Day 1 yet. A short nudge with a new subject line often gets a second look. Should I send them the Day 4 follow-up?`
-    : `${k} hotels opened Day 1 but didn't click. They've read it, so I'd offer one small next step: a free sample box. Should I send them the Day 8 follow-up?`;
+    ? `${k} hotels haven't opened Day 1 yet. A nudge with a new subject line often gets a second look. Should I send them the Day 4 follow-up ${when}?`
+    : `${k} hotels opened Day 1 but didn't click, so I'd offer one small next step: a free sample box. Should I send them the Day 8 follow-up ${when}?`;
 }
 
 /** One tick of the running work. Returns the next state; when the work is complete, reports it and moves on. */
@@ -522,7 +508,6 @@ export function tick(s: RunState, now: number): RunState {
       push(st, { t: "card", card: "list" }, {
         t: "say",
         text: `I found **${n(sc.found)}** hotels ${where(st)}, and **${n(sc.email)}** of them have an email. **${n(unlockCost(st))}** of those emails are locked: unlocking them lets me write to every hotel. Which emails should I use?`,
-        src: ["registry"],
       }),
       "unlock"
     );
@@ -530,7 +515,7 @@ export function tick(s: RunState, now: number): RunState {
   if (s.work === "unlock") {
     const next = { ...s, unlocking: s.unlocking + 1 };
     if (next.unlocking < UNLOCK_TICKS) return next;
-    const st = finishWork(next, `Unlocked ${n(unlockCost(s))} emails · ${plural(unlockCost(s), "credit")}`);
+    const st = finishWork(next, `Unlocked ${n(unlockCost(s))} emails`);
     return askNext(push(st, { t: "say", text: `Done: all **${n(recipients(st))}** hotels can now get your email. ${SEQ_WHY}` }), "seq");
   }
   if (s.work === "retry") {
@@ -547,14 +532,13 @@ export function tick(s: RunState, now: number): RunState {
       seqCount(s) === 3
         ? "Here are your **3** emails. Day 1 goes to every hotel; Day 4 and Day 8 only go to hotels that don't open or click. I'm setting up the campaign now."
         : "Here's your email. I'm setting up the campaign now.";
-    return startWork(push(finishWork(next, `Wrote ${emailsWord(s)}`), { t: "card", card: "emails" }, { t: "say", text: said, src: ["instructions"] }), "setup");
+    return startWork(push(finishWork(next, `Wrote ${emailsWord(s)}`), { t: "card", card: "emails" }, { t: "say", text: said }), "setup");
   }
   if (s.work === "setup") {
     const next = { ...s, setup: s.setup + 1 };
     if (next.setup < SETUP_FIELDS.length) return next;
     const st = finishWork({ ...next, campaign: true }, "Created the campaign · draft saved");
-    const said = `The campaign is saved as a draft, and nothing goes out until you approve it. When should I send ${day1Word(st)} to the **${n(recipients(st))}** hotels?`;
-    return push(st, { t: "card", card: "campaign" }, { t: "say", text: said }, { t: "gate" });
+    return push(st, { t: "card", card: "campaign" }, { t: "say", text: gateSay(st) }, { t: "gate" });
   }
   if (s.work === "send") {
     const total = recipients(s);
@@ -584,7 +568,7 @@ export function tick(s: RunState, now: number): RunState {
     // Send to a few first: stop at 20 and ask for the rest.
     if (cap < total) {
       const st = finishWork(next, `Sent ${day1Word(s)} to the first ${FIRST} · ${FIRST} delivered, 0 bounced`);
-      return push({ ...st, rest: "ask" }, { t: "rest" });
+      return push({ ...st, rest: "ask" }, { t: "say", text: restSay(st) }, { t: "rest" });
     }
     // Day 1 comes back with bounces (partial demo): lead with the counts, and ask before retrying the temporary ones.
     if (s.demo === "partial" && !s.bounce) {

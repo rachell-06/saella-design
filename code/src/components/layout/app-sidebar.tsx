@@ -12,6 +12,8 @@ import {
   GlobeIcon,
   LanguagesIcon,
   LockOpenIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   SearchIcon,
   SendIcon,
   UploadIcon,
@@ -58,7 +60,10 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
+import { Hint } from "@/components/saella/hint";
+import { Button } from "@/components/ui/button";
 
 // Same entries as the live app's DashboardSidebar (Repo), grouped under labels like Studio Admin's nav. Overview has
 // no label: it is the home of the app.
@@ -313,11 +318,12 @@ export function AppSidebar({
 }: React.ComponentProps<typeof Sidebar> & {
   user: AppSidebarUser;
 }) {
+  const { setOpen, toggleSidebar } = useSidebar();
   return (
     <Sidebar {...props}>
-      {/* Header: the logo home only (designer 2026-11-28: no Search or open/close buttons; search is the top bar's,
-          Ctrl K). Collapsed to the rail it is just the Saella mark. Hovering the rail opens the sidebar over the page
-          (app-shell); Ctrl+B too. */}
+      {/* Header (designer 2026-12-02: back to the open/close button, sidebar open by default). Expanded: the logo home
+          and Close sidebar. Collapsed to the rail: the Saella mark; hovering or focusing it swaps in the open icon, and a
+          click opens the sidebar. Ctrl+B toggles too. No Search here: it is the top bar's (Ctrl K). */}
       <SidebarHeader>
         <SidebarMenu className="flex-row items-center gap-1 group-data-[collapsible=icon]:hidden">
           <SidebarMenuItem className="min-w-0 flex-1">
@@ -330,13 +336,29 @@ export function AppSidebar({
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          <Hint label="Close sidebar">
+            <Button variant="ghost" size="icon-sm" aria-label="Close sidebar" onClick={toggleSidebar} className="text-muted-foreground">
+              <PanelLeftCloseIcon />
+            </Button>
+          </Hint>
         </SidebarMenu>
         <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" className="justify-center hover:bg-transparent active:bg-transparent" asChild>
-              <Link href="/agent" aria-label="Saella home">
-                <Image src="/brand/saella-mark.png" alt="" width={32} height={16} className="w-8" />
-              </Link>
+            <SidebarMenuButton
+              size="lg"
+              tooltip="Open sidebar"
+              aria-label="Open sidebar"
+              onClick={() => setOpen(true)}
+              className="group/logo justify-center"
+            >
+              <Image
+                src="/brand/saella-mark.png"
+                alt=""
+                width={32}
+                height={16}
+                className="w-8 group-hover/logo:hidden group-focus-visible/logo:hidden"
+              />
+              <PanelLeftOpenIcon aria-hidden className="hidden text-muted-foreground group-hover/logo:block group-focus-visible/logo:block" />
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

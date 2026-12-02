@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 // outreach: she rides what she delivers. Colors follow the theme through THEME (below): ink = currentColor,
 // fill = --char-fill, limbs (drawn on the page) = --char-limb, bun and seal = brand.
 // Two uses of one drawing (SaellaRider):
-//   fly:   the intro (saella-intro-flight.tsx): she rides in around the page, speed lines behind her, waving twice.
+//   fly:   riding with speed lines, waving twice (the intro flight was removed 2026-12-02; the state stays for reuse).
 //   hover: SaellaHover, over the question: she never lands (designer 2026-12-01). The envelope and she float up and down
 //          together over a soft shadow that shrinks as they rise; she blinks, waves now and then (the arm rises, waves,
 //          rests on the envelope's edge again), looks down at the composer while the user types (no waving then), and
@@ -220,8 +220,8 @@ const SLOT = { w: 90, h: 126 };
 const HOVER = { x: 24, y: 66 };
 const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(3)}%`;
 
-/** Saella hovering on her envelope over the agent page's question. Hidden (`arrived` false) while the intro flies the
- *  same drawing in to this exact place (saella-intro-flight.tsx, `target`); the loops start when she arrives. */
+/** Saella on her envelope over the agent page's question, standing still (designer 2026-12-02: no flight in, no float):
+ *  she blinks, waves now and then, and cheers. `arrived` false hides her and holds the loops. */
 export function SaellaHover({
   arrived,
   looking = false,

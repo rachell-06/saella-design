@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { cn } from "@/lib/utils";
 
 // CRM (was "Leads", renamed 2026-11-26) = Companies + Contacts under one sidebar entry: "Find companies" searches
 // Saella's company data, "Self-upload" is your own contact book, grouped by tag (decisions.md). The routes stay
@@ -29,7 +30,7 @@ export function LeadsTabs({ action }: { action?: React.ReactNode } = {}) {
       : "/companies";
   // Links between pages, not Tabs: tabs need panels; these change the route. Same look as line tabs.
   const tabs = (
-    <nav aria-label="Leads" className="flex h-8 w-fit items-center gap-1 p-[3px]">
+    <nav aria-label="Leads" className={cn("flex h-8 w-fit items-center gap-1 p-[3px]", !action && "md:-mb-2")}>
       {TABS.map((t) => (
         <Link
           key={t.href}
@@ -44,7 +45,8 @@ export function LeadsTabs({ action }: { action?: React.ReactNode } = {}) {
   );
   if (!action) return tabs;
   return (
-    <div className="flex items-center justify-between gap-4">
+    // md:-mb-2: page tabs sit 16px above their content, as Overview's (designer 2026-12-01).
+    <div className="flex items-center justify-between gap-4 md:-mb-2">
       {tabs}
       {action}
     </div>

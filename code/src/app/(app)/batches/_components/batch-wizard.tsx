@@ -692,7 +692,7 @@ function Wizard() {
   // toolbar, pager and Back / Continue stay on screen. 2rem more for this page's padding.
   const fill = step === 1;
   return (
-    <div className={fill ? "flex h-[calc(100svh-10.5rem)] min-h-[560px] flex-col gap-4 md:gap-6" : "contents"}>
+    <div className={fill ? "flex h-[calc(100svh-10rem)] min-h-[560px] flex-col gap-4 md:gap-6" : "contents"}>
       <PageHeader
         title="New batch"
         description="Send one email to the companies or contacts you choose."

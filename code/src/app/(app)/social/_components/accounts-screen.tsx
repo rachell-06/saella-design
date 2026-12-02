@@ -216,7 +216,7 @@ export function SocialAccountsScreen() {
 
       {connected.length > 0 && (
         <section aria-label="Connected accounts" className="flex flex-col gap-3">
-          <div className="overflow-hidden rounded-card border bg-card">
+          <div data-enter-list className="overflow-hidden rounded-card border bg-card">
             {connected.map((n) => {
               const info = infoFor(n);
               const list = byNetwork.get(n)!;
@@ -375,7 +375,7 @@ network has one, so the badges stay in one column. */}
           <h2 id="soc-add" className="font-heading text-lg font-medium tracking-title">
             {connected.length ? "Add a network" : "Connect your first network"}
           </h2>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div data-enter-list className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {others.map((n) => {
               const info = infoFor(n);
               const unavailable = !info?.route || Boolean(info?.error);

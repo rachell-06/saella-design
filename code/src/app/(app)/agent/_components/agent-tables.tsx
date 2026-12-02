@@ -18,6 +18,10 @@ import { n } from "./run-model";
 export const DIVIDER = "border-r border-border/50 last:border-r-0";
 /** Records Table density: 13px text, ~36px rows. */
 export const DENSE = "text-dense [&_td]:py-2 [&_th]:h-9";
+/** A table inside the agent's message (Grok's inline table, designer 2026-12-02): no frame or fill, thin row lines, the
+ *  header row in muted text; the first column starts on the text's edge. */
+export const INLINE_TABLE =
+  "border-separate border-spacing-0 overflow-hidden rounded-xl border border-border/70 text-[15px] [&_thead]:bg-muted/60 [&_th]:h-10 [&_th]:px-4 [&_th]:font-semibold [&_th]:text-foreground [&_td]:px-4 [&_td]:py-2.5 [&_tr]:border-0 [&_tbody_td]:border-t [&_tbody_td]:border-border/60";
 /** A row coming in when the filter changes (FilterTable): a short fade and drop; off under reduced motion. */
 export const ROW_IN = "animate-in fade-in slide-in-from-top-1 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none";
 export const rowDelay = (i: number) => ({ animationDelay: `${Math.min(i, 12) * 18}ms` });

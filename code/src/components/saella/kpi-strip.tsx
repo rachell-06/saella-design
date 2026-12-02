@@ -24,7 +24,12 @@ export type MetricDelta = {
 // (rate-meter.tsx): note "2,349 of 5,968 delivered", counts and threshold in a tooltip, warning/danger in
 // soft-foreground text with an icon (only Bounce and Delivery, DESIGN.md §2).
 export function KpiStrip({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <dl className={cn("grid auto-cols-fr grid-flow-col divide-x rounded-lg border", className)}>{children}</dl>;
+  // data-enter-list: the tiles come in one after another with the page (globals.css "Page entrance").
+  return (
+    <dl data-enter-list className={cn("grid auto-cols-fr grid-flow-col divide-x rounded-lg border", className)}>
+      {children}
+    </dl>
+  );
 }
 
 export function KpiStripItem({

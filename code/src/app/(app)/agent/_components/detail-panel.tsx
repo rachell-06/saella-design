@@ -29,7 +29,7 @@ import { SelectionActions } from "./selection-actions";
 import { type CardKind, type RunState, n, recipients, resultsIn, scopeOf, seqCount, stats } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
 
-// The detail panel on /agent (PATTERNS 9.19 "Chi tiết trong trang"): "Open …" on a result card shows that object in
+// The detail panel on /agent (PATTERNS 9.19 "Chi tiết trong trang"): "Open … →" under a result shows that object in
 // full here, on the right, and the chat moves to a narrow column on the left (the dock's width), still running. One
 // object at a time; × brings the chat back to the centre. The header names the object with the card's meta line.
 
@@ -375,7 +375,7 @@ function EmailsDetail({ s }: { s: RunState }) {
       >
         {(body) => (
           <div className="rounded-lg border px-4">
-            <SequenceSteps list={list} full states={flow ? undefined : states} meta={!flow} selected={selected} body={body} />
+            <SequenceSteps list={list} states={flow ? undefined : states} meta={!flow} selected={selected} body={body} />
           </div>
         )}
       </SelectionActions>

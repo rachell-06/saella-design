@@ -98,7 +98,7 @@ export function RecordHealthList({
           {text}
         </p>
       )}
-      <ul className="flex flex-col divide-y rounded-card border">
+      <ul data-enter-list className="flex flex-col divide-y rounded-card border">
         {rows.map((r) => (
           <RecordRow key={r.purpose} record={r} />
         ))}

@@ -1,8 +1,11 @@
 "use client";
 
-import { Fragment, useState } from "react";
-import { BookOpenIcon, CircleHelpIcon, KeyboardIcon, LifeBuoyIcon, MegaphoneIcon } from "lucide-react";
-import { toast } from "sonner";
+import { Fragment, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { CircleHelpIcon, KeyboardIcon, LifeBuoyIcon, MegaphoneIcon, MessageCircleQuestionMarkIcon } from "lucide-react";
+import { composeInChat } from "@/app/(app)/agent/_components/thread-view";
+import { ContactSupportDialog, openContactSupport } from "@/components/features/support-dialog";
+import { WhatsNewSheet, useWhatsNewUnread } from "@/components/features/whats-new-sheet";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,47 +17,82 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { askAgentInDock } from "@/lib/mock/agent-status";
 import { useFocusReturn } from "@/lib/use-focus-return";
 
 // The top bar's "?" (Mailchimp, Clay, HubSpot keep help in the top bar; draft for review, decisions.md "Chưa chốt").
-// Neither the PRD nor the live app (Repo) has a help center, a support channel or a changelog page, so those three
-// are stubs, like the app's other stubs ("Not in this preview."). No URL is made up. Keyboard shortcuts lists only
-// the keys the app really has.
-const notHere = () => toast("Not in this preview.");
+// Neither the PRD nor the live app (Repo) has a help center or docs URL, so none is made up:
+// - Ask about Saella: the agent answers how-to questions; opens the dock with "How do I " in its composer (on /agent,
+//   the page's own composer). Never sends by itself.
+// - Keyboard shortcuts: only the keys the app really has.
+// - Contact support: ContactSupportDialog (components/features/support-dialog.tsx), mounted here once for the app.
+// - What's new: the releases (WhatsNewSheet); an orange dot here and on the item until the current one is opened.
+const HELP_OPENER = "How do I ";
 
 export function HelpMenu() {
   const [shortcuts, setShortcuts] = useState(false);
+  const [whatsNew, setWhatsNew] = useState(false);
+  const unread = useWhatsNewUnread();
+  const onAgentPage = usePathname() === "/agent";
+  // The menu hands focus back to "?" when it closes; after Ask about Saella it goes to the composer instead, the caret
+  // after "How do I ".
+  const toComposer = useRef(false);
+  const askAboutSaella = () => {
+    toComposer.current = true;
+    if (onAgentPage) composeInChat(HELP_OPENER);
+    else askAgentInDock(HELP_OPENER);
+  };
+  const focusComposer = (e: Event) => {
+    if (!toComposer.current) return;
+    toComposer.current = false;
+    e.preventDefault();
+    requestAnimationFrame(() => {
+      const ta = document.querySelector<HTMLTextAreaElement>(onAgentPage ? "#page-content textarea" : 'aside[aria-label="Agent"] textarea');
+      ta?.focus();
+      ta?.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  };
   return (
     <>
       <DropdownMenu>
-        <Hint label="Help">
+        <Hint label={unread ? "Help · new update" : "Help"}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="Help">
+            <Button variant="ghost" size="icon" aria-label={unread ? "Help, new update" : "Help"} className="relative">
               <CircleHelpIcon />
+              {/* Unread release: an orange dot, its meaning also in the name and tooltip (never colour alone). */}
+              {unread && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-brand ring-2 ring-background" />}
             </Button>
           </DropdownMenuTrigger>
         </Hint>
-        <DropdownMenuContent align="end" className="w-52">
-          <DropdownMenuItem onSelect={notHere}>
-            <BookOpenIcon />
-            Help center
+        <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={focusComposer}>
+          <DropdownMenuItem onSelect={askAboutSaella}>
+            <MessageCircleQuestionMarkIcon />
+            Ask about Saella
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setShortcuts(true)}>
             <KeyboardIcon />
             Keyboard shortcuts
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={notHere}>
+          <DropdownMenuItem onSelect={() => openContactSupport()}>
             <LifeBuoyIcon />
             Contact support
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={notHere}>
+          <DropdownMenuItem onSelect={() => setWhatsNew(true)}>
             <MegaphoneIcon />
             What&apos;s new
+            {unread && (
+              <>
+                <span aria-hidden className="ml-auto size-2 rounded-full bg-brand" />
+                <span className="sr-only">, new update</span>
+              </>
+            )}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <KeyboardShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} />
+      <ContactSupportDialog />
+      <WhatsNewSheet open={whatsNew} onOpenChange={setWhatsNew} />
     </>
   );
 }
@@ -62,7 +100,7 @@ export function HelpMenu() {
 type Shortcut = { keys: string[][]; label: string };
 
 /** Only keys the app handles today: Ctrl K (search-command.tsx), Ctrl B (ui/sidebar.tsx), the agent composer and
- *  question card (chat-composer.tsx, choice-card.tsx), the email editor's block move (design-canvas.tsx). `keys`: each
+ *  question's option rows (chat-composer.tsx, choice-card.tsx), the email editor's block move (design-canvas.tsx). `keys`: each
  *  inner list is one combination; several mean "or". */
 const SHORTCUTS: { group: string; items: Shortcut[] }[] = [
   {

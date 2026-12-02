@@ -21,6 +21,7 @@
   /* ---------- Nền và chữ (shadcn) ---------- */
   --background: #ffffff; /* [LP] white */
   --foreground: #0c2124; /* [LP] ink */
+  --foreground-strong: #0a0f10; /* [ĐX] gần đen, chữ đọc trong agent chat (như Grok, designer 2026-12-02). 19.29:1 trên trắng */
   --card: #ffffff; /* [LP] white */
   --card-foreground: #0c2124; /* [LP] ink */
   --popover: #ffffff; /* [LP] white */
@@ -171,6 +172,7 @@
 .dark {
   --background: #0a0a0a; /* [shadcn] oklch(0.145 0 0) */
   --foreground: #fafafa; /* [shadcn] oklch(0.985 0 0). 18.97:1 nền, 17.18:1 card */
+  --foreground-strong: #fafafa; /* tối: đã gần trắng */
   --card: #171717; /* [shadcn] oklch(0.205 0 0) */
   --card-foreground: #fafafa;
   --popover: #171717; /* [shadcn] oklch(0.205 0 0) */

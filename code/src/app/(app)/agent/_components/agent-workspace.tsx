@@ -4,31 +4,29 @@ import { useRef, useState } from "react";
 import { Maximize2Icon, PanelLeftOpenIcon, SquarePenIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import { Hint } from "@/components/saella/hint";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { closeAgentDetail, useAgentDetail } from "@/lib/mock/agent-status";
 import { cn } from "@/lib/utils";
 import { useAgentRun } from "./agent-run-provider";
-import { StepTracker } from "./step-tracker";
 import { DetailPanel } from "./detail-panel";
-import { type RunState, running } from "./run-model";
+import { running, waitingOk } from "./run-model";
 import { ChatSwitcher } from "./chat-switcher";
 import { PastThread } from "./history-menu";
 import { pastChat } from "./past-chats";
 import { StartView } from "./start-view";
 import { TaskList } from "./task-list";
 import { AGENT_MENUS } from "./prompt-menus";
-import { AskCard, COLUMN, ComposerNote, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
-import { PixelLoader } from "./work-log";
+import { COLUMN, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
+import { WorkPanel } from "./work-panel";
 
 // /agent: the agent runs the whole outreach job from one prompt (agent-first, approach 1; decisions.md). The chat is
 // the page (boss feedback 2026-11-26): the task list on the left, grouped by campaign, and one readable thread in the
-// middle (Claude, Unify) with the question card and the one composer docked under it. What the agent makes comes in
-// as result cards in the thread; "Open …" on a card shows it in full in the detail panel on the left, and the chat
-// moves to a narrow column on the right (the dock's width), still running; × brings it back to the centre (PATTERNS
-// 9.19). The detail panel's "Open in … ↗" goes to the real page with this conversation docked on its right (AgentDock).
-// The run lives in the app shell (AgentRunProvider), so leaving this page doesn't stop it. The question card and the
-// composer float over the thread's bottom (Gemini; ThreadView `footer`).
+// middle (Claude, Unify) with the one composer docked under it. What the agent makes comes in as part of its message;
+// "Open … →" shows it in full in the detail panel on the right, and the chat moves to a narrow column on the left (the
+// dock's width), still running; × brings it back to the centre (PATTERNS 9.19). A work line or a sources button opens
+// that work's steps and sources in the same place (WorkPanel).
+// The run lives in the app shell (AgentRunProvider), so leaving this page doesn't stop it. The composer floats over
+// the thread's bottom (Gemini; ThreadView `footer`); a question's options are rows in the thread (Grok, 2026-12-02).
 export function AgentWorkspace() {
   const run = useAgentRun();
   const { s } = run;
@@ -67,7 +65,7 @@ export function AgentWorkspace() {
   return (
     // Full bleed inside the page frame: cancel the page padding, and
     // take the height under the 3rem top bar.
-    <div className="-m-4 flex h-[calc(100svh-3rem)] min-h-[560px] md:-m-6">
+    <div className="-m-4 flex h-[calc(100svh-3rem)] min-h-[560px] md:-m-6 md:-mt-4">
       {/* The task list slides open and shut (Beautiful UI's SidebarNav collapse, MIT: width over 280ms on its ease-out,
           the content fading ahead of it); it stays mounted, so its open folders and filter survive a Hide. */}
       <div
@@ -99,9 +97,9 @@ export function AgentWorkspace() {
               canvas; was detail left, chat right). */}
           <section
             aria-label="Conversation"
-            // A faint grey ground under the thread (designer 2026-11-27): white cards, the question card and the composer stand
-            // apart from it; the result cards also carry a soft elevation (shadow-card).
-            className={cn("flex min-w-0 flex-col bg-muted/60", detail ? "w-[26rem] shrink-0 border-r" : "flex-1")}
+            // White ground, as Grok's (designer 2026-12-02; was a faint grey from 2026-11-27): the composer stands apart
+            // by its border and shadow, tables by their frame.
+            className={cn("flex min-w-0 flex-col bg-background", detail ? "w-[26rem] shrink-0 border-r" : "flex-1")}
           >
             {/* Same header as the dock (designer 2026-11-27): the agent's face, the task, then History (the task list) and
                 New task. Expand and Close only exist in the dock; this is already the full view. */}
@@ -111,7 +109,7 @@ export function AgentWorkspace() {
               <h1 className="flex min-w-0 flex-1">
                 <ChatSwitcher run={run} fallback="New task" onAllChats={() => setShowList(true)} />
               </h1>
-              {!past && <RunBadge s={s} />}
+              {/* No Working / Stopped badge here (designer 2026-12-02): the work line in the thread already says it. */}
               {/* Expand (designer 2026-11-27): in the chat's own header, like the dock's; it closes the detail and brings the
                   chat back to the centre. */}
               {detail && (
@@ -145,43 +143,37 @@ export function AgentWorkspace() {
                 column={detail ? DOCK_COLUMN : COLUMN}
                 footerClassName={detail ? "pb-2" : "pb-3"}
                 footer={
-                  <>
-                    <StepTracker run={run} />
-                    <AskCard run={run} />
-                    <ChatComposer
-                      busy={false}
-                      text={draft}
-                      onTextChange={setDraft}
-                      onSend={(t) => run.handleText(t)}
-                      onStop={() => {}}
-                      // The / and @ hint only where it fits on one line: not beside the detail panel.
-                      placeholder={s.ask || s.leads?.awaiting ? "Type your answer" : detail ? "Ask or change anything" : "Ask or change anything · / for commands, @ to mention"}
-                      textareaRef={composerRef}
-                      inline
-                      surfaceClassName={FLOAT_COMPOSER}
-                      menus={AGENT_MENUS}
-                    />
-                    <ComposerNote />
-                  </>
+                  <ChatComposer
+                    busy={false}
+                    text={draft}
+                    onTextChange={setDraft}
+                    onSend={(t) => run.handleText(t)}
+                    // Stop lives on the composer, as in Grok (designer 2026-12-02); the unlock has none (one purchase).
+                    stoppable={running(s) && s.work !== "unlock"}
+                    onStop={run.stop}
+                    // The / and @ hint only where it fits on one line: not beside the detail panel.
+                    // While the agent asks or waits at a send, the composer takes any other answer (Grok, 2026-12-02).
+                    placeholder={
+                      s.ask || waitingOk(s)
+                        ? "Or tell me what you want…"
+                        : s.leads?.awaiting
+                          ? "Type your answer"
+                          : detail
+                            ? "Ask or change anything"
+                            : "Ask or change anything · / for commands, @ to mention"
+                    }
+                    textareaRef={composerRef}
+                    inline
+                    surfaceClassName={FLOAT_COMPOSER}
+                    menus={AGENT_MENUS}
+                  />
                 }
               />
             )}
           </section>
-          {detail && <DetailPanel card={detail} run={run} />}
+          {detail === "work" ? <WorkPanel run={run} /> : detail && <DetailPanel card={detail} run={run} />}
         </>
       )}
     </div>
   );
-}
-
-function RunBadge({ s }: { s: RunState }) {
-  if (running(s))
-    return (
-      <Badge variant="secondary" className="gap-1">
-        <PixelLoader />
-        Working
-      </Badge>
-    );
-  if (s.stopped) return <Badge variant="secondary">Stopped</Badge>;
-  return null;
 }

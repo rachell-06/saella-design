@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { RowSelectionState } from "@tanstack/react-table";
-import { CircleAlertIcon, DownloadIcon, LockIcon, LockOpenIcon, SearchIcon, Undo2Icon } from "lucide-react";
+import { CircleAlertIcon, DownloadIcon, LockIcon, LockOpenIcon, PlusIcon, SearchIcon, Undo2Icon, UploadIcon } from "lucide-react";
 import { toast } from "sonner";
 import { LEADS_DESCRIPTION, LEADS_TITLE, LeadsTabs } from "@/components/saella/leads-tabs";
 import { PageHeader } from "@/components/layout/page-header";
@@ -227,10 +227,32 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
     // Full height (Studio Admin products): 100svh minus header 3rem, page padding 2 × 1.5rem, and 2.5rem so the
     // paging footer ends above the floating "Ask the agent" button. -mb-8 takes back the 2rem the page's bottom
     // padding (pb-24, for that button) adds below, so only the table scrolls, not the page.
-    <div className="-mb-8 flex h-[calc(100svh-8.5rem)] min-h-[560px] flex-col gap-4 md:gap-6">
+    <div className="-mb-8 flex h-[calc(100svh-8rem)] min-h-[560px] flex-col gap-4 md:gap-6">
       {/* No page action (export is being removed, PRD Master "api/export"; live app COMPANIES_EXPORT_ENABLED =
           false). The agent menu covers all of Leads, so it sits at the end of the tab row. */}
-      <PageHeader title={LEADS_TITLE} description={LEADS_DESCRIPTION} />
+      {/* Leads' own actions on every tab (designer 2026-12-01), so the header reads the same on all three: they open
+          Self-upload with the dialog up (contacts-screen ?open=). Nothing here sends: sending starts from a template
+          (decisions.md, 2026-11-14), and export is off (PRD). */}
+      <PageHeader
+        title={LEADS_TITLE}
+        description={LEADS_DESCRIPTION}
+        actions={
+          <>
+            <Button size="sm" variant="outline" asChild>
+              <Link href="/contacts?open=add">
+                <PlusIcon data-icon="inline-start" />
+                Add contact
+              </Link>
+            </Button>
+            <Button size="sm" asChild>
+              <Link href="/contacts?open=upload">
+                <UploadIcon data-icon="inline-start" />
+                Upload contacts
+              </Link>
+            </Button>
+          </>
+        }
+      />
       <LeadsTabs
         action={
           <LeadsAgentButton

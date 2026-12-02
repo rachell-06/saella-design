@@ -17,18 +17,8 @@ export const COMPANY = WORKSPACE.company;
 export const TASK_TITLE = "Email hotels about the new tiles";
 export const CAMPAIGN_NAME = "New tile collection – central hotels";
 export const SEND_WINDOW = "Weekdays 9:00 AM–5:00 PM GMT+7";
-/** Where each result card opens the real object. "Open report" goes to the batch report (numbers per email, designer
- *  2026-11-26). The run's batch isn't in the batches mock, so it opens a sent sample batch (h1); backend:
- *  /batches/<the batch this run sent>/report. */
-export const OPEN = {
-  crm: "/companies/unlocked",
-  campaigns: "/campaigns",
-  report: "/batches/h1/report",
-} as const;
 /** NOW is Tue, Oct 27 2026 (constants.ts); the next Monday morning. */
 export const SCHEDULE_AT = "Mon, Nov 2, 9:00 AM GMT+7";
-/** On the Schedule button; the card's "When" and the collapsed line give the full time. */
-export const SCHEDULE_SHORT = "Monday";
 /**
  * When each follow-up would go out after Day 1 is sent now: 3 then 4 days later, moved to the next weekday (the send
  * window is weekdays). The agent proposes each one after Day 1's results are in; none goes out without its own OK.
@@ -57,38 +47,23 @@ export const SCOPES: Record<ScopeKey, Scope> = {
 
 export type SeqKey = "three" | "one";
 
-/** Emails still to unlock in a scope: 1 credit each (run-model unlockCost). */
-const toUnlock = (k: ScopeKey) => SCOPES[k].email - SCOPES[k].unlocked;
-
 /** The questions with fixed options, each asked when the run gets to it (Salesgear): the area before the search, what
- *  to write once the emails are unlocked. The unlock question is built from the run's numbers (gate-card.tsx).
- *  `why`: the recommended option's reason in the agent's words, from facts the card doesn't already show. */
+ *  to write once the emails are unlocked. The agent asks in its own words; each option is a row under them, its title
+ *  and a short consequence (`hint`, Grok style, 2026-12-02). `title` names the rows for screen readers. The unlock
+ *  question is built from the run's numbers (gate-card.tsx). */
 export const QUESTIONS = {
   scope: {
     title: "Which area?",
     options: [
-      {
-        value: "dn",
-        title: "Da Nang and Nha Trang",
-        detail: "About 254 hotels · 214 with email",
-        recommended: true,
-        // The Quy Nhon offer after the first send is the "add more later".
-        why: `${toUnlock("dn")} emails to unlock instead of ${toUnlock("central")}, and you can add areas after the first send.`,
-      },
-      { value: "central", title: "The whole central coast", detail: "About 612 hotels · Hue to Phan Thiet", recommended: false },
+      { value: "dn", title: "Da Nang and Nha Trang", hint: "about 254 hotels", recommended: true },
+      { value: "central", title: "The whole central coast", hint: "about 612 hotels, Hue to Phan Thiet", recommended: false },
     ],
   },
   seq: {
     title: "What should I write?",
     options: [
-      {
-        value: "three",
-        title: "Write a 3-email sequence",
-        detail: "Day 1 · Day 4 if not opened · Day 8 if opened but not clicked",
-        recommended: true,
-        why: "Each follow-up waits for your OK, so nothing extra goes out on its own.",
-      },
-      { value: "one", title: "Just one email", detail: "No follow-ups", recommended: false },
+      { value: "three", title: "Write a 3-email sequence", hint: "Day 1, then 2 follow-ups, each with your OK", recommended: true },
+      { value: "one", title: "Just one email", hint: "no follow-ups", recommended: false },
     ],
   },
 } as const;

@@ -11,6 +11,7 @@ import {
   InputGroupText,
   InputGroupTextarea,
 } from "@/components/ui/input-group";
+import { Hint } from "@/components/saella/hint";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,8 +58,12 @@ export function ChatComposer({
   surfaceClassName,
   menus,
   ghost,
+  stoppable,
 }: {
   busy: boolean;
+  /** The agent is working and can be stopped (Grok, designer 2026-12-02): with nothing typed, Send turns into a round
+   *  Stop (■); typing brings Send back, so a long run can still take a message. Calls `onStop`. */
+  stoppable?: boolean;
   /** e.g. rate limited: say why in the composer's hint. */
   disabled?: string;
   onSend: (text: string, attachments?: SentFile[]) => void;
@@ -67,7 +72,7 @@ export function ChatComposer({
   text?: string;
   onTextChange?: (text: string) => void;
   placeholder?: string;
-  /** To focus the composer from outside, e.g. "Something else…" on a question card. */
+  /** To focus the composer from outside, e.g. Edit on a message of the user's. */
   textareaRef?: React.Ref<HTMLTextAreaElement>;
   /** Extra classes on the textarea, e.g. a taller start composer. */
   className?: string;
@@ -223,7 +228,7 @@ export function ChatComposer({
           size="icon-sm"
           aria-label="Add a file or something to mention"
           disabled={busy || Boolean(disabled)}
-          className={cn("text-muted-foreground hover:text-foreground", plusOpen && "bg-muted text-foreground")}
+          className={cn("text-subtle-foreground hover:text-foreground", plusOpen && "bg-muted text-foreground")}
         >
           <PlusIcon className={cn("transition-transform duration-200 ease-emphasized motion-reduce:transition-none", plusOpen && "rotate-45")} />
         </InputGroupButton>
@@ -273,7 +278,7 @@ export function ChatComposer({
       aria-pressed={listening}
       onClick={dictate}
       disabled={busy || Boolean(disabled)}
-      className={cn("text-muted-foreground hover:text-foreground", listening && "bg-foreground text-background hover:bg-foreground/90 hover:text-background")}
+      className={cn("text-subtle-foreground hover:text-foreground", listening && "bg-foreground text-background hover:bg-foreground/90 hover:text-background")}
     >
       {listening ? <SquareIcon className="size-3 fill-current" /> : <MicIcon />}
     </InputGroupButton>
@@ -283,12 +288,32 @@ export function ChatComposer({
       <SquareIcon data-icon="inline-start" />
       Stop
     </InputGroupButton>
+  ) : stoppable && !text.trim() && !disabled ? (
+    <Hint label="Stop">
+      <InputGroupButton
+        size="icon-sm"
+        aria-label="Stop"
+        onClick={onStop}
+        className={cn(
+          "ml-auto bg-foreground text-background transition-transform hover:bg-foreground/85 hover:text-background active:scale-95",
+          micButton && "ml-0"
+        )}
+      >
+        <SquareIcon className="size-3 fill-current" />
+      </InputGroupButton>
+    </Hint>
   ) : (
     <InputGroupButton
       variant="default"
       size="icon-sm"
-      // Agent composers: neutral until there is something to send, so orange only shows when Send can act.
-      className={cn("ml-auto", menus && "transition-[background-color,color,transform] active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100", micButton && "ml-0")}
+      // Agent composers, as Grok (designer 2026-12-02): a round ink Send, like the Stop it turns into; grey until there is
+      // something to send. Not orange, so the page's one orange action stays its own.
+      className={cn(
+        "ml-auto",
+        menus &&
+          "rounded-full bg-foreground text-background transition-[background-color,color,transform] hover:bg-foreground/85 active:scale-95 disabled:bg-muted disabled:text-subtle-foreground disabled:opacity-100",
+        micButton && "ml-0"
+      )}
       aria-label="Send"
       disabled={!text.trim() || Boolean(disabled)}
       onClick={send}

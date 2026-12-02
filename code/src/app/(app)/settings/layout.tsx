@@ -13,7 +13,10 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
           <aside>
             <SettingsNav />
           </aside>
-          <div className="flex min-w-0 flex-col gap-8">{children}</div>
+          {/* data-enter-list: the page's sections come in one after another (globals.css "Page entrance"). */}
+          <div data-enter-list className="flex min-w-0 flex-col gap-8">
+            {children}
+          </div>
         </div>
       </div>
     </UnsavedGuardProvider>

@@ -28,6 +28,9 @@ export function WordReel({ words, final, className }: { words: string[]; final: 
   const reel = [...words, final];
   const steps = ticks(words.length);
   const total = steps.reduce((a, b) => a + b, 0);
+  // Room each side while rolling: half of what the longest word has over `final` (about 0.55em a letter), plus a gap.
+  const longest = Math.max(...words.map((w) => w.length));
+  const pad = Math.round((Math.max(0, longest - final.length) * 0.28 + 0.15) * 100) / 100;
   // Keyframes for this reel: one stop per word, each step eased in and out (a tick, not a glide).
   const name = `word-reel-${words.length}-${final.replace(/[^a-z0-9]/gi, "")}`;
   const frames = steps
@@ -37,7 +40,10 @@ export function WordReel({ words, final, className }: { words: string[]; final: 
     })
     .join(" ");
   return (
-    <span className={cn("word-reel", className)} style={{ animationDelay: `${WAIT + total}ms` }}>
+    <span
+      className={cn("word-reel", className)}
+      style={{ animationDelay: `${WAIT + total}ms, ${WAIT + total - 250}ms`, "--reel-pad": `${pad}em` } as React.CSSProperties}
+    >
       <style>{`@keyframes ${name} { 0% { translate: -50% 0; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); } ${frames} }`}</style>
       {/* Sizes the reel to the word it lands on. */}
       <span className="invisible">{final}</span>

@@ -104,9 +104,10 @@ export type DockPrefill = { text: string; n: number };
 const PREFILL_NONE: DockPrefill = { text: "", n: 0 };
 let prefill: DockPrefill = PREFILL_NONE;
 
-/** Opens the dock; with `prompt`, its composer is filled with it (the user still presses Send). */
+/** Opens the dock; with `prompt`, its composer is filled with it (the user still presses Send). A trailing space is
+ *  kept, so an opening like "How do I " leaves the caret ready for the next word. */
 export function askAgentInDock(prompt?: string) {
-  const text = prompt?.trim();
+  const text = prompt?.trim() ? prompt.trimStart() : "";
   if (text) {
     prefill = { text, n: prefill.n + 1 };
     for (const l of listeners) l();
@@ -119,12 +120,18 @@ export function useDockPrefill() {
 }
 
 // ---------- the detail panel on /agent ----------
-// What a result card's Open shows in full, on the left of /agent with the chat narrowed to the right (PATTERNS 9.19).
-// One at a time: another card's Open replaces it, × closes it. From the dock on another page, Open takes the user to
-// /agent with that detail open. Module state like the dock, so it survives the move.
+// What a result's Open shows in full, on the right of /agent with the chat narrowed to the left (PATTERNS 9.19), or the
+// steps and sources of a piece of work ("work": the work line or the sources button under the agent's answer). One at a
+// time: another Open replaces it, × closes it. From the dock on another page, Open takes the user to /agent with that
+// detail open. Module state like the dock, so it survives the move.
 
-export type AgentDetail = "list" | "emails" | "campaign" | "results";
+export type AgentDetail = "list" | "emails" | "campaign" | "results" | "work";
+/** Which work the "work" panel shows (the feed ids of its work entries) and the part to show first. `n` moves on each
+ *  open, so the panel scrolls again when the same section is asked for twice. */
+export type WorkFocus = { ids: number[]; section: "steps" | "sources"; n: number };
 let detail: AgentDetail | null = null;
+const FOCUS_NONE: WorkFocus = { ids: [], section: "steps", n: 0 };
+let focus: WorkFocus = FOCUS_NONE;
 
 function setDetail(next: AgentDetail | null) {
   if (next === detail) return;
@@ -132,9 +139,20 @@ function setDetail(next: AgentDetail | null) {
   for (const l of listeners) l();
 }
 
-export const openAgentDetail = (d: AgentDetail) => setDetail(d);
+export const openAgentDetail = (d: Exclude<AgentDetail, "work">) => setDetail(d);
 export const closeAgentDetail = () => setDetail(null);
+
+/** Shows the steps (or the sources) of these pieces of work in the detail panel. */
+export function openWorkDetail(ids: number[], section: WorkFocus["section"]) {
+  focus = { ids, section, n: focus.n + 1 };
+  detail = "work";
+  for (const l of listeners) l();
+}
 
 export function useAgentDetail() {
   return useSyncExternalStore(subscribe, () => detail, () => null);
+}
+
+export function useWorkFocus() {
+  return useSyncExternalStore(subscribe, () => focus, () => FOCUS_NONE);
 }

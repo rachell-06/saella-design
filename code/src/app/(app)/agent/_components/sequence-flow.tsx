@@ -14,9 +14,9 @@ import { type FollowDay, type RunState, followAudience, n, recipients, resultsIn
 // The 3-email sequence as a flowchart, after Beautiful UI's Flowchart (MIT): the emails are nodes on a dotted canvas,
 // joined by measured curves. It branches the way the sequence really works: Day 1 goes to every hotel; Day 4 only to
 // those who didn't open it, Day 8 only to those who opened but didn't click (emailsFor). Nodes stay neutral; the only
-// colour is the state badge from the tokens. Two sizes: compact in the thread's Emails card (a node opens that email
-// in the detail panel), full in the panel (a node lights its path and scrolls to the email below). Not taken: dragging
-// nodes and the condition dropdowns: the sequence is fixed here, and a canvas that moves would read as editable.
+// colour is the state badge from the tokens. In the detail panel only (the thread lists the emails as plain rows since
+// 2026-12-02): a node lights its path and scrolls to the email below. Not taken: dragging nodes and the condition
+// dropdowns: the sequence is fixed here, and a canvas that moves would read as editable.
 
 /** Where Day 1 stands: the send's own status, or the approval it waits for. */
 export function day1State(s: RunState): React.ReactNode {
@@ -42,11 +42,8 @@ const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 /** Tells an open Emails panel to show a step. */
 export const STEP_EVENT = "saella:sequence-step";
 
-/** A step to scroll to when the panel opens from a node in the thread's card. */
+/** A step to scroll to when the panel opens from an email row in the thread. */
 let pendingStep: number | null = null;
-function queueStep(i: number) {
-  pendingStep = i;
-}
 export function takePendingStep() {
   const k = pendingStep;
   pendingStep = null;
@@ -63,21 +60,29 @@ const EDGES: [NodeId, NodeId][] = [
 /** The nodes on each step's path, to light the curves leading to it. */
 const PATH: Record<number, NodeId[]> = { 0: ["d1"], 1: ["d1", "c4", "d4"], 2: ["d1", "c8", "d8"] };
 
+/** Opens the Emails panel on one email (an email row in the thread): the panel picks it up on opening, or at once when
+ *  it's already open. */
+export function useOpenStep() {
+  const show = useShowCard();
+  return (i: number) => {
+    pendingStep = i;
+    show("emails");
+    window.dispatchEvent(new CustomEvent(STEP_EVENT, { detail: i }));
+  };
+}
+
 export function SequenceFlow({
   s,
-  compact = false,
   selected,
   onSelect,
 }: {
   s: RunState;
-  compact?: boolean;
-  /** Full: the step picked (lit path, ring). */
+  /** The step picked (lit path, ring). */
   selected?: number | null;
-  /** Full: a node was clicked. */
-  onSelect?: (step: number) => void;
+  /** A node was clicked. */
+  onSelect: (step: number) => void;
 }) {
   const list = emailList(s);
-  const show = useShowCard();
   const canvas = useRef<HTMLDivElement>(null);
   const nodes = useRef(new Map<NodeId, HTMLElement>());
   const [paths, setPaths] = useState<{ key: string; d: string; to: NodeId }[]>([]);
@@ -119,32 +124,22 @@ export function SequenceFlow({
   const sent = s.gate === "now";
   const results = resultsIn(s);
 
-  const pick = (i: number) => {
-    if (onSelect) return onSelect(i);
-    // The panel picks it up on opening, or at once when it's already open.
-    queueStep(i);
-    show("emails");
-    window.dispatchEvent(new CustomEvent(STEP_EVENT, { detail: i }));
-  };
-
   const step = (i: number, id: NodeId) => {
     const e = list[i];
     const day = i === 0 ? null : ((i === 1 ? 4 : 8) as FollowDay);
-    // Full: who it reaches and when, from the run (counts only once Day 1's results are in; dates only once it's sent).
-    const meta = compact
-      ? null
-      : day === null
+    // Who it reaches and when, from the run (counts only once Day 1's results are in; dates only once it's sent).
+    const meta =
+      day === null
         ? `To ${n(recipients(s))} hotels`
         : [results && `${n(followAudience(s, day))} hotels`, sent && `${FOLLOW_UP_AT[day].date}, ${FOLLOW_UP_AT[day].time}`].filter(Boolean).join(" · ");
-    const state = compact ? null : day === null ? day1State(s) : followState(s, day);
+    const state = day === null ? day1State(s) : followState(s, day);
     const on = selected === i;
     return (
       <Button
         ref={ref(id)}
         variant="outline"
-        aria-pressed={onSelect ? on : undefined}
-        aria-label={compact ? `Open ${e.day}: ${e.subject}` : undefined}
-        onClick={() => pick(i)}
+        aria-pressed={on}
+        onClick={() => onSelect(i)}
         onMouseEnter={() => setHover(i)}
         onMouseLeave={() => setHover(null)}
         onFocus={() => setHover(i)}
@@ -152,15 +147,15 @@ export function SequenceFlow({
         className={cn(
           // A node, not a pill: Button for its focus and keys, reshaped as the canvas card (neutral, hairline).
           "relative h-auto w-full min-w-0 items-start justify-start gap-2.5 rounded-lg bg-card text-left font-normal whitespace-normal transition-[border-color,box-shadow] duration-150 ease-standard hover:border-foreground/25 hover:bg-card hover:text-foreground aria-pressed:bg-card motion-reduce:transition-none",
-          compact ? "p-2" : "p-3",
+          "p-3",
           on && "border-foreground/40 ring-1 ring-foreground/40"
         )}
       >
-        <span aria-hidden className={cn("flex shrink-0 items-center justify-center rounded-md border text-muted-foreground", compact ? "size-7 @max-md:hidden" : "size-8")}>
+        <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground">
           <MailIcon className="size-4" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-          <span className="font-medium">{day === null ? "Day 1" : compact ? `Day ${day}` : `Day ${day} follow-up`}</span>
+          <span className="font-medium">{day === null ? "Day 1" : `Day ${day} follow-up`}</span>
           <span className="truncate text-muted-foreground">{e.subject}</span>
           {(meta || state) && (
             <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground tabular-nums">
@@ -176,10 +171,7 @@ export function SequenceFlow({
   const cond = (id: NodeId, text: string) => (
     <span
       ref={ref(id)}
-      className={cn(
-        "relative inline-flex max-w-full items-center gap-1 justify-self-center truncate rounded-full border bg-card text-muted-foreground",
-        compact ? "h-6 px-2 text-xs" : "h-7 px-2.5 text-sm"
-      )}
+      className="relative inline-flex h-7 max-w-full items-center gap-1 justify-self-center truncate rounded-full border bg-card px-2.5 text-sm text-muted-foreground"
     >
       If <span className="truncate font-medium text-foreground">{text}</span>
     </span>
@@ -190,10 +182,7 @@ export function SequenceFlow({
       ref={canvas}
       role="group"
       aria-label="How the emails go out"
-      className={cn(
-        "relative overflow-hidden bg-background bg-[radial-gradient(var(--border)_1px,transparent_1.25px)] bg-size-[18px_18px] bg-center",
-        compact ? "px-4 py-4" : "rounded-lg border px-6 py-6"
-      )}
+      className="relative overflow-hidden rounded-lg border bg-background bg-[radial-gradient(var(--border)_1px,transparent_1.25px)] bg-size-[18px_18px] bg-center px-6 py-6"
     >
       <svg aria-hidden className="pointer-events-none absolute inset-0 size-full">
         {paths.map((p) => (
@@ -207,9 +196,9 @@ export function SequenceFlow({
           />
         ))}
       </svg>
-      <div className={cn("relative mx-auto grid grid-cols-2 items-start gap-x-6", compact ? "gap-y-4" : "max-w-2xl gap-y-6")}>
+      <div className="relative mx-auto grid max-w-2xl grid-cols-2 items-start gap-x-6 gap-y-6">
         {/* More room under Day 1, where the curves branch. */}
-        <div className={cn("col-span-2 w-[calc(50%-0.75rem)] justify-self-center", compact ? "mb-5" : "mb-8")}>{step(0, "d1")}</div>
+        <div className="col-span-2 mb-8 w-[calc(50%-0.75rem)] justify-self-center">{step(0, "d1")}</div>
         {cond("c4", lower(list[1].who))}
         {cond("c8", lower(list[2].who))}
         {step(1, "d4")}

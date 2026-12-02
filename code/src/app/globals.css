@@ -159,16 +159,13 @@
   .saella-rider[data-state="hover"] .saella-rider-ground {
     opacity: 1;
   }
+  /* Standing still on the page (designer 2026-12-02): no float, no flight in; she blinks, waves and cheers. */
   .saella-rider[data-state="hover"] .saella-rider-float {
     pointer-events: visiblePainted;
     cursor: pointer;
-    animation: saella-rider-float 3.2s ease-in-out infinite alternate;
   }
   .saella-rider-shadow {
     transform-origin: 50% 50%;
-  }
-  .saella-rider[data-state="hover"] .saella-rider-shadow {
-    animation: saella-rider-shadow 3.2s ease-in-out infinite alternate;
   }
   .saella-rider[data-state="hover"] .saella-rider-shin {
     animation-duration: 1.2s;
@@ -199,14 +196,6 @@
       transition: none !important;
     }
   }
-}
-@keyframes saella-rider-float {
-  from { transform: translateY(0); }
-  to { transform: translateY(-4px); }
-}
-@keyframes saella-rider-shadow {
-  from { transform: scaleX(1); opacity: 1; }
-  to { transform: scaleX(0.8); opacity: 0.55; }
 }
 @keyframes saella-rider-hop {
   0%, 100% { transform: none; }
@@ -343,7 +332,8 @@
 .tactile-hl:hover .tactile-hl-block {
   rotate: -3deg;
   translate: 0 -0.04em;
-  box-shadow: 0 0.12em 0 color-mix(in oklch, var(--primary), var(--foreground) 35%);
+  /* A darker orange edge under the lifted block (not mixed with --foreground: its ink is green-grey). */
+  box-shadow: 0 0.12em 0 color-mix(in oklch, var(--primary), black 30%);
 }
 @keyframes tactile-hl-draw {
   to { scale: 1 1; }
@@ -371,8 +361,9 @@
   overflow-x: visible;
   overflow-y: clip;
   mask-image: linear-gradient(transparent, black 22%, black 78%, transparent);
-  /* Its delay (the reel's end) is set inline by WordReel. */
-  animation: word-reel-unmask 0s linear forwards;
+  /* While it rolls, `--reel-pad` of room each side so longer words don't touch their neighbours (designer
+     2026-12-01); it closes up as the reel lands. Delays (the reel's end) are set inline by WordReel. */
+  animation: word-reel-unmask 0s linear forwards, word-reel-settle 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .word-reel-column {
   position: absolute;
@@ -387,6 +378,10 @@
 .word-reel-column > span {
   height: 1lh;
 }
+@keyframes word-reel-settle {
+  from { margin-inline: calc(var(--reel-pad, 0em) - 0.4em); }
+  to { margin-inline: -0.4em; }
+}
 @keyframes word-reel-unmask {
   to { mask-image: none; }
 }
@@ -396,19 +391,9 @@
   .word-reel-column { animation: none !important; translate: -50% calc(var(--reel-steps) * -1lh); }
 }
 
-/* Sidebar peek (app-shell): opened by hovering the rail, it floats over the page instead of pushing it. The gap keeps
-   the rail's width; the panel gets the raised shadow so it reads as a layer. */
-[data-peek] [data-slot="sidebar-gap"] {
-  width: var(--sidebar-width-icon);
-}
-[data-peek] [data-slot="sidebar-container"] {
-  z-index: 30;
-  box-shadow: var(--shadow-raise);
-}
-
 /* Page entrance (app-shell `data-enter`, designer 2026-12-01; as Linear, Vercel, Stripe): on each page, its blocks fade
-   in and rise 6px one after another (40ms apart), then table rows follow top-down (25ms apart). Once per page, short,
-   nothing left behind (fill backwards: no transform once done, so sticky toolbars and popovers behave). Off with
+   in and rise 6px one after another (40ms apart), then table rows (30ms apart) and the items of a `data-enter-list`
+   (cards, 50ms apart) follow top-down; from the 10th on they come together. Once per page, short, nothing left behind (fill backwards: no transform once done, so sticky toolbars and popovers behave). Off with
    reduced motion. */
 @keyframes saella-enter {
   from { opacity: 0; transform: translateY(6px); }
@@ -437,24 +422,34 @@
   [data-enter="fade"] > * {
     animation-name: saella-fade;
   }
-  [data-enter] tbody > tr {
+  [data-enter] tbody > tr,
+  [data-enter] [data-enter-list] > * {
     animation: saella-enter-row 260ms var(--ease-standard-curve) 120ms backwards;
   }
-  [data-enter] tbody > tr:nth-child(2) { animation-delay: 145ms; }
-  [data-enter] tbody > tr:nth-child(3) { animation-delay: 170ms; }
-  [data-enter] tbody > tr:nth-child(4) { animation-delay: 195ms; }
-  [data-enter] tbody > tr:nth-child(5) { animation-delay: 220ms; }
-  [data-enter] tbody > tr:nth-child(6) { animation-delay: 245ms; }
-  [data-enter] tbody > tr:nth-child(7) { animation-delay: 270ms; }
-  [data-enter] tbody > tr:nth-child(8) { animation-delay: 295ms; }
-  [data-enter] tbody > tr:nth-child(9) { animation-delay: 320ms; }
-  [data-enter] tbody > tr:nth-child(10) { animation-delay: 345ms; }
-  [data-enter] tbody > tr:nth-child(11) { animation-delay: 370ms; }
-  [data-enter] tbody > tr:nth-child(12) { animation-delay: 395ms; }
-  [data-enter] tbody > tr:nth-child(n + 13) { animation-delay: 420ms; }
+  /* Table rows: 30ms apart (dense; the low end of the usual 30–100ms). */
+  [data-enter] tbody > tr:nth-child(2) { animation-delay: 150ms; }
+  [data-enter] tbody > tr:nth-child(3) { animation-delay: 180ms; }
+  [data-enter] tbody > tr:nth-child(4) { animation-delay: 210ms; }
+  [data-enter] tbody > tr:nth-child(5) { animation-delay: 240ms; }
+  [data-enter] tbody > tr:nth-child(6) { animation-delay: 270ms; }
+  [data-enter] tbody > tr:nth-child(7) { animation-delay: 300ms; }
+  [data-enter] tbody > tr:nth-child(8) { animation-delay: 330ms; }
+  [data-enter] tbody > tr:nth-child(9) { animation-delay: 360ms; }
+  [data-enter] tbody > tr:nth-child(n + 10) { animation-delay: 390ms; }
+  /* Cards and other data-enter-list items: 50ms apart, so each reads as its own (designer 2026-12-01). */
+  [data-enter] [data-enter-list] > :nth-child(2) { animation-delay: 170ms; }
+  [data-enter] [data-enter-list] > :nth-child(3) { animation-delay: 220ms; }
+  [data-enter] [data-enter-list] > :nth-child(4) { animation-delay: 270ms; }
+  [data-enter] [data-enter-list] > :nth-child(5) { animation-delay: 320ms; }
+  [data-enter] [data-enter-list] > :nth-child(6) { animation-delay: 370ms; }
+  [data-enter] [data-enter-list] > :nth-child(7) { animation-delay: 420ms; }
+  [data-enter] [data-enter-list] > :nth-child(8) { animation-delay: 470ms; }
+  [data-enter] [data-enter-list] > :nth-child(9) { animation-delay: 520ms; }
+  [data-enter] [data-enter-list] > :nth-child(n + 10) { animation-delay: 570ms; }
   @media (prefers-reduced-motion: reduce) {
     [data-enter] > *,
-    [data-enter] tbody > tr {
+    [data-enter] tbody > tr,
+    [data-enter] [data-enter-list] > * {
       animation: none;
     }
   }

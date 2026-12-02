@@ -185,7 +185,7 @@ export function BillingScreen() {
           </SettingsInfo>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div data-enter-list className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {PLANS.map((p) => {
             const current = p.tier === tier;
             const up = RANK.indexOf(p.tier) > RANK.indexOf(tier);

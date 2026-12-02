@@ -1,198 +1,165 @@
 "use client";
 
-import { BuildingIcon, ChartColumnIcon, ClockIcon, LockIcon, MailIcon, MegaphoneIcon, ReplyIcon } from "lucide-react";
+import { ClockIcon, LockIcon, MailIcon, ReplyIcon } from "lucide-react";
 import { StatusBadge } from "@/components/saella/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import {
-  CAMPAIGN_NAME,
-  type EmailDraft,
-  FIRST_REPLY,
-  OPEN,
-  SEND_WINDOW,
-  SENDER,
-  WITH_EMAIL,
-  emailsFor,
-  leadEmail,
-  maskedEmail,
-} from "@/lib/mock/agent-run";
+import { AGENT_USER, CAMPAIGN_NAME, type EmailDraft, FIRST_REPLY, SEND_WINDOW, WITH_EMAIL, emailsFor, leadEmail, maskedEmail } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
 import { ActionCard } from "./choice-card";
 import { Decided, OpenLink } from "./gate-card";
 import { type CardKind, type Points, type RunState, n, recipients, resultsIn, scopeOf, seqCount, stats } from "./run-model";
-import { SequenceFlow } from "./sequence-flow";
-import { DENSE, DIVIDER } from "./agent-tables";
-import { pendingFixes, useNameFixes } from "./name-fixes";
+import { useOpenStep } from "./sequence-flow";
+import { INLINE_TABLE } from "./agent-tables";
+import { useNameFixes } from "./name-fixes";
 import { isOpen, listCounts, readListEdits, scopeRows, useListEdits } from "./list-edits";
 import { editedBody, useEmailEdits } from "./email-edits";
 
-// What the agent made, one card per object (Salesgear copilot): an icon tile, the title, a muted meta line
-// ("214 records · 38 unlocked"), a short preview, and one action, "Open …": the whole object in the detail panel on
-// the left of /agent, the chat narrowed to the right (detail-panel.tsx). In the narrow chat and the dock the cards
-// drop columns: container queries (@max-md).
+// What the agent made, as part of its message (Grok, designer 2026-12-02; was a card with an icon tile and a shadow):
+// a bold title with a muted count, a short preview (a frameless table with thin row lines, or plain rows), and one
+// text link, "Open … →": the whole object in the detail panel beside the chat on /agent (detail-panel.tsx). In the
+// narrow chat and the dock the tables drop columns: container queries (@max-md).
 
 type Head = {
-  icon: React.ComponentType<{ className?: string }>;
   title: React.ReactNode;
+  /** After the title, muted: "Hotels with email · 214". */
+  count?: React.ReactNode;
+  /** The detail panel's header line ("214 records · 38 unlocked · 176 locked"). */
   meta?: React.ReactNode;
   badge?: React.ReactNode;
   kind: CardKind;
-  /** The card's button: shows this object in the detail panel on /agent. */
+  /** The link's words: shows this object in the detail panel on /agent. */
   view: string;
-  /** The real page, from the detail panel's header. */
-  open: { href: string; label: string };
   label: string;
 };
 
-/** The shell every result card shares: the only cards with a soft shadow and `rounded-xl` (Apollo, designer 2026-11-27),
- *  because they open something; cards that ask for an OK stay flat with a hairline. One
- *  action at the foot: "Open …" shows the object in full in the detail panel on the left of /agent (PATTERNS 9.19). */
-function ResultCard({ head, children }: { head: Head; children?: React.ReactNode }) {
-  return (
-    <ResultShell {...head} footer={<OpenLink card={head.kind}>{head.view}</OpenLink>}>
-      {children}
-    </ResultShell>
-  );
-}
-
-/** The result card's frame, for any object the agent made or found (the outreach run's cards, a Leads session's
- *  companies): the icon tile, the title with its number, the muted meta line, the preview, one action at the foot. */
+/**
+ * The frame every result shares, for any object the agent made or found (the outreach run's results, a Leads session's
+ * companies, a page answer's table): no border, fill or shadow, so it reads as the agent's words. A title line with
+ * `action`, the text link that opens it, at its right; an optional muted line; the preview.
+ */
 export function ResultShell({
-  icon: Icon,
   title,
-  meta,
+  count,
   badge,
+  meta,
   label,
-  footer,
+  action,
   children,
-}: Pick<Head, "icon" | "title" | "meta" | "badge" | "label"> & { footer?: React.ReactNode; children?: React.ReactNode }) {
+}: {
+  title: React.ReactNode;
+  count?: React.ReactNode;
+  badge?: React.ReactNode;
+  meta?: React.ReactNode;
+  label: string;
+  action?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
   return (
-    <section aria-label={label} className="flex flex-col overflow-hidden rounded-xl border border-border/60 bg-card shadow-card transition-[translate,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-raise motion-reduce:transition-none motion-reduce:hover:translate-y-0">
-      <header className="flex items-start gap-3 p-3">
-        <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-lg border text-muted-foreground">
-          <Icon className="size-4" />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium tabular-nums">
-            <span className="truncate">{title}</span>
+    <section aria-label={label} className="flex min-w-0 flex-col gap-2">
+      {/* The link that opens it sits at the right of the title line (designer 2026-12-02), not under the preview. */}
+      <div className="flex flex-col gap-0.5">
+        <div className="flex items-center gap-3">
+          <h3 className="flex min-w-0 flex-1 items-center gap-2 text-base tabular-nums">
+            <span className="truncate font-semibold">{title}</span>
+            {count !== undefined && <span className="shrink-0 font-normal">· {count}</span>}
             {badge}
           </h3>
-          {meta && <p className="truncate text-sm text-muted-foreground tabular-nums">{meta}</p>}
+          {action && <div className="flex shrink-0">{action}</div>}
         </div>
-      </header>
-      {children && <div className="border-t">{children}</div>}
-      {footer && <footer className="border-t px-3 py-2.5">{footer}</footer>}
+        {meta && <p className="truncate text-sm text-subtle-foreground tabular-nums">{meta}</p>}
+      </div>
+      {children}
     </section>
   );
 }
 
-/** The header of each object, shared by its card and its panel. */
+/** The header of each object, shared by its result in the thread and its panel. */
 export function headOf(card: CardKind, s: RunState): Head {
-  const sc = scopeOf(s);
   if (card === "list") {
-    // The registry names the agent would tidy for the emails, until answered on the list (diff-table.tsx).
-    const fix = pendingFixes(s.startedAt);
-    const lc = listCounts(s.startedAt, sc, s.unlock === "all");
+    const lc = listCounts(s.startedAt, scopeOf(s), s.unlock === "all");
     return {
-      icon: BuildingIcon,
       kind: card,
       view: "Open list",
       label: "Hotels with email",
       title: "Hotels with email",
-      // Counts after the user's own unlocks and removals in the list panel (list-edits.ts).
-      meta: `${n(lc.total)} records · ${lc.locked === 0 ? "all unlocked" : `${n(lc.open)} unlocked · ${n(lc.locked)} locked`}${fix ? ` · ${fix} names to tidy` : ""}`,
-      open: { href: OPEN.crm, label: "Open in Leads" },
+      count: n(lc.total),
+      // No meta line (designer 2026-12-02): records / unlocked / locked / names to tidy was too much; the count says it.
     };
   }
   if (card === "emails")
     return {
-      icon: MailIcon,
       kind: card,
       view: "Open emails",
       label: "Emails",
       title: seqCount(s) === 3 ? "Email sequence" : "Email",
+      count: seqCount(s) === 3 ? "3 emails" : "Day 1",
       meta: seqCount(s) === 3 ? "3 steps · 8 days" : "1 step · Day 1",
-      open: { href: OPEN.campaigns, label: "Open in Campaigns" },
     };
   if (card === "campaign") {
     const cs = campaignStatus(s);
     return {
-      icon: MegaphoneIcon,
       kind: card,
       view: "Open campaign",
       label: "Campaign",
       title: CAMPAIGN_NAME,
       badge: <StatusBadge status={cs.status} label={cs.label} />,
       meta: `${n(recipients(s))} hotels · ${seqCount(s) === 3 ? "3 emails" : "1 email"}`,
-      open: { href: OPEN.campaigns, label: "Open in Campaigns" },
     };
   }
   return {
-    icon: ChartColumnIcon,
     kind: card,
     view: "Open results",
     label: "Results",
     title: resultsIn(s) ? "First-hour results" : "Results so far",
+    count: `${n(s.sent)} sent`,
     meta: `${n(s.sent)} sent`,
-    open: { href: OPEN.report, label: "Open report" },
   };
 }
 
 export function ResultCardView({ card, s, onDraft }: { card: CardKind; s: RunState; onDraft: () => void }) {
-  // The list's meta line counts the name changes still waiting: re-render when they're answered.
+  // The list's count follows the name changes, unlocks and removals made in the panel; the emails show a rewrite
+  // accepted there.
   useNameFixes(s.startedAt);
-  // The emails show a rewrite accepted in the panel.
   useEmailEdits(s.startedAt);
-  // The list's counts and preview follow the rows unlocked or removed in the panel.
   useListEdits(s.startedAt);
   const head = headOf(card, s);
-  if (card === "list")
-    return (
-      <ResultCard head={head}>
-        <ListPreview s={s} />
-      </ResultCard>
-    );
-  if (card === "emails")
-    return (
-      <ResultCard head={head}>
-        {/* The 3-email sequence branches by opens and clicks: shown as its flow (Beautiful UI's Flowchart). */}
-        {seqCount(s) === 3 ? (
-          <SequenceFlow s={s} compact />
-        ) : (
-          <div className="px-3">
-            <SequenceSteps list={emailList(s)} />
-          </div>
-        )}
-      </ResultCard>
-    );
+  const action = <OpenLink card={head.kind}>{head.view}</OpenLink>;
   if (card === "campaign")
+    // One muted line instead of the key/value table: who, from which mailbox, when.
     return (
-      <ResultCard head={head}>
-        <CampaignFields s={s} className="px-3 py-2.5" />
-      </ResultCard>
+      <ResultShell
+        label={head.label}
+        title={head.title}
+        badge={head.badge}
+        meta={`${n(recipients(s))} hotels in ${scopeOf(s).short} · ${AGENT_USER.email} · ${SEND_WINDOW}`}
+        action={action}
+      />
     );
   return (
-    <ResultCard head={head}>
-      <ResultsPreview s={s} onDraft={onDraft} />
-    </ResultCard>
+    <ResultShell label={head.label} title={head.title} count={head.count} action={action}>
+      {card === "list" && <ListPreview s={s} />}
+      {card === "emails" && <EmailRows s={s} />}
+      {card === "results" && <ResultsPreview s={s} onDraft={onDraft} />}
+    </ResultShell>
   );
 }
 
 // ---------- the list ----------
 
-export function EmailCell({ r, open }: { r: { name: string }; open: boolean }) {
+/** `quiet`: the masked email's tone (the thread's secondary grey; the panel keeps its own). */
+export function EmailCell({ r, open, quiet = "text-muted-foreground" }: { r: { name: string }; open: boolean; quiet?: string }) {
   if (open) return <span className="tabular-nums">{leadEmail(r)}</span>;
   return (
-    <span className="inline-flex items-center gap-1.5 text-muted-foreground tabular-nums">
+    <span className={cn("inline-flex items-center gap-1.5 tabular-nums", quiet)}>
       <LockIcon className="size-3.5" aria-label="Locked" />
       {maskedEmail(r)}
     </span>
   );
 }
 
-/** Three rows of the list, as a mini table (Salesgear's "live table" preview), dense with thin column lines as the
- *  panel's table (after Beautiful UI's RecordsTable, MIT). */
+/** The first three rows of the list, as a frameless table (Grok's inline table). */
 function ListPreview({ s }: { s: RunState }) {
   const all = s.unlock === "all";
   // The first rows still on the list, as the panel shows them (list-edits.ts).
@@ -201,21 +168,21 @@ function ListPreview({ s }: { s: RunState }) {
     .filter((r) => !st.removed.includes(r.id))
     .slice(0, 3);
   return (
-    <Table className={cn(DENSE, "[&_th]:h-8 [&_td]:py-1.5")}>
+    <Table className={INLINE_TABLE}>
       <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead className={cn(DIVIDER, "pl-3")}>Company</TableHead>
-          <TableHead className={cn(DIVIDER, "@max-md:hidden")}>City</TableHead>
-          <TableHead className={cn(DIVIDER, "pr-3")}>Email</TableHead>
+        <TableRow>
+          <TableHead>Company</TableHead>
+          <TableHead className="@max-md:hidden">City</TableHead>
+          <TableHead>Email</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.map((r) => (
           <TableRow key={r.id} className="hover:bg-transparent">
-            <TableCell className={cn(DIVIDER, "pl-3 font-medium @max-md:max-w-36 @max-md:truncate")}>{r.name}</TableCell>
-            <TableCell className={cn(DIVIDER, "text-muted-foreground @max-md:hidden")}>{r.city}</TableCell>
-            <TableCell className={cn(DIVIDER, "pr-3")}>
-              <EmailCell r={r} open={isOpen(r, st, all)} />
+            <TableCell className="font-medium @max-md:max-w-36 @max-md:truncate">{r.name}</TableCell>
+            <TableCell className="@max-md:hidden">{r.city}</TableCell>
+            <TableCell>
+              <EmailCell r={r} open={isOpen(r, st, all)} quiet="text-foreground" />
             </TableCell>
           </TableRow>
         ))}
@@ -238,32 +205,53 @@ export function emailList(s: RunState, { raw = false }: { raw?: boolean } = {}):
   });
 }
 
-const bodyText = (body: string) =>
-  body
-    .split("\n")
-    .filter((l) => l.trim() && !/^hello/i.test(l.trim()))
-    .join(" ");
+/** Who gets each follow-up, in the thread's short words ("Day 4 · if not opened · subject"). */
+const IF_SHORT: Record<string, string> = { "Day 4": "if not opened", "Day 8": "if opened, no click" };
 
 /**
- * The step timeline (Salesgear): "Step 1 / Day 1" on the left, a thin vertical rule, then the email icon, the subject
- * in bold and the body. In the card the body is two lines; in the panel it's whole, with who gets each step.
+ * The emails in the thread: one plain row each, "Day 1 · subject", the follow-ups with who gets them, split by thin
+ * lines (was the dotted flowchart). A row opens that email in the detail panel.
+ */
+function EmailRows({ s }: { s: RunState }) {
+  const openStep = useOpenStep();
+  return (
+    <ol aria-label="Emails in order" className="flex flex-col divide-y divide-border/60">
+      {emailList(s).map((e, i) => (
+        <li key={e.day} className="py-0.5">
+          <Button
+            variant="ghost"
+            aria-label={`Open ${e.day}: ${e.subject}`}
+            className="group/row -mx-2 h-auto w-[calc(100%+1rem)] justify-start gap-0 rounded-md px-2 py-2 text-left text-[15px] font-normal hover:bg-foreground/5 dark:hover:bg-foreground/5"
+            onClick={() => openStep(i)}
+          >
+            <span className="shrink-0 font-medium">{e.day}</span>
+            {IF_SHORT[e.day] && <span className="shrink-0">&nbsp;· {IF_SHORT[e.day]}</span>}
+            <span className="min-w-0 truncate">&nbsp;· {e.subject}</span>
+          </Button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * Every email in full in the detail panel (Salesgear's step timeline): "Step 1 / Day 1" on the left, a thin vertical
+ * rule, then the email icon, who gets it and when, the subject in bold and the body.
  */
 export function SequenceSteps({
   list,
-  full = false,
   states,
   meta = true,
   selected,
   body,
 }: {
   list: EmailDraft[];
-  full?: boolean;
   states?: React.ReactNode[];
-  /** Full: the line with who gets it and when. Off when the flowchart above already says it. */
+  /** The line with who gets it and when. Off when the flowchart above already says it. */
   meta?: boolean;
-  /** Full: the step picked in the flowchart, marked and scrolled to. */
+  /** The step picked in the flowchart, marked and scrolled to. */
   selected?: number | null;
-  /** Full: draws the body instead of plain text (the panel's selection toolbar). */
+  /** Draws the body instead of plain text (the panel's selection toolbar). */
   body?: (i: number) => React.ReactNode;
 }) {
   return (
@@ -271,7 +259,7 @@ export function SequenceSteps({
       {list.map((e, i) => (
         <li
           key={e.day}
-          id={full ? `seq-step-${i}` : undefined}
+          id={`seq-step-${i}`}
           className={cn(
             "grid scroll-mt-6 grid-cols-[4.5rem_minmax(0,1fr)] @max-md:grid-cols-[3.5rem_minmax(0,1fr)]",
             selected === i && "[&>div:last-child]:border-l-foreground"
@@ -284,15 +272,15 @@ export function SequenceSteps({
           <div className="flex min-w-0 gap-2.5 border-l py-3 pl-4">
             <MailIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
-              {full && meta && (
+              {meta && (
                 <span className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
                   {e.wait && <ClockIcon aria-hidden className="size-3.5" />}
                   <span>{e.wait ? `${e.wait} days after step ${i} · ${e.when.charAt(0).toLowerCase() + e.when.slice(1)}` : "To every hotel"}</span>
                   {states?.[i]}
                 </span>
               )}
-              <p className={cn("font-medium", !full && "truncate")}>{e.subject}</p>
-              {full ? (body?.(i) ?? <p className="whitespace-pre-line">{e.body}</p>) : <p className="line-clamp-2 text-muted-foreground">{bodyText(e.body)}</p>}
+              <p className="font-medium">{e.subject}</p>
+              {body?.(i) ?? <p className="whitespace-pre-line">{e.body}</p>}
             </div>
           </div>
         </li>
@@ -318,25 +306,6 @@ export function campaignStatus(s: RunState): {
   return { status: "draft" };
 }
 
-export function CampaignFields({ s, className }: { s: RunState; className?: string }) {
-  const sc = scopeOf(s);
-  const fields: [string, string][] = [
-    ["Audience", `Hotels in ${sc.short} · ${n(recipients(s))} with email`],
-    ["Sender", SENDER],
-    ["Send window", SEND_WINDOW],
-  ];
-  return (
-    <dl className={cn("grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm", className)}>
-      {fields.map(([k, v]) => (
-        <div key={k} className="contents">
-          <dt className="text-muted-foreground">{k}</dt>
-          <dd className="min-w-0 truncate">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 // ---------- the results ----------
 
 /** The reply to act on: who, when, what they said, and Draft a reply. */
@@ -344,10 +313,10 @@ export function ReplyRow({ s, onDraft, className }: { s: RunState; onDraft: () =
   return (
     <article aria-label={`Reply from ${FIRST_REPLY.company}`} className={cn("flex flex-col gap-1.5", className)}>
       <div className="flex items-center gap-2">
-        <ReplyIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <ReplyIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
         <p className="min-w-0 flex-1 truncate text-sm">
           <span className="font-medium">{FIRST_REPLY.company}</span>
-          <span className="text-muted-foreground">
+          <span className="text-subtle-foreground">
             {" "}
             · {FIRST_REPLY.from} · {FIRST_REPLY.after}
           </span>
@@ -378,16 +347,15 @@ function ResultsPreview({ s, onDraft }: { s: RunState; onDraft: () => void }) {
   ];
   return (
     <>
-      {/* The four numbers as Records Table's footer row (after Beautiful UI, MIT): cells split by thin lines. */}
-      <dl className="grid grid-cols-4 divide-x divide-border/50 @max-md:grid-cols-2 @max-md:divide-x-0">
+      <dl className="grid grid-cols-4 gap-x-4 gap-y-2 @max-md:grid-cols-2">
         {cells.map(([k, v]) => (
-          <div key={k} className="flex flex-col px-3 py-2.5">
-            <dt className="text-sm text-muted-foreground">{k}</dt>
+          <div key={k} className="flex flex-col">
+            <dt className="text-sm text-subtle-foreground">{k}</dt>
             <dd className="text-base font-medium tabular-nums">{n(v)}</dd>
           </div>
         ))}
       </dl>
-      {resultsIn(s) && <ReplyRow s={s} onDraft={onDraft} className="border-t px-3 py-2.5" />}
+      {resultsIn(s) && <ReplyRow s={s} onDraft={onDraft} className="border-t border-border/60 pt-2" />}
     </>
   );
 }
@@ -407,7 +375,7 @@ export function ReplyCard({ s, onSend }: { s: RunState; onSend: () => void }) {
       title={
         <>
           To {FIRST_REPLY.from.split(",")[0]}
-          <span className="font-normal text-muted-foreground"> · {FIRST_REPLY.company}</span>
+          <span className="font-normal text-subtle-foreground"> · {FIRST_REPLY.company}</span>
         </>
       }
       footer={<Button onClick={onSend}>Send reply</Button>}
@@ -421,19 +389,19 @@ export function ReplyCard({ s, onSend }: { s: RunState; onSend: () => void }) {
 export function PointsLine({ points, s }: { points: Points; s: RunState }) {
   if (points === "weekly")
     return (
-      <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-        <ClockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <div className="flex items-center gap-2 text-sm">
+        <ClockIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
         <span className="font-medium">Weekly report</span>
-        <span className="min-w-0 truncate text-muted-foreground">· Mondays, 8:00 AM GMT+7 · in Scheduled</span>
+        <span className="min-w-0 truncate text-subtle-foreground">· Mondays, 8:00 AM GMT+7 · in Scheduled</span>
       </div>
     );
   const count = seqCount(s);
   const day1 = emailsFor(WITH_EMAIL[0].name, { short: s.short, noPrice: s.noPrice, count })[0];
   return (
-    <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-      <MailIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+    <div className="flex items-center gap-2 text-sm">
+      <MailIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
       <span className="shrink-0 font-medium">{count === 3 ? "3 emails" : "1 email"}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">· Day 1: {day1.subject}</span>
+      <span className="min-w-0 flex-1 truncate text-subtle-foreground">· Day 1: {day1.subject}</span>
       <OpenLink card="emails">Open emails</OpenLink>
     </div>
   );
