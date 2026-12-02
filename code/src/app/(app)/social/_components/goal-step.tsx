@@ -197,7 +197,7 @@ This post: ${goal.trim()}`
           <SaellaMini size={28} label="Saella agent" />
           What do you want to post?
         </h2>
-        <div className="flex flex-col rounded-lg border bg-card focus-within:ring-2 focus-within:ring-ring">
+        <div className="flex flex-col rounded-lg border bg-card focus-within:border-ring">
           <Textarea
             aria-labelledby="goal-title"
             value={goal}

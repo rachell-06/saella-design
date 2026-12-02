@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { CornerDownRightIcon } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -102,13 +101,6 @@ function useChoiceKeys(onKey: (index: number) => void, onTab?: () => void) {
   }, [onKey, onTab]);
 }
 
-/** A ↳ row's look, shared with the follow-ups under the agent's latest words (thread-view FollowUps), after Mobbin's
- *  agent (designer 2026-12-02): roomy rows between hairlines (SUGGEST_LIST), a light arrow. The arrow stays on the first
- *  line when the text wraps (the dock). */
-export const SUGGEST_ROW =
-  "group/row h-auto min-h-11 w-full items-start justify-start gap-3 rounded-none px-2 py-3 text-left text-[15px] font-normal whitespace-normal hover:bg-foreground/[0.03] dark:hover:bg-foreground/5 [&>svg]:mt-0.5 [&>svg]:text-subtle-foreground/70";
-/** The list the rows sit in: a hairline above the first and between each. */
-export const SUGGEST_LIST = "-mx-2 flex flex-col divide-y divide-border/70 border-t border-border/70";
 /** Rows fade up one after another once the words above them have landed. */
 export const SUGGEST_RISE = "animate-in fade-in slide-in-from-bottom-2 fill-mode-backwards duration-300 ease-emphasized motion-reduce:animate-none";
 
@@ -125,11 +117,6 @@ export const AGENT_MSG = `${AGENT_BUBBLE} relative flex flex-col gap-3 has-[[dat
 /** A part of the bubble under its words (a card to OK, a reply draft): no frame or rule of its own, 12px between its
  *  title, rows and buttons (designer 2026-12-02: the buttons already say a decision is needed). */
 export const BUBBLE_SECTION = "flex flex-col gap-3 pt-1";
-/** ↳ rows inside the bubble: compact, a hairline between each in the bubble's tint. */
-export const BUBBLE_LIST = "-mx-4 flex flex-col divide-y divide-foreground/10 border-t border-foreground/10";
-export const BUBBLE_ROW =
-  "group/row h-auto min-h-10 w-full items-start justify-start gap-2.5 rounded-none px-4 py-2.5 text-left text-[15px] font-normal whitespace-normal hover:bg-foreground/5 dark:hover:bg-foreground/5 [&>svg]:mt-0.5 [&>svg]:text-subtle-foreground";
-
 /**
  * A system row (Grok's "Message from …"): small, muted, centred across the column. The agent's work line, a decision
  * once made ("Plan approved"), the time of an update ("Tue 17:00").
@@ -141,16 +128,32 @@ export function SystemRow({ children, className }: { children: React.ReactNode; 
     </div>
   );
 }
-/** The user's words: solid ink, white text; dark mode a mid grey (muted lifted 15% toward the text, ~10:1) with light
- *  text, above the agent's darker grey. For a plain element (the "Yes" chip); `USER_BUBBLE` is the same on a Bubble. */
-export const USER_INK =
-  "rounded-[1.25rem] bg-foreground px-4 py-3 text-[15px] leading-[1.6] font-normal text-background dark:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_15%)] dark:text-foreground";
+/** The user's words: solid ink, white text; dark mode a mid grey (muted lifted 15% toward the text, ~10:1). */
 export const USER_BUBBLE =
   "max-w-[85%] *:data-[slot=bubble-content]:rounded-[1.25rem] *:data-[slot=bubble-content]:bg-foreground *:data-[slot=bubble-content]:px-4 *:data-[slot=bubble-content]:py-3 *:data-[slot=bubble-content]:text-background dark:*:data-[slot=bubble-content]:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_15%)] dark:*:data-[slot=bubble-content]:text-foreground";
 
 /**
- * The options of the agent's question, right under its words (Grok's follow-up suggestions): a ↳ row each, the title
- * and at most a short muted consequence on one line, the recommended one first with a green "Recommended" badge. A
+ * Grok's quick replies (designer 2026-12-02, light mode first): right-aligned pills with a hairline, white, muted words;
+ * on hover (or for the recommended one, always) a light grey fill, the words in full ink and a small brand ▶ at the
+ * left. They read as things the user could say, so they sit on the user's side.
+ */
+export const PILL_LIST = "flex flex-col items-end gap-2";
+export const PILL_ITEM = "group/pill flex max-w-[85%] items-center gap-2";
+export const PILL =
+  "h-auto min-h-10 min-w-0 shrink rounded-full border-border bg-background px-4 py-2 text-left text-[15px] font-normal whitespace-normal text-muted-foreground shadow-none hover:bg-muted hover:text-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground dark:bg-transparent dark:hover:bg-muted";
+/** The ▶ at a pill's left: shown on hover, and always on the recommended pill (`on`). */
+export function PillCue({ on = false }: { on?: boolean }) {
+  return (
+    <PlayIcon
+      aria-hidden
+      className={cn("size-3 shrink-0 fill-primary text-primary opacity-0 transition-opacity group-hover/pill:opacity-100 motion-reduce:transition-none", on && "opacity-100")}
+    />
+  );
+}
+
+/**
+ * The options of the agent's question as Grok's quick-reply pills (PILL, right-aligned under the turn): the title and at
+ * most a short muted consequence; the recommended one first, lit (grey fill, brand ▶) instead of a badge. A
  * click or its number key answers at once; the composer takes any other answer. A blocked option stays, disabled, with
  * the reason and its way out under it.
  */
@@ -165,26 +168,32 @@ export function ChoiceRows({ label, options, onPick }: { label: string; options:
     recommended ? () => onPick(recommended) : undefined
   );
   return (
-    <ul aria-label={label} className={BUBBLE_LIST}>
-      {sorted.map((o, i) => (
-        <li key={o.value} className={SUGGEST_RISE} style={{ animationDelay: `${i * 90}ms` }}>
-          <Button variant="ghost" className={BUBBLE_ROW} disabled={!!o.blocked} aria-keyshortcuts={String(i + 1)} onClick={() => onPick(o)}>
-            <CornerDownRightIcon aria-hidden />
-            <span className="min-w-0 flex-1 tabular-nums">
-              <span>{o.title}</span>
-              {o.hint && <span> · {o.hint}</span>}
-              {/* Green, right after the words (designer 2026-12-02): the one to pick stands out from the muted rows. */}
-              {o.recommended && !o.blocked && (
-                <Badge variant="success" className="ml-2 align-[0.1em]">
-                  Recommended
-                </Badge>
-              )}
+    <ul aria-label={label} className={PILL_LIST}>
+      {sorted.map((o, i) => {
+        const rec = !!o.recommended && !o.blocked;
+        return (
+          <li key={o.value} className={cn("flex max-w-[85%] flex-col items-end gap-1", SUGGEST_RISE)} style={{ animationDelay: `${i * 90}ms` }}>
+            <span className={cn(PILL_ITEM, "max-w-full")}>
+              <PillCue on={rec} />
+              <Button
+                variant="outline"
+                className={PILL}
+                aria-current={rec || undefined}
+                disabled={!!o.blocked}
+                aria-keyshortcuts={String(i + 1)}
+                onClick={() => onPick(o)}
+              >
+                <span className="tabular-nums">
+                  {o.title}
+                  {o.hint && <span className="text-subtle-foreground"> · {o.hint}</span>}
+                </span>
+              </Button>
             </span>
-          </Button>
-          {o.blocked && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1.5 pl-7 text-[15px] text-subtle-foreground tabular-nums">{o.blocked}</div>}
-          {o.note && !o.blocked && <p className="pb-1.5 pl-7 text-[15px] text-pretty text-warning-soft-foreground tabular-nums">{o.note}</p>}
-        </li>
-      ))}
+            {o.blocked && <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm text-subtle-foreground tabular-nums">{o.blocked}</div>}
+            {o.note && !o.blocked && <p className="max-w-[85%] text-right text-sm text-pretty text-warning-soft-foreground tabular-nums">{o.note}</p>}
+          </li>
+        );
+      })}
     </ul>
   );
 }

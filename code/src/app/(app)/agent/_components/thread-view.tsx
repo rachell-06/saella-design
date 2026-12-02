@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { CopyIcon, CornerDownRightIcon, PencilLineIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
+import { CopyIcon, PencilLineIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 import { toast } from "sonner";
 import { splitMentions, mentionTokens } from "@/components/features/agent-chat/prompt-menu";
 import { Hint } from "@/components/saella/hint";
@@ -19,17 +19,18 @@ import {
   MessageScrollerViewport,
   useMessageScroller,
 } from "@/components/ui/message-scroller";
-import { GOAL } from "@/lib/mock/agent-run";
+import { CHAT_START } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
-import { AGENT_MSG, BUBBLE_LIST, BUBBLE_ROW, ChoiceRows, SUGGEST_RISE, USER_BUBBLE } from "./choice-card";
+import { AGENT_MSG, ChoiceRows, PILL, PILL_ITEM, PILL_LIST, PillCue, SUGGEST_RISE, SystemRow, USER_BUBBLE } from "./choice-card";
 import { briefQuestion } from "./brief";
 import { NextCard, PlanCard, ReviewCard } from "./gate-card";
 import { MailboxCard } from "./issue-cards";
 import { BatchCard, CleanCard, CompaniesCard, LeadsAsk, LeadsUnlockCard, LeadsWhoAsk } from "./leads-cards";
 import { PageCard, PageFollowView } from "./page-cards";
 import { PointsLine, UpdateView } from "./result-cards";
+import { Inline, Rich } from "./rich-text";
 import { AGENT_MENUS } from "./prompt-menus";
-import { type AltRow, type Entry, type RunState, campaignOn } from "./run-model";
+import { type AltRow, type Entry } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
 import { WorkLog } from "./work-log";
 
@@ -57,17 +58,18 @@ export const FLOAT_COMPOSER =
 // step bar. One area per message, as the Grok Bot desktop app (designer 2026-12-02: "too much information at
 // different levels"): an agent turn is ONE light-grey bubble on the left holding its words and what belongs to them (a
 // Plan, the review, a reply draft, ↳ options) as sections under a hairline; the user's words a solid ink bubble on the
-// right. Everything else is a centred system row (the work line, a decision once made, an update's time); Copy and the
+// right; a decision is the user's bubble with the button's words, and the card it decided collapses to a box in place.
+// Everything else is a centred system row (the work line, an update's time); Copy and the
 // ratings sit at the bubble's right on hover; a small Saella mini under the last bubble of the agent's group. One
 // rhythm: 8px between the blocks of a turn, 24px between turns.
 type Work = Extract<Entry, { t: "work" }>;
 /** The stops that need the user's word, drawn in the bubble of the agent's words that ask for them. */
 const DECISIONS: ReadonlySet<Entry["t"]> = new Set(["plan", "review", "next", "halt"]);
-/** A stop decided and drawn as a system row under the bubble (a send, the mailbox back); the Plan and the next batch
- *  stay in the bubble without their buttons. */
-const isRow = (x: Entry) => (x.t === "review" && !!x.outcome) || (x.t === "next" && x.outcome === "no") || (x.t === "halt" && !!x.fixed);
+/** A stop decided and drawn as a system row under the bubble (the mailbox back). A decided Plan, review or next batch
+ *  stays in the bubble, collapsed to its box (gate-card DecidedBox). */
+const isRow = (x: Entry) => x.t === "halt" && !!x.fixed;
 /** A stop still waiting for the user's click. */
-const isPending = (x: Entry) => !("outcome" in x && x.outcome) && !(x.t === "halt" && x.fixed);
+const isPending = (x: Entry) => DECISIONS.has(x.t) && !("outcome" in x && x.outcome) && !(x.t === "halt" && x.fixed);
 /** The entries drawn as an agent bubble (the avatar goes under the last one of a group). */
 const hasBubble = (e: Entry) => e.t === "say" || e.t === "oos" || (e.t === "update" && e.tone !== "success");
 
@@ -85,7 +87,7 @@ function layout(feed: Entry[]) {
     if (e.t === "reply") skip.add(e.id);
     if (e.t !== "say") return;
     const after: Entry[] = [];
-    for (let j = i + 1; j < feed.length && DECISIONS.has(feed[j].t); j++) {
+    for (let j = i + 1; j < feed.length && (DECISIONS.has(feed[j].t) || feed[j].t === "pageCard"); j++) {
       after.push(feed[j]);
       skip.add(feed[j].id);
     }
@@ -142,12 +144,13 @@ export function ThreadView({
   // No "↳ next move" rows under the thread (designer 2026-11-27): the user asks in the composer instead. Only an
   // out-of-scope answer still lists what Saella can do (RowList below).
   return (
-    <>
-    <GoalTracker s={s} column={column} />
     <MessageScrollerProvider autoScroll>
       <MessageScroller className="relative min-h-0 flex-1 [--stack-h:0px]">
         <MessageScrollerViewport className="scroll-pb-[calc(var(--stack-h)+1rem)] [--scroll-fade-b-size:calc(var(--stack-h)+1.5rem)]">
           <MessageScrollerContent className={`${column} @container gap-2 [--foreground:var(--foreground-strong)] pt-6 pb-[calc(var(--stack-h)+2rem)]`}>
+            {/* A time row opens the conversation, as each later gap of an hour or more has one (Grok Bot, iMessage;
+                designer 2026-12-02): reading back, the start of the chat has a time too. */}
+            {s.job && shown.length > 0 && <SystemRow>{CHAT_START}</SystemRow>}
             {shown.map((e, i) => {
               const prev = shown[i - 1];
               const mine = e.t === "user" || e.t === "picked";
@@ -195,36 +198,6 @@ export function ThreadView({
         {footer && <FloatingStack className={cn(column, footerClassName)}>{footer}</FloatingStack>}
       </MessageScroller>
     </MessageScrollerProvider>
-    </>
-  );
-}
-
-/**
- * The goal tracker (storyboard 2026-12-02: measure replies, not hotels found), under the header once a batch is going
- * out: "1 of 5 replies", a thin brand bar, "Goal". It stays put while the thread scrolls under it.
- */
-function GoalTracker({ s, column }: { s: RunState; column: string }) {
-  if (s.mode !== "run" || !s.job || !campaignOn(s)) return null;
-  const pct = Math.min(100, (s.replies / GOAL.replies) * 100);
-  return (
-    <div className="shrink-0 border-b bg-background">
-      <div className={cn(column, "flex items-center gap-3 py-2.5 text-sm tabular-nums")}>
-        <span className="shrink-0 font-medium">
-          {s.replies} of {GOAL.replies} replies
-        </span>
-        <div
-          role="progressbar"
-          aria-label="Replies toward the goal"
-          aria-valuemin={0}
-          aria-valuemax={GOAL.replies}
-          aria-valuenow={s.replies}
-          className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
-        >
-          <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-emphasized motion-reduce:transition-none" style={{ width: `${pct}%` }} />
-        </div>
-        <span className="shrink-0 text-subtle-foreground">Goal</span>
-      </div>
-    </div>
   );
 }
 
@@ -280,88 +253,32 @@ type FollowUp = {
  * answer.
  */
 function FollowUps({ rows, label = "Follow-ups" }: { rows: FollowUp[]; label?: string }) {
+  // Grok's suggestions (designer 2026-12-02): pills on the right, above the composer, things the user could say next.
   return (
-    <section aria-label={label} className="flex flex-col gap-2">
-      {/* A small heading over the hairline list, as Mobbin's agent (designer 2026-12-02). */}
-      <h3 className="text-sm font-medium">{label}</h3>
-    <ul className={BUBBLE_LIST}>
-      {rows.map((r, i) => {
-        const inner = (
-          <>
-            <CornerDownRightIcon aria-hidden />
-            {r.text}
-          </>
-        );
-        return (
-          <li key={r.key} className={SUGGEST_RISE} style={{ animationDelay: `${i * 90}ms` }}>
-            {r.href ? (
-              <Button variant="ghost" className={cn(BUBBLE_ROW, FOLLOW_TONE)} asChild>
-                <Link href={r.href}>{inner}</Link>
-              </Button>
-            ) : (
-              <Button variant="ghost" className={cn(BUBBLE_ROW, FOLLOW_TONE)} onClick={r.prefill ? () => composeInChat(r.text) : r.onClick} disabled={r.disabled}>
-                {inner}
-              </Button>
-            )}
-          </li>
-        );
-      })}
+    <ul aria-label={label} className={PILL_LIST}>
+      {rows.map((r, i) => (
+        <li key={r.key} className={cn(PILL_ITEM, SUGGEST_RISE)} style={{ animationDelay: `${i * 90}ms` }}>
+          <PillCue />
+          {r.href ? (
+            <Button variant="outline" className={PILL} asChild>
+              <Link href={r.href}>{r.text}</Link>
+            </Button>
+          ) : (
+            <Button variant="outline" className={PILL} onClick={r.prefill ? () => composeInChat(r.text) : r.onClick} disabled={r.disabled}>
+              {r.text}
+            </Button>
+          )}
+        </li>
+      ))}
     </ul>
-    </section>
   );
 }
 
-/** A follow-up's words: black, as Grok's suggestions (designer 2026-12-02); only the arrow is grey. */
-const FOLLOW_TONE = "text-foreground";
 
 function altRows(rows: AltRow[], run: AgentRun): FollowUp[] {
   return rows.map((r, i) =>
     r.kind === "link" ? { key: `l${i}`, text: r.text, href: r.href } : { key: `j${i}`, text: r.text, onClick: () => run.startJob(r.text), disabled: run.s.job }
   );
-}
-
-/** The **marked** runs inside a line read as plain text (designer 2026-12-02: no bold in the agent's sentences, only
- *  titles are bold, as Grok); numbers keep even figures. */
-function Inline({ text }: { text: string }) {
-  return text.split(/(\*\*[^*]+\*\*)/).map((part, i) =>
-    part.startsWith("**") ? (
-      <span key={i} className="tabular-nums">
-        {part.slice(2, -2)}
-      </span>
-    ) : (
-      part
-    )
-  );
-}
-
-/**
- * The agent's words, inside its one bubble (AGENT_MSG): paragraphs (a blank line apart in the text) 12px apart. A
- * paragraph whose lines start "1. ", "2. "… is a numbered list (options, steps). Sources aren't cited in the sentence:
- * the work line counts them (its steps open in place).
- */
-function Rich({ text, tail }: { text: string; tail?: React.ReactNode }) {
-  const paras = text.split("\n\n");
-  return paras.map((para, k) => {
-    const end = k === paras.length - 1 ? tail : null;
-    const lines = para.split("\n");
-    if (lines.length > 1 && lines.every((l) => /^\d+\.\s/.test(l)))
-      return (
-        <ol key={k} className="flex list-decimal flex-col gap-1.5 pl-5 marker:text-foreground">
-          {lines.map((l, i) => (
-            <li key={i} className="pl-1">
-              <Inline text={l.replace(/^\d+\.\s/, "")} />
-              {i === lines.length - 1 && end}
-            </li>
-          ))}
-        </ol>
-      );
-    return (
-      <p key={k}>
-        <Inline text={para} />
-        {end}
-      </p>
-    );
-  });
 }
 
 /**
@@ -388,15 +305,16 @@ export function useStream(text: string, at?: number) {
   return Math.min(count, text.length);
 }
 
-function StreamRich({ text, count }: { text: string; count: number }) {
-  if (count >= text.length) return <Rich text={text} />;
+/** `rich`: a free-form answer (rich-text.tsx), with bold, headings and bullets. */
+function StreamRich({ text, count, rich = false }: { text: string; count: number; rich?: boolean }) {
+  if (count >= text.length) return <Rich text={text} rich={rich} />;
   const shown = text.slice(0, count);
   const split = Math.max(0, shown.length - STREAM_TAIL);
   // A **bold** run cut in half by the stream: close it for now so the markers never show.
   const balance = (t: string) => ((t.match(/\*\*/g)?.length ?? 0) % 2 ? `${t}**` : t);
   const tail = (
     <>
-      <span className="blur-[1.6px] [mask-image:linear-gradient(to_right,black_20%,rgb(0_0_0/0.2))]">{shown.slice(split).replaceAll("*", "")}</span>
+      <span className="blur-[1.6px] [mask-image:linear-gradient(to_right,black_20%,rgb(0_0_0/0.2))]">{shown.slice(split).replace(/[*#]/g, "")}</span>
       <span aria-hidden className="ml-0.5 inline-block h-[1.05em] w-0.5 rounded-full bg-foreground align-text-bottom" />
     </>
   );
@@ -404,7 +322,7 @@ function StreamRich({ text, count }: { text: string; count: number }) {
     <>
       <span className="sr-only">{text}</span>
       <div aria-hidden className="contents">
-        <Rich text={balance(shown.slice(0, split))} tail={tail} />
+        <Rich text={balance(shown.slice(0, split))} tail={tail} rich={rich} />
       </div>
     </>
   );
@@ -413,7 +331,7 @@ function StreamRich({ text, count }: { text: string; count: number }) {
 /**
  * One say line in full, after Beautiful UI's StreamingText (MIT), as one bubble (Grok Bot): the answer streams in; once it
  * has landed, in the same bubble, what it points to, Undo and, on the latest words only, the open question's options
- * (`ask`) or the stop it asks about (`stops`). A stop already decided is a system row under the bubble. Copy and the
+ * (`ask`) or the stop it asks about (`stops`), collapsed to its box once decided. Copy and the
  * ratings sit at the bubble's right on hover, only when nothing in it asks for a click.
  */
 function SayBlock({
@@ -425,7 +343,8 @@ function SayBlock({
 }: {
   e: Extract<Entry, { t: "say" }>;
   run: AgentRun;
-  /** The stops it asks about: in the bubble, or once decided under it. */
+  /** The stops it asks about: in the bubble (a decided one as its box; the mailbox back as a row under it); a page
+   *  answer's card too (its table, or the compact box of a long one). */
   stops: Entry[];
   ask: boolean;
   avatar: boolean;
@@ -440,7 +359,7 @@ function SayBlock({
   return (
     <>
       <div className={AGENT_MSG}>
-        <StreamRich text={e.text} count={count} />
+        <StreamRich text={e.text} count={count} rich={e.rich} />
         {done && e.points && (
           <div className={after}>
             <PointsLine points={e.points} s={run.s} />
@@ -451,7 +370,6 @@ function SayBlock({
             Undo
           </Button>
         )}
-        {ask && done && <AskOptions run={run} />}
         {done &&
           open.map((x) => (
             <div key={x.id} className="flex flex-col animate-in fade-in slide-in-from-bottom-1 duration-300 ease-emphasized empty:hidden motion-reduce:animate-none">
@@ -462,7 +380,20 @@ function SayBlock({
       </div>
       {avatar && <AgentAvatar />}
       {done && made.map((x) => <StopView key={x.id} e={x} run={run} />)}
+      {/* The options are things the user could say (Grok, designer 2026-12-02): pills on the user's side, under the turn. */}
+      {ask && done && <AskOptions run={run} />}
     </>
+  );
+}
+
+/** An out-of-scope or off-topic answer: rich text streaming in (rich-text.tsx), then what Saella can do instead. */
+function OosBlock({ e, run }: { e: Extract<Entry, { t: "oos" }>; run: AgentRun }) {
+  const count = useStream(e.text, e.at);
+  return (
+    <div className={AGENT_MSG}>
+      <StreamRich text={e.text} count={count} rich />
+      {count >= e.text.length && <FollowUps label="What Saella can do instead" rows={altRows(e.rows, run)} />}
+    </div>
   );
 }
 
@@ -622,10 +553,11 @@ function useFresh(at: number | undefined) {
 }
 const RISE = "animate-in fade-in slide-in-from-bottom-2 ease-emphasized motion-reduce:animate-none";
 
-/** A stop that needs the user's word (or, once decided, its one line). */
+/** A stop that needs the user's word (or, once decided, its one line), or a page answer's card, in the bubble. */
 function StopView({ e, run }: { e: Entry; run: AgentRun }) {
   const { s } = run;
-  if (e.t === "plan") return <PlanCard s={s} outcome={e.outcome} onApprove={() => run.approvePlan()} onChange={run.changePlan} />;
+  if (e.t === "pageCard") return <PageCard e={e} />;
+  if (e.t === "plan") return <PlanCard s={s} outcome={e.outcome} edit={e.edit} onApprove={() => run.approvePlan()} />;
   if (e.t === "review") return <ReviewCard s={s} batch={e.batch} outcome={e.outcome} onSend={() => run.sendBatch()} onEdit={run.editEmail} />;
   if (e.t === "next") return <NextCard s={s} outcome={e.outcome} onAnswer={(yes) => run.nextBatch(yes)} />;
   if (e.t === "halt") return <MailboxCard s={s} fixed={e.fixed} onReconnect={run.reconnect} />;
@@ -682,7 +614,7 @@ function EntryView({
     );
   let body: React.ReactNode = null;
   if (e.t === "work") body = <WorkLog es={works ?? [e]} s={s} onResume={run.resume} />;
-  if (e.t === "update") body = <UpdateView e={e} s={s} onReview={run.reviewReply} onSendReply={run.sendReply} />;
+  if (e.t === "update") body = <UpdateView e={e} s={s} onReview={run.reviewReply} onSendReply={() => run.sendReply()} />;
   if (DECISIONS.has(e.t)) body = <StopView e={e} run={run} />;
   if (e.t === "companies") body = <CompaniesCard e={e} />;
   if (e.t === "batch") body = <BatchCard e={e} />;
@@ -701,13 +633,7 @@ function EntryView({
         {body}
       </div>
     );
-  if (e.t === "oos")
-    body = (
-      <div className={AGENT_MSG}>
-        <p>{e.text}</p>
-        <FollowUps label="What Saella can do instead" rows={altRows(e.rows, run)} />
-      </div>
-    );
+  if (e.t === "oos") body = <OosBlock e={e} run={run} />;
   if (e.t === "say") body = <SayBlock e={e} run={run} stops={stops} ask={ask} avatar={avatar} />;
   if (!body) return null;
   return (

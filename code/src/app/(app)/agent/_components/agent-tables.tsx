@@ -75,15 +75,18 @@ export function FilterSelect<K extends string>({
   value,
   onChange,
   label,
+  className,
 }: {
   chips: Chip<K>[];
   value: K;
   onChange: (v: K) => void;
   label: string;
+  /** e.g. the modal's taller toolbar, to match the search beside it. */
+  className?: string;
 }) {
   return (
     <Select value={value} onValueChange={(v) => onChange(v as K)}>
-      <SelectTrigger size="sm" className="w-44" aria-label={label}>
+      <SelectTrigger size="sm" className={cn("w-44", className)} aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

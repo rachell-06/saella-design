@@ -34,7 +34,6 @@ import {
   tick,
   tickMs,
 } from "./run-model";
-import { composeInChat } from "./thread-view";
 
 /** How the user answered a question: a pick on its rows (a check pill), or the composer (a bubble). */
 type Via = "pill" | "bubble";
@@ -141,26 +140,24 @@ export function useAgentRunState() {
 
   // ---------- step 2: the plan ----------
 
+  // Every decision is the user speaking (PATTERNS 9.19 "Sau khi quyết"): a click echoes as a user bubble with the
+  // button's words, a typed answer is its own bubble (`said`), never both.
+
   /** "Write the emails": the plan is approved, the agent writes the 3 emails for the first batch (step 3). */
-  const approvePlan = (said?: string) => {
+  const approvePlan = (said = "Write the emails") => {
     if (s.step !== "plan") return;
-    const s0 = said ? push(s, { t: "user", text: said }) : s;
-    const feed = s0.feed.map((e) => (e.t === "plan" && !e.outcome ? { ...e, outcome: "ok" as const } : e));
-    setS(startWork({ ...s0, feed, batch: 1, write: 0 }, "write"));
+    const feed = s.feed.map((e) => (e.t === "plan" && !e.outcome ? { ...e, outcome: "ok" as const, edit: s.edit } : e));
+    setS(startWork(push({ ...s, feed, batch: 1, write: 0 }, { t: "user", text: said }), "write"));
   };
 
-  /** "Change something": the composer takes the change, its hint says what can be typed (composer placeholder). */
-  const changePlan = () => {
-    composeInChat("");
-  };
-
-  /** A change typed at the plan: the agent says what it changed and the Plan card comes back under it, updated. */
+  /** A change typed at the plan: the agent says what it changed and the Plan card comes back under it, updated; the old
+   *  one collapses to its box. */
   const editPlan = (st: RunState, text: string): RunState => {
     const c = planChange(st, text);
     const said = push(st, { t: "user", text });
     if (!c)
       return say(said, `I can change who to reach, where to start or how many go first. Try "only 4–5 star" or "start with 20".`);
-    const feed = said.feed.map((e) => (e.t === "plan" && !e.outcome ? { ...e, outcome: "changed" as const } : e));
+    const feed = said.feed.map((e) => (e.t === "plan" && !e.outcome ? { ...e, outcome: "changed" as const, edit: st.edit } : e));
     return push({ ...said, feed, edit: c.edit }, { t: "say", text: `Done: ${c.said}. Here's the plan now.` }, { t: "plan" });
   };
 
@@ -170,13 +167,12 @@ export function useAgentRunState() {
    * "Send to 50 hotels": the only gate. The batch's emails are unlocked and charged now, all or nothing (PATTERNS 9.18);
    * short of credits the card already says so and offers Top up. Emails 2 and 3 follow on the approved rhythm.
    */
-  const sendBatch = (said?: string) => {
+  const sendBatch = (said = "Send") => {
     if (s.step !== "review") return;
     const cost = batchCost(s);
     if (!spendCredits(cost, { kind: "unlock", label: `Unlocked ${n(cost)} companies` })) return;
-    const s0 = said ? push(s, { t: "user", text: said }) : s;
-    const feed = s0.feed.map((e) => (e.t === "review" && !e.outcome ? { ...e, outcome: "sent" as const } : e));
-    setS(startWork({ ...s0, feed, credits: s.credits + cost, sent: sentBefore(s0) }, "send"));
+    const feed = s.feed.map((e) => (e.t === "review" && !e.outcome ? { ...e, outcome: "sent" as const } : e));
+    setS(startWork(push({ ...s, feed, credits: s.credits + cost, sent: sentBefore(s) }, { t: "user", text: said }), "send"));
   };
 
   /** "Edit email": the emails open in the result modal, where any part can be changed. */
@@ -187,20 +183,20 @@ export function useAgentRunState() {
   /** "Review reply": the agent's draft comes in under the update, with Send reply on it. */
   const reviewReply = () => update((cur) => (cur.replyDraft ? cur : push({ ...cur, replyDraft: true }, { t: "reply" })));
 
-  /** Send reply: the draft goes and the updates go on (step 5). No "Reply sent" row (designer 2026-12-02: clean as
-   *  can be; the draft leaving says it). */
-  const sendReply = () => update((cur) => (!cur.replyDraft || cur.replySent ? cur : { ...cur, replySent: true, step: "report" }));
+  /** Send reply: the draft stays as sent, its buttons become a quiet "Sent", and the updates go on (step 5). */
+  const sendReply = (said = "Send reply") =>
+    update((cur) => (!cur.replyDraft || cur.replySent ? cur : push({ ...cur, replySent: true, step: "report" }, { t: "user", text: said })));
 
   // ---------- step 5: the next batch ----------
 
   /** "Start next batch": the agent writes the next batch's emails and repeats the review (step 3). "Not now" keeps the
    *  first batch running. */
-  const nextBatch = (yes: boolean, said?: string) => {
+  const nextBatch = (yes: boolean, said = yes ? "Start next batch" : "Not now") => {
     if (s.step !== "wrap") return;
-    const s0 = said ? push(s, { t: "user", text: said }) : s;
-    const feed = s0.feed.map((e) => (e.t === "next" && !e.outcome ? { ...e, outcome: yes ? ("yes" as const) : ("no" as const) } : e));
-    if (!yes) return setS(say({ ...s0, feed, step: "done" }, "OK. I'll keep an eye on the first batch and tell you when someone else replies."));
-    setS(startWork({ ...s0, feed, batch: s.batch + 1, beat: 0, write: 0 }, "write"));
+    const feed = s.feed.map((e) => (e.t === "next" && !e.outcome ? { ...e, outcome: yes ? ("yes" as const) : ("no" as const) } : e));
+    const s0 = push({ ...s, feed }, { t: "user", text: said });
+    if (!yes) return setS(say({ ...s0, step: "done" }, "OK. I'll keep an eye on the first batch and tell you when someone else replies."));
+    setS(startWork({ ...s0, batch: s.batch + 1, beat: 0, write: 0 }, "write"));
   };
 
   // ---------- stop, resume, errors ----------
@@ -338,7 +334,7 @@ export function useAgentRunState() {
       if (/test|thử/.test(low)) return act("test", v);
       if (/^(send|go|yes|ok)\b|gửi/.test(low)) return sendBatch(v);
     }
-    if (s.step === "reply" && s.replyDraft && /send|yes|ok|gửi/.test(low)) return sendReply();
+    if (s.step === "reply" && s.replyDraft && /send|yes|ok|gửi/.test(low)) return sendReply(v);
     if (s.step === "wrap" && /not now|later|\bno\b|wait/.test(low)) return nextBatch(false, v);
     if (s.step === "wrap" && /yes|start|next|go|ok/.test(low)) return nextBatch(true, v);
     update((cur) =>
@@ -362,7 +358,6 @@ export function useAgentRunState() {
     start,
     answer,
     approvePlan,
-    changePlan,
     sendBatch,
     editEmail,
     reviewReply,

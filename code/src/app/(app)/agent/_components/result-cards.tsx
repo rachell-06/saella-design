@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, ClockIcon, LockIcon, MailIcon } from "lucide-react";
+import { CheckIcon, ClockIcon, ListIcon, LockIcon, MailIcon, PencilIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CAMPAIGN_NAME, type EmailDraft, FIRST_REPLY, WITH_EMAIL, emailsFor, leadEmail, maskedEmail } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
 import { AGENT_MSG, BUBBLE_SECTION, SystemRow } from "./choice-card";
-import { INLINE_LINK, OpenLink, useShowCard } from "./gate-card";
+import { CHIP_LINK, DecidedBox, INLINE_LINK, OpenLink, useShowCard } from "./gate-card";
 import { type CardKind, type Entry, type Points, type RunState, n, resultsIn, scopeOf } from "./run-model";
 import { listCounts } from "./list-edits";
-import { editedBody, editedSubject } from "./email-edits";
+import { editedBody, editedSubject, editedWho } from "./email-edits";
 
 // What the agent made and what it reports (boss 2026-12-02: the chat isn't an analytics tool): the objects open in full
 // in the result modal (result-modal.tsx, detail-panel.tsx) from a word in the thread ("See list", "Edit email",
@@ -97,7 +97,7 @@ export function EmailCell({ r, open, quiet = "text-muted-foreground" }: { r: { n
 export function emailList(s: RunState, { raw = false, subjectB = s.batch > 1 }: { raw?: boolean; subjectB?: boolean } = {}): EmailDraft[] {
   const hotel = WITH_EMAIL[0].name;
   return emailsFor(hotel, { short: s.short, noPrice: s.noPrice, product: s.brief?.product, subjectB }).map((e) =>
-    raw ? e : { ...e, subject: editedSubject(s.startedAt, e.day, e.subject), body: editedBody(s.startedAt, e.day, e.body) }
+    raw ? e : { ...e, who: editedWho(s.startedAt, e.day, e.who), subject: editedSubject(s.startedAt, e.day, e.subject), body: editedBody(s.startedAt, e.day, e.body) }
   );
 }
 
@@ -120,6 +120,8 @@ export function SequenceSteps({
   body,
   onSave,
   locked = [],
+  editing: editingProp,
+  onEditingChange,
 }: {
   list: EmailDraft[];
   states?: React.ReactNode[];
@@ -133,8 +135,13 @@ export function SequenceSteps({
   onSave?: (i: number, subject: string, body: string) => void;
   /** Emails already sent: no Edit on them. */
   locked?: number[];
+  /** Which email is open for editing, when the caller holds it (the flowchart's nodes open one too). */
+  editing?: number | null;
+  onEditingChange?: (i: number | null) => void;
 }) {
-  const [editing, setEditing] = useState<number | null>(null);
+  const [own, setOwn] = useState<number | null>(null);
+  const editing = editingProp !== undefined ? editingProp : own;
+  const setEditing = (i: number | null) => (onEditingChange ? onEditingChange(i) : setOwn(i));
   return (
     <ol aria-label="Emails in order" className="flex flex-col">
       {list.map((e, i) => (
@@ -142,17 +149,18 @@ export function SequenceSteps({
           key={e.day}
           id={`seq-step-${i}`}
           className={cn(
-            "grid scroll-mt-6 grid-cols-[4.5rem_minmax(0,1fr)] @max-md:grid-cols-[3.5rem_minmax(0,1fr)]",
+            // One block per email, a hairline between them (designer 2026-12-02: the steps ran into each other).
+            "grid scroll-mt-6 grid-cols-[4.5rem_minmax(0,1fr)] border-t first:border-t-0 @max-md:grid-cols-[3.5rem_minmax(0,1fr)]",
             selected === i && "[&>div:last-child]:border-l-foreground"
           )}
         >
-          <div className="flex flex-col py-3 pr-3 text-[15px]">
+          <div className="flex flex-col py-5 pr-3 text-[15px]">
             <span className="font-medium">Step {i + 1}</span>
             <span className="text-muted-foreground">{e.day}</span>
           </div>
-          <div className="flex min-w-0 gap-2.5 border-l py-3 pl-4">
+          <div className="flex min-w-0 gap-2.5 border-l py-5 pl-4">
             <MailIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1 text-[15px]">
+            <div className="flex min-w-0 flex-1 flex-col gap-2 text-[15px]">
               {meta && (
                 <span className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
                   {e.wait && <ClockIcon aria-hidden className="size-3.5" />}
@@ -165,9 +173,10 @@ export function SequenceSteps({
               ) : (
                 <>
                   <div className="flex items-start gap-3">
-                    <p className="min-w-0 flex-1 font-medium">{e.subject}</p>
+                    <p className="min-w-0 flex-1 font-semibold">{e.subject}</p>
                     {onSave && editing === null && !locked.includes(i) && (
                       <Button variant="outline" size="sm" className="-mt-1 shrink-0" onClick={() => setEditing(i)}>
+                        <PencilIcon data-icon="inline-start" />
                         Edit
                       </Button>
                     )}
@@ -219,9 +228,9 @@ export function campaignStatus(s: RunState): { status: "draft" | "sending" | "se
  * The agent's draft of an answer to the reply, opened from "Review reply": a section at the bottom of the update's
  * bubble (designer 2026-12-02: one area). Who it goes to, their words quoted, the draft on white with a dashed edge (an
  * agent draft), capped with a fade and "Show full reply" when long; Send reply and Edit (the draft becomes editable in
- * place). Once sent it goes, with no row after it.
+ * place). Once sent (`sent`) the draft stays as it went, the buttons give way to a quiet "✓ Sent".
  */
-function ReplyDraft({ onSend }: { onSend: () => void }) {
+function ReplyDraft({ sent, onSend }: { sent: boolean; onSend: () => void }) {
   const [full, setFull] = useState(false);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(FIRST_REPLY.draft);
@@ -233,13 +242,9 @@ function ReplyDraft({ onSend }: { onSend: () => void }) {
   }, []);
   return (
     <section aria-label="Reply draft" data-wide className={BUBBLE_SECTION}>
-      <h3 className="text-[15px] font-semibold">
-        To {FIRST_REPLY.from.split(",")[0]}
-        <span className="font-normal text-subtle-foreground"> · {FIRST_REPLY.company}</span>
-      </h3>
       <blockquote className="border-l-2 border-foreground/15 pl-3 text-[15px] text-muted-foreground">{FIRST_REPLY.text}</blockquote>
       <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-foreground/20 bg-card px-4 py-3">
-        {editing ? (
+        {editing && !sent ? (
           <Textarea aria-label="Your reply" value={text} onChange={(ev) => setText(ev.target.value)} className="min-h-40 text-[15px] md:text-[15px]" autoFocus />
         ) : (
           <p
@@ -252,22 +257,30 @@ function ReplyDraft({ onSend }: { onSend: () => void }) {
             {text}
           </p>
         )}
-        {!editing && (long || full) && (
+        {(!editing || sent) && (long || full) && (
           <Button variant="link" className={cn(INLINE_LINK, "self-start text-[15px]")} onClick={() => setFull((v) => !v)} aria-expanded={full}>
             {full ? "Show less" : "Show full reply"}
           </Button>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={onSend}>
-          Send reply
-        </Button>
-        {!editing && (
-          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-            Edit
+      {sent ? (
+        // Green: it went out (designer 2026-12-02). success-soft-foreground reads ≥4.5:1 on the bubble in both themes.
+        <p className="flex items-center gap-1.5 text-sm font-medium text-success-soft-foreground">
+          <CheckIcon aria-hidden className="size-3.5 shrink-0" strokeWidth={2.5} />
+          Sent
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={onSend}>
+            Send reply
           </Button>
-        )}
-      </div>
+          {!editing && (
+            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+              Edit
+            </Button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -308,24 +321,29 @@ export function UpdateView({
             <span className="font-semibold">{e.lead}</span>: {e.text}
           </p>
         ) : (
-          <p className="text-pretty tabular-nums">
-            {e.text}
-            {e.details && (
-              <>
-                {" "}
-                <Button variant="link" className={INLINE_LINK} onClick={() => show("results")}>
-                  Details
-                </Button>
-              </>
-            )}
-          </p>
+          <p className="text-pretty tabular-nums">{e.text}</p>
+        )}
+        {/* "Details" as a small pill under the words, like Grok's sources (designer 2026-12-02, option 1). */}
+        {e.tone !== "action" && e.details && (
+          <Button
+            variant="outline"
+            size="sm"
+            className={cn(CHIP_LINK, "self-start")}
+            onClick={() => show("results")}
+          >
+            <ListIcon data-icon="inline-start" />
+            Details
+          </Button>
+        )}
+        {e.email && (
+          <DecidedBox icon={MailIcon} title={`Email ${e.email.step}`} meta={e.email.meta} label="Open emails" onClick={() => show("emails")} />
         )}
         {e.reply && !s.replyDraft && (
           <Button size="sm" className="self-start" onClick={onReview}>
             Review reply
           </Button>
         )}
-        {e.reply && s.replyDraft && !s.replySent && <ReplyDraft onSend={onSendReply} />}
+        {e.reply && s.replyDraft && <ReplyDraft sent={s.replySent} onSend={onSendReply} />}
       </div>
     </>
   );

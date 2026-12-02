@@ -1,16 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRightIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, InfoIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { ArrowRightIcon, CheckIcon, ChevronRightIcon, ListIcon, MailIcon, MapIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
 import { Button } from "@/components/ui/button";
 import { openAgentDetail } from "@/lib/mock/agent-status";
 import { useCreditBalance } from "@/lib/mock/credits";
-import { RHYTHM, SEND_AT, TIME_ZONE, contactAt, leadEmail, noContactIn } from "@/lib/mock/agent-run";
+import { RHYTHM, SEND_AT } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
 import { BUBBLE_SECTION, SystemRow } from "./choice-card";
-import { emailFor } from "./result-cards";
-import { type CardKind, type RunState, batchCost, batchRows, batchSize, n, nextWho, planRows, target } from "./run-model";
+import { type CardKind, type PlanEdit, type RunState, batchCost, batchSize, n, nextWho, planRows, target } from "./run-model";
 import { useListEdits } from "./list-edits";
 
 // The cards that need the user's OK (PATTERNS 9.19, storyboard 2026-12-02), as Grok Bot's approvals: the agent says in
@@ -19,9 +18,9 @@ import { useListEdits } from "./list-edits";
 // it. Three of them in the whole flow: the Plan (step 2), the review of email 1 (step 3, the only gate before anything goes out) and the next batch
 // (step 5). Credits are named once before sending (the Plan's Cost row) and charged at Send, all or nothing (PATTERNS
 // 9.18); short of credits the review card says so and opens Top up in place. Anything else is typed in the composer.
-// After a decision the buttons go: the Plan and the next batch stay as sections of the bubble (with no buttons they read
-// as approved); the review disappears once sent (designer 2026-12-02; it was a centred row "Email 1 going to 50 hotels · Tue
-// 8:30"). A mere confirmation of a click gets no row (designer 2026-12-02).
+// After a decision (boss review 2026-12-02: reading back, the thread must keep what happened) the card collapses, where it
+// was, into one compact box (DecidedBox): the Plan and the next batch expand in place to their rows, the review opens
+// the emails. The click itself is the user's bubble with the button's words (use-agent-run); no centred system row.
 
 export function Details({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
@@ -64,7 +63,12 @@ export const plural = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" 
 /** The cost of a spend the user approves, in credits only: no dollar amount in the chat (designer 2026-12-02). */
 export const creditsCost = (k: number) => plural(k, "credit");
 
-/** A text link in the thread ("See list", "Details"): the results are part of the agent's message, so their way in
+/** A small pill that opens a result in the modal ("See list", "Details"), Grok's source chip (designer 2026-12-02):
+ *  outlined, an icon and a word, muted until hovered. */
+export const CHIP_LINK =
+  "h-7 gap-1.5 rounded-full bg-background px-2.5 text-sm font-normal text-muted-foreground hover:bg-card hover:text-foreground [&_svg]:size-3.5";
+
+/** A text link in the thread: the results are part of the agent's message, so their way in
  *  reads as words, not a button (Grok, designer 2026-12-02). Neutral, not orange (PATTERNS 9.19 "Màu"). */
 export const TEXT_LINK =
   "h-auto shrink-0 gap-1 rounded-sm border-0 p-0 text-[15px] font-medium text-foreground underline-offset-4 hover:underline aria-pressed:underline [&_svg]:text-subtle-foreground";
@@ -117,6 +121,66 @@ export function Decided({ ok, children, open }: { ok: boolean; children: React.R
 }
 
 /**
+ * A decided card, collapsed (PATTERNS 9.19 "Sau khi quyết"): one line on the bubble, a small muted icon, the bold
+ * `title` and a muted "· meta". With `onClick` the whole line is a button with "›" at its right: it opens something, or
+ * with `expanded` set it expands in place (the chevron turns down, `children` show under the line). `muted`: declined.
+ */
+export function DecidedBox({
+  icon: Icon,
+  title,
+  meta,
+  label,
+  onClick,
+  expanded,
+  muted = false,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  title: string;
+  meta: string;
+  /** The button's accessible name, when it opens something. */
+  label?: string;
+  onClick?: () => void;
+  expanded?: boolean;
+  muted?: boolean;
+  children?: React.ReactNode;
+}) {
+  const line = (
+    <>
+      <Icon aria-hidden className="size-4 shrink-0 text-subtle-foreground" />
+      <span className="min-w-0 flex-1 truncate text-left tabular-nums">
+        <span className="font-semibold">{title}</span>
+        <span className="text-subtle-foreground"> · {meta}</span>
+      </span>
+      {onClick && (
+        <ChevronRightIcon
+          aria-hidden
+          className={cn("size-4 shrink-0 text-subtle-foreground transition-transform duration-150 motion-reduce:transition-none", expanded && "rotate-90")}
+        />
+      )}
+    </>
+  );
+  return (
+    <div className={cn("flex flex-col overflow-hidden rounded-xl border bg-background text-[15px]", muted && "text-subtle-foreground")}>
+      {onClick ? (
+        <Button
+          variant="ghost"
+          aria-label={label}
+          aria-expanded={expanded}
+          className="h-auto w-full justify-start gap-2.5 rounded-none px-3.5 py-2.5 text-[15px] font-normal hover:bg-foreground/[0.03] dark:hover:bg-foreground/5"
+          onClick={onClick}
+        >
+          {line}
+        </Button>
+      ) : (
+        <div className="flex items-center gap-2.5 px-3.5 py-2.5">{line}</div>
+      )}
+      {expanded && children && <div className="border-t px-3.5 py-3 animate-in fade-in duration-200 motion-reduce:animate-none">{children}</div>}
+    </div>
+  );
+}
+
+/**
  * A card to OK (Grok Bot's approval): a section of the agent's bubble (BUBBLE_SECTION). The bold `title` with a muted
  * `meta` at its right, then `children` (rows, a preview), the actions (the main button solid and first, one outline)
  * and `notes` under them (short of credits). `data-wide` widens the bubble.
@@ -132,8 +196,7 @@ function OkCard({
   label: string;
   title: React.ReactNode;
   meta?: React.ReactNode;
-  /** None once decided: the section stays as a record. */
-  actions?: React.ReactNode;
+  actions: React.ReactNode;
   notes?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -144,7 +207,7 @@ function OkCard({
         {meta && <div className="text-[15px] text-subtle-foreground tabular-nums">{meta}</div>}
       </div>
       {children}
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      <div className="flex flex-wrap items-center gap-2">{actions}</div>
       {notes}
     </section>
   );
@@ -152,70 +215,76 @@ function OkCard({
 
 /**
  * Step 2, the Plan: who (with "See list", the full list in the modal), where to start, the pitch, the rhythm and the
- * cost of the first batch, the only place credits are named before sending. "Write the emails" approves it; "Change
- * something" puts the cursor in the composer, whose hint says what can be typed. A typed change brings a new Plan under
- * the agent's answer; this one goes.
+ * cost of the first batch, the only place credits are named before sending. "Write the emails" approves it (its only
+ * button, designer 2026-12-02); changes are typed in the composer, whose hint says what can be typed. A typed change brings a new Plan under
+ * the agent's answer. Decided (approved or replaced), it collapses to its box, which opens in place to the rows as they
+ * were then (`edit`).
  */
 export function PlanCard({
   s,
   outcome,
+  edit,
   onApprove,
-  onChange,
 }: {
   s: RunState;
   outcome?: "ok" | "changed";
+  edit?: PlanEdit;
   onApprove: () => void;
-  onChange: () => void;
 }) {
   // Rows unlocked or removed by hand in the list change the counts.
   useListEdits(s.startedAt);
   const show = useShowCard();
-  if (outcome === "changed") return null;
-  const r = planRows(s);
-  if (outcome !== "ok" && s.step !== "plan") return null;
+  const [open, setOpen] = useState(false);
+  const p = edit ? { ...s, edit } : s;
+  const r = planRows(p);
+  const rows = (
+    <Details
+      rows={[
+        [
+          "Who",
+          <span key="who" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {r.who}
+            <Button variant="outline" size="sm" className={CHIP_LINK} onClick={() => show("list")}>
+              <ListIcon data-icon="inline-start" />
+              See list
+            </Button>
+          </span>,
+        ],
+        ["Start", r.start],
+        ["Pitch", r.pitch],
+        ["Rhythm", RHYTHM],
+        ["Cost", `${creditsCost(p.edit.first)} for this first batch`],
+      ]}
+    />
+  );
+  if (outcome)
+    return (
+      <DecidedBox icon={MapIcon} title="Plan" meta={`${r.start.replace(/^The /, "")} · ${RHYTHM.split(",")[0]}`} expanded={open} onClick={() => setOpen((v) => !v)}>
+        {rows}
+      </DecidedBox>
+    );
+  if (s.step !== "plan") return null;
   return (
     <OkCard
       label="Plan"
       title="Plan"
       actions={
-        outcome !== "ok" && (
-          <>
-            <Button size="sm" onClick={onApprove}>
-              Write the emails
-            </Button>
-            <Button size="sm" variant="outline" onClick={onChange}>
-              Change something
-            </Button>
-          </>
-        )
+        <Button size="sm" onClick={onApprove}>
+          Write the emails
+        </Button>
       }
     >
-      <Details
-        rows={[
-          [
-            "Who",
-            <>
-              {r.who} ·{" "}
-              <Button variant="link" className={INLINE_LINK} onClick={() => show("list")}>
-                See list
-              </Button>
-            </>,
-          ],
-          ["Start", r.start],
-          ["Pitch", r.pitch],
-          ["Rhythm", RHYTHM],
-          ["Cost", `${creditsCost(s.edit.first)} for this first batch`],
-        ]}
-      />
+      {rows}
     </OkCard>
   );
 }
 
 /**
- * Step 3, the only gate: email 1 exactly as one recipient gets it ("To: sales@… · ‹ 1 of 50 ›" flips through the
- * batch, each with its own hotel and contact name), the subject and the opening lines, one line with what the agent
- * fixed on its own, then "Send to 50 hotels · Tue 8:30" and "Edit email" (the emails in the modal). Send unlocks the
- * batch's emails and charges them, all or nothing; emails 2 and 3 follow on the plan's rhythm with no further OK.
+ * Step 3, the only gate (designer 2026-12-02: the chat shows the agent's answer, details are a click away): the bubble
+ * says who gets email 1, that each is personal and when it goes; under it only Send and Preview. Preview opens the
+ * emails in the modal, to read them as any recipient gets them and edit them. Send unlocks the batch's emails and
+ * charges them, all or nothing; emails 2 and 3 follow on the plan's rhythm with no further OK. Sent, it collapses to its
+ * box.
  */
 export function ReviewCard({
   s,
@@ -231,102 +300,74 @@ export function ReviewCard({
   onEdit: () => void;
 }) {
   const balance = useCreditBalance();
-  const [i, setI] = useState(0);
-  const size = batchSize(s, batch);
-  const at = SEND_AT[Math.min(batch, SEND_AT.length) - 1];
-  const when = `${at} (${TIME_ZONE})`;
-  const who = `${n(size)} ${target(s)}`;
-  // Once sent, nothing stays here (designer 2026-12-02): the goal tracker and the agent's next update say it.
-  if (outcome === "sent") return null;
+  const show = useShowCard();
+  // Sent: one box with who got it and when; it opens the emails, as Preview did.
+  if (outcome === "sent")
+    return (
+      <DecidedBox
+        icon={MailIcon}
+        title="Email 1"
+        meta={`${n(batchSize(s, batch))} ${target(s)} · ${SEND_AT[Math.min(batch, SEND_AT.length) - 1]}`}
+        label="Open emails"
+        onClick={() => show("emails")}
+      />
+    );
   if (s.step !== "review" || s.batch !== batch) return null;
-  const rows = batchRows(s, batch);
-  const k = Math.min(i, rows.length - 1);
-  const r = rows[k];
-  const greet = contactAt(k);
-  const mail = emailFor(s, r.name, greet, batch > 1)[0];
-  const missing = noContactIn(size);
   const cost = batchCost(s, batch);
   const short = cost > balance;
-  const step = (d: number) => setI(Math.min(rows.length - 1, Math.max(0, k + d)));
   return (
-    <OkCard
-      label={`Review email 1 before it goes to ${who}`}
-      title={
-        <span className="flex min-w-0 items-baseline gap-1.5 font-normal">
-          <span className="text-subtle-foreground">To:</span>
-          <span className="truncate">{leadEmail(r)}</span>
-        </span>
-      }
-      meta={
-        <span className="flex items-center gap-0.5">
-          <Button variant="ghost" size="icon-xs" aria-label="Previous recipient" disabled={k === 0} onClick={() => step(-1)}>
-            <ChevronLeftIcon />
-          </Button>
-          <span aria-live="polite" className="min-w-16 text-center">
-            {n(k + 1)} of {n(rows.length)}
-          </span>
-          <Button variant="ghost" size="icon-xs" aria-label="Next recipient" disabled={k >= rows.length - 1} onClick={() => step(1)}>
-            <ChevronRightIcon />
-          </Button>
-        </span>
-      }
-      actions={
-        <>
-          <Button size="sm" disabled={short} onClick={onSend}>
-            Send to {who} · {when}
-          </Button>
-          <Button size="sm" variant="outline" onClick={onEdit}>
-            Edit email
-          </Button>
-        </>
-      }
-      notes={short && <ShortOfCredits cost={cost} balance={balance} />}
-    >
-      {/* The email itself, white inside the grey bubble: the subject bold, then its opening lines. */}
-      <div className="flex flex-col gap-1.5 rounded-xl bg-card px-4 py-3 text-[15px]">
-        <p className="font-semibold text-pretty">{mail.subject}</p>
-        <p className="line-clamp-3 whitespace-pre-line text-muted-foreground">{mail.body.replace(/\n\n/g, "\n")}</p>
+    <section role="group" aria-label={`Send email 1 to ${n(batchSize(s, batch))} ${target(s)}`} className={BUBBLE_SECTION}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={short} onClick={onSend}>
+          Send
+        </Button>
+        <Button size="sm" variant="outline" onClick={onEdit}>
+          Preview
+        </Button>
       </div>
-      {missing > 0 && (
-        <p className={cn("flex items-start gap-2 text-[15px] text-subtle-foreground tabular-nums")}>
-          <InfoIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-          {missing === 1 ? "1 hotel has" : `${n(missing)} ${target(s)} have`} no contact name. I&apos;ll write &ldquo;Hi team&rdquo; for{" "}
-          {missing === 1 ? "it" : "them"}.
-        </p>
-      )}
-    </OkCard>
+      {short && <ShortOfCredits cost={cost} balance={balance} />}
+    </section>
   );
 }
 
-/** Step 5: the next batch, what changes from what the first one taught, and its cost. Starting it repeats the review. */
+/** Step 5: the next batch, what changes from what the first one taught, and its cost. Starting it repeats the review.
+ *  Started, it collapses to its box, which opens in place to its rows; "Not now" leaves a muted box. */
 export function NextCard({ s, outcome, onAnswer }: { s: RunState; outcome?: "yes" | "no"; onAnswer: (yes: boolean) => void }) {
+  const [open, setOpen] = useState(false);
   const size = batchSize(s, 2);
-  // "Not now": the section goes, the agent's answer under it says so.
-  if (outcome === "no" || (!outcome && s.step !== "wrap")) return null;
+  if (outcome === "no") return <DecidedBox icon={RotateCwIcon} title="Next batch" meta="not now" muted />;
+  const rows = (
+    <Details
+      rows={[
+        ["Next", `${n(size)} ${nextWho(s)}, same emails`],
+        ["Change", "Subject line B, it got more opens"],
+        ["Cost", creditsCost(batchCost(s, 2))],
+      ]}
+    />
+  );
+  if (outcome)
+    return (
+      <DecidedBox icon={RotateCwIcon} title="Next batch" meta={`${n(size)} ${nextWho(s)}`} expanded={open} onClick={() => setOpen((v) => !v)}>
+        {rows}
+      </DecidedBox>
+    );
+  if (s.step !== "wrap") return null;
   return (
     <OkCard
       label="Next batch"
       title="Next batch"
       actions={
-        !outcome && (
-          <>
-            <Button size="sm" onClick={() => onAnswer(true)}>
-              Start next batch
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => onAnswer(false)}>
-              Not now
-            </Button>
-          </>
-        )
+        <>
+          <Button size="sm" onClick={() => onAnswer(true)}>
+            Start next batch
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => onAnswer(false)}>
+            Not now
+          </Button>
+        </>
       }
     >
-      <Details
-        rows={[
-          ["Next", `${n(size)} ${nextWho(s)}, same emails`],
-          ["Change", "Subject line B, it got more opens"],
-          ["Cost", creditsCost(batchCost(s, 2))],
-        ]}
-      />
+      {rows}
     </OkCard>
   );
 }

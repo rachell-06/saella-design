@@ -145,7 +145,7 @@ Named by **role**, not by color: changing a value does not mean changing code.
 ### 4.1 Principles
 - **One accent family.** White background, fog secondary frames, ink-blue text, one orange family.
 - **Two shades of orange, two jobs.** `brand` (the LP orange) for accent icons, big numbers, focus. The primary button uses the darker `primary` because white text on `brand` does not pass AA. Primary button hover gets darker in light, lighter in dark: always "away from the background".
-- **The faintest text level still passes AA.** `subtle-foreground` replaces the LP's ink-3 (3.77:1, fails AA). `input` is a light border, a little darker than the hairline, as Studio Admin (designer 2026-12-01: the 3:1 borders read too heavy). Controls stay findable by their fill, placeholder, icon and the orange 2px focus ring.
+- **The faintest text level still passes AA.** `subtle-foreground` replaces the LP's ink-3 (3.77:1, fails AA). `input` is a light border, a little darker than the hairline, as Studio Admin (designer 2026-12-01: the 3:1 borders read too heavy). Controls stay findable by their fill, placeholder, icon and the orange focus (fields: 1px orange border; other controls: 2px ring).
 - **Semantic families** (applied the same way to `destructive`, `success`, `warning`, `info`, `primary`):
 
 | Token | Used for |
@@ -258,7 +258,7 @@ Font **Geist** (`next/font`). The UI has three languages: **English, Tiếng Vi�
 | Layer | How it is separated |
 |---|---|
 | Card, table, panel, sidebar | 1px `border` hairline, **no shadow** |
-| Input, checkbox, select | `input` border; solid 2px orange focus ring; error: `destructive` border + error sentence below the field |
+| Input, checkbox, select | `input` border. Text fields (Input, Textarea, InputGroup, Select trigger, date / multi / tree pickers, TagInput, OTP) on focus: the border turns 1px orange (`border-ring`), no ring, halo or shadow (designer 2026-12-02). Error: 1px `destructive` border, no halo, + error sentence below the field. Checkbox, radio, switch keep the 2px orange ring |
 | Popover, menu, toast | `shadow-card` |
 | Dialog, sheet, command palette | `shadow-float`; `deep` overlay at 40% |
 
@@ -299,7 +299,7 @@ Only records where Saella **differs** from shadcn/ui; everything else follows th
 Components with a `<name>.meta.ts` file (template `components/meta.ts`): read it before use, since it records which variant to use when and forbidden combinations. Write a meta for new components or ones often misused.
 
 Applies to every component in `ui/`, including newly added ones:
-- Focus `ring-2 ring-ring` (shadcn's `ring-3 ring-ring/50` does not reach 3:1).
+- Focus `ring-2 ring-ring` for buttons, links, tabs, checkboxes and other non-text controls (shadcn's `ring-3 ring-ring/50` does not reach 3:1). Text fields: `focus-visible:border-ring` only, no `ring-*` (a field built on `Button`, e.g. DatePicker, adds `focus-visible:ring-0`); `aria-invalid`: `border-destructive` only.
 - Overlay and card borders `ring-border`; shadows per §6.
 - Remove `dark:bg-input/30`… classes since the `.dark` tokens already handle it.
 
@@ -374,7 +374,7 @@ Every component, original or composed, must be designed with all of:
 | State | How it is shown |
 |---|---|
 | hover | `accent` or `primary-hover` background, 150–200ms |
-| focus | `focus-visible` 2px orange ring |
+| focus | `focus-visible` 2px orange ring; text fields: 1px orange border, no ring |
 | disabled | 50% opacity, no hover |
 | loading | Spinner or skeleton, same size kept, `aria-busy` |
 | empty | A sentence saying why it is empty + one next action |

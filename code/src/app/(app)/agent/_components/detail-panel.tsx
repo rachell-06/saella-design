@@ -2,41 +2,47 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { ChevronDownIcon, LockIcon, SearchIcon } from "lucide-react";
+import { CheckIcon, LockIcon, SearchIcon } from "lucide-react";
 import { type UnlockAsk, UnlockDialog } from "@/components/features/unlock-dialog";
+import { Hint } from "@/components/saella/hint";
 import { KpiStrip, KpiStripItem } from "@/components/saella/kpi-strip";
 import { RateValue, rateKpi } from "@/components/saella/rate-meter";
 import { SelectionBar } from "@/components/saella/selection-bar";
 import { type RecipientStatus, statusLabel } from "@/components/saella/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CAMPAIGN_NAME, FIRST_REPLY, type ListRow, SEND_WINDOW, SENDER, WITH_EMAIL, leadEmail } from "@/lib/mock/agent-run";
+import type { AgentDetail } from "@/lib/mock/agent-status";
 import { readCreditBalance, spendCredits } from "@/lib/mock/credits";
 import { cn } from "@/lib/utils";
 import { type Chip, FilterSelect, PAGE_SIZES, ROW_IN, type Sort, SortHead, TableFooterBar, rowDelay } from "./agent-tables";
 import { isOpen, scopeRows, useListEdits } from "./list-edits";
 import { Callout, DOC_TABLE, DOC_TABLE_FRAME, DocSection, ModalPage } from "./modal-page";
-import { NAME_FIXES, shownName, useNameFixes } from "./name-fixes";
 import { EmailCell, SequenceSteps, campaignStatus, emailList, headOf } from "./result-cards";
 import { SequenceFlow, day1State, followState } from "./sequence-flow";
 import { saveEmailEdit, useEmailEdits } from "./email-edits";
+import { AnswerDetail } from "./page-cards";
 import { SelectionActions } from "./selection-actions";
-import { type CardKind, type RunState, batchRows, n, resultsIn, scopeOf, stats } from "./run-model";
+import { type Entry, type RunState, batchRows, n, resultsIn, scopeOf, stats } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
 
 // What "Open … →" shows, inside the result modal (result-modal.tsx; PATTERNS 9.19 "Mở kết quả", boss 2026-12-02): a
 // document page per object, read with full focus. Neutral colours only, at most one primary action per view; the
-// rest is a quiet line or a collapsed section. The pill and title come from the card's own head (headOf).
+// rest is a quiet line or a collapsed section. The pill and title come from the card's own head (headOf). A page answer
+// too long for the chat (`answer:<id>`) opens as its own document (page-cards AnswerDetail).
 
-export function DetailView({ card, run }: { card: CardKind; run: AgentRun }) {
+export function DetailView({ card, run }: { card: AgentDetail; run: AgentRun }) {
   const { s } = run;
   // The list's counts follow the names kept and the rows unlocked by hand: re-render when they change.
-  useNameFixes(s.startedAt);
   useListEdits(s.startedAt);
-  const pill = headOf(card, s).title;
+  if (card.startsWith("answer:")) {
+    const id = Number(card.slice("answer:".length));
+    const e = s.feed.find((x): x is Extract<Entry, { t: "pageCard" }> => x.id === id && x.t === "pageCard");
+    return e ? <AnswerDetail e={e} /> : null;
+  }
+  const pill = headOf(card as Exclude<AgentDetail, `answer:${number}`>, s).title;
   if (card === "list") return <ListDetail s={s} pill={pill} />;
   if (card === "emails") return <EmailsDetail s={s} pill={pill} />;
   if (card === "campaign") return <CampaignDetail s={s} pill={pill} />;
@@ -62,7 +68,6 @@ const QUIET_LINK =
  */
 function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
   const sc = scopeOf(s);
-  const fixes = useNameFixes(s.startedAt);
   const edits = useListEdits(s.startedAt);
   // The batches sent were unlocked at Send.
   const all = false;
@@ -77,7 +82,7 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
   const gone = new Set(edits.removed);
   const marked = scopeRows(sc)
     .filter((r) => !gone.has(r.id))
-    .map((r) => ({ ...r, open: isOpen(r, edits, all) || sentIds.has(r.id), shown: shownName(r, fixes) }));
+    .map((r) => ({ ...r, open: isOpen(r, edits, all) || sentIds.has(r.id), shown: r.name }));
   const unlocked = marked.filter((r) => r.open).length;
   const lockedCount = marked.length - unlocked;
   const term = q.trim().toLowerCase();
@@ -140,7 +145,6 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
           : `Hotels in ${sc.short} with an email address. Every email is unlocked.`
       }
     >
-      <NameNote s={s} />
       <div className="flex flex-col gap-4">
         {/* A search only where scanning by eye stops working. */}
         {marked.length > PAGE_SIZES[1] && (
@@ -183,7 +187,6 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
             <TableBody>
               {shown.length ? (
                 shown.map((r, i) => {
-                  const email = r.open ? leadEmail(r) : undefined;
                   return (
                     <TableRow key={r.id} className={ROW_IN} style={rowDelay(i)}>
                       {canPick && (
@@ -191,13 +194,15 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
                           {!r.open && <Checkbox aria-label={`Select ${r.shown}`} checked={picked.has(r.id)} onCheckedChange={(v) => pick([r.id], v === true)} />}
                         </TableCell>
                       )}
-                      <TableCell className="truncate" title={r.shown}>
-                        {r.shown}
+                      {/* The agent tidies registry names on its own (designer 2026-12-02: the user's goal is replies, not
+                          data clean-up); the registry's own spelling stays one hover away. */}
+                      <TableCell>
+                        <Hint label={r.registry && r.registry !== r.shown ? `In the registry: ${r.registry}` : undefined}>
+                          <span>{r.shown}</span>
+                        </Hint>
                       </TableCell>
-                      <TableCell className="truncate" title={r.city}>
-                        {r.city}
-                      </TableCell>
-                      <TableCell className="truncate" title={email}>
+                      <TableCell>{r.city}</TableCell>
+                      <TableCell>
                         <EmailCell r={r} open={r.open} />
                       </TableCell>
                     </TableRow>
@@ -254,71 +259,6 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
   );
 }
 
-/**
- * The agent's name tidy as one note (boss 2026-12-02; was a red/green diff table with a checkbox per row and Apply):
- * the cleaner names are used by default, "Keep registry names" undoes it, and the names sit behind a fold as a plain
- * two-column table. Fixed once sending starts.
- */
-function NameNote({ s }: { s: RunState }) {
-  const fx = useNameFixes(s.startedAt);
-  const [open, setOpen] = useState(false);
-  const k = NAME_FIXES.length;
-  if (!k) return null;
-  const sent = !!listBusy(s);
-  const tidy = fx.status === "applied";
-  const names = `${k} hotel ${k === 1 ? "name" : "names"}`;
-  return (
-    <Callout title={`${names} in the registry look messy.`}>
-      <p>
-        {tidy
-          ? sent
-            ? "I used the cleaner names in your emails."
-            : "I'll use the cleaner names in your emails."
-          : sent
-            ? "Your emails used the registry names as written."
-            : "Your emails will use the registry names as written."}{" "}
-        {!listBusy(s) && (
-          <Button variant="link" className={QUIET_LINK} onClick={tidy ? fx.dismiss : fx.apply}>
-            {tidy ? "Keep registry names" : "Use the cleaner names"}
-          </Button>
-        )}
-      </p>
-      <Collapsible open={open} onOpenChange={setOpen} className="mt-2 flex flex-col gap-3">
-        <CollapsibleTrigger asChild>
-          <Button variant="link" className={cn(QUIET_LINK, "gap-1 self-start no-underline hover:underline")}>
-            {open ? "Hide the names" : `Show the ${k} names`}
-            <ChevronDownIcon aria-hidden data-icon="inline-end" className={cn("transition-transform", open && "rotate-180")} />
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className={cn(DOC_TABLE_FRAME, "bg-background")}>
-            <Table aria-label="Hotel names" className={DOC_TABLE}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>In the registry</TableHead>
-                  <TableHead>In your emails</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {NAME_FIXES.map((f) => (
-                  <TableRow key={f.id}>
-                    <TableCell className="max-w-0 truncate" title={f.from}>
-                      {f.from}
-                    </TableCell>
-                    <TableCell className="max-w-0 truncate" title={f.to}>
-                      {f.to}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </Callout>
-  );
-}
-
 // ---------- the emails ----------
 
 function EmailsDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
@@ -328,10 +268,14 @@ function EmailsDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
   const raw = emailList(s, { raw: true });
   const flow = true;
   const states = list.map((_, i) => (i === 0 ? day1State(s) : followState(s)));
-  // A node picked in the flowchart: marked and scrolled to.
+  // A node picked in the flowchart: marked, scrolled to and opened for editing (designer 2026-12-02: the chart is where
+  // the emails get edited too), unless it has already gone out.
+  const locked = s.step !== "review" && campaignStatus(s).status !== "draft" ? [0] : [];
   const [selected, setSelected] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
   const pick = (i: number) => {
     setSelected(i);
+    if (!locked.includes(i)) setEditing(i);
     document.getElementById(`seq-step-${i}`)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   };
   return (
@@ -349,7 +293,7 @@ function EmailsDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
         onReplace={(i, body) => saveEmailEdit(s.startedAt, raw[i].day, raw[i].body, body)}
       >
         {(body) => (
-          <div className="rounded-xl border px-6">
+          <div className="rounded-xl border border-border/70 px-6">
             <SequenceSteps
               list={list}
               states={flow ? undefined : states}
@@ -357,7 +301,9 @@ function EmailsDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
               selected={selected}
               body={body}
               // Email 1 can't change once it has gone out (it can again for the next batch's review).
-              locked={s.step !== "review" && campaignStatus(s).status !== "draft" ? [0] : []}
+              locked={locked}
+              editing={editing}
+              onEditingChange={setEditing}
               onSave={(i, subject, text) => saveEmailEdit(s.startedAt, raw[i].day, raw[i].body, text, { base: raw[i].subject, value: subject })}
             />
           </div>
@@ -385,7 +331,7 @@ function CampaignDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
   ];
   return (
     <ModalPage pill={pill} title={CAMPAIGN_NAME} description={`The campaign behind your emails, to hotels in ${sc.short}.`}>
-      <dl className="flex flex-col divide-y rounded-xl border">
+      <dl className="flex flex-col divide-y divide-border/70 rounded-xl border border-border/70">
         {fields.map(([k, v]) => (
           <div key={k} className="grid grid-cols-[10rem_minmax(0,1fr)] gap-4 px-4 py-3.5">
             <dt className="text-muted-foreground">{k}</dt>
@@ -413,9 +359,7 @@ function CampaignDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
                   <TableCell>
                     Step {i + 1} · {e.day}
                   </TableCell>
-                  <TableCell className="max-w-72 truncate" title={e.subject}>
-                    {e.subject}
-                  </TableCell>
+                  <TableCell>{e.subject}</TableCell>
                   <TableCell>{e.who}</TableCell>
                   {sent && <TableCell className="tabular-nums">{i === 0 ? n(x.sent) : null}</TableCell>}
                   {sent && <TableCell>{i === 0 && <RateValue kind="open" part={x.opened} whole={x.delivered} />}</TableCell>}
@@ -494,8 +438,7 @@ function resultRows(s: RunState, name: (r: ListRow) => string): ResultRow[] {
 function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) {
   const { s } = run;
   const x = stats(s);
-  const fixes = useNameFixes(s.startedAt);
-  const rows = resultRows(s, (r) => shownName(r, fixes));
+  const rows = resultRows(s, (r) => r.name);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<ResultFilter>("all");
   const [sort, setSort] = useState<Sort<ResultSort>>(null);
@@ -518,7 +461,7 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
   const to = FIRST_REPLY.from.split(",")[0];
   return (
     <ModalPage pill={pill} title={pill} description={`Email 1 went to ${n(x.sent)} hotels. Here is what they did.`}>
-      <KpiStrip>
+      <KpiStrip className="divide-border/70 rounded-xl border-border/70">
         <KpiStripItem label="Sent" value={n(x.sent)} note="hotels" />
         <KpiStripItem label="Delivered" {...rateKpi("delivery", x.delivered, x.sent)} />
         <KpiStripItem label="Opened" {...rateKpi("open", x.opened, x.delivered)} />
@@ -529,26 +472,27 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
       <DocSection title="Replies">
         {resultsIn(s) ? (
           <>
-            <article aria-label={`Reply from ${FIRST_REPLY.company}`} className="flex flex-col gap-2 rounded-xl border p-5">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <p className="min-w-0 flex-1">
-                  <span className="font-semibold">{FIRST_REPLY.company}</span>
-                  <span className="text-muted-foreground">
-                    {" "}
-                    · {FIRST_REPLY.from} · {FIRST_REPLY.after}
+            {/* What the customer said leads (designer 2026-12-02): their words at reading size, then one muted line of
+                who and when; the only thing that stands out besides is the action, while there's one to take. */}
+            <article aria-label={`Reply from ${FIRST_REPLY.company}`} className="flex items-start gap-4 rounded-xl border border-border/70 p-5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <p className="text-base text-pretty">{FIRST_REPLY.text}</p>
+                <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-subtle-foreground">
+                  <span>
+                    {to} · {FIRST_REPLY.company} · {FIRST_REPLY.after}
                   </span>
+                  {s.replySent && (
+                    <span className="inline-flex items-center gap-1">
+                      · <CheckIcon aria-hidden className="size-3.5" /> Replied
+                    </span>
+                  )}
                 </p>
-                {s.replySent ? (
-                  <span className="text-muted-foreground">You replied</span>
-                ) : (
-                  !s.replyDraft && (
-                    <Button variant="outline" size="sm" onClick={run.reviewReply}>
-                      Review reply
-                    </Button>
-                  )
-                )}
               </div>
-              <p>{FIRST_REPLY.text}</p>
+              {!s.replySent && !s.replyDraft && (
+                <Button size="sm" className="shrink-0" onClick={run.reviewReply}>
+                  Review reply
+                </Button>
+              )}
             </article>
             {s.replyDraft && (
               <Callout title={s.replySent ? `Your reply to ${to}` : `Draft reply to ${to}`}>
@@ -572,7 +516,7 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
                 <InputGroupInput
                   aria-label="Search recipients"
                   placeholder="Search hotels or emails"
-                  className="text-base"
+                  className="text-[15px] md:text-[15px]"
                   value={q}
                   onChange={(e) => {
                     setQ(e.target.value);
@@ -584,6 +528,8 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
             {/* Five outcomes: one Select with counts (PATTERNS 9.1 "Bộ lọc gọn", 9.7). */}
             <FilterSelect
               label="Filter by what they did"
+              // Same height, radius and text size as the search beside it (designer 2026-12-02: they didn't match).
+              className="h-10! w-52 rounded-lg! pl-3 text-[15px]"
               chips={chips}
               value={f}
               onChange={(v) => {
@@ -607,14 +553,10 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
                 {shown.length ? (
                   shown.map((r, i) => (
                     <TableRow key={r.id} className={ROW_IN} style={rowDelay(i)}>
-                      <TableCell className="truncate" title={r.name}>
-                        {r.name}
-                      </TableCell>
-                      <TableCell className="truncate tabular-nums" title={r.email}>
-                        {r.email}
-                      </TableCell>
+                      <TableCell>{r.name}</TableCell>
+                      <TableCell className="tabular-nums">{r.email}</TableCell>
                       <TableCell>{statusLabel(OUTCOME[r.outcome].status)}</TableCell>
-                      <TableCell className="truncate">{r.replied ? FIRST_REPLY.after : null}</TableCell>
+                      <TableCell>{r.replied ? FIRST_REPLY.after : null}</TableCell>
                     </TableRow>
                   ))
                 ) : (

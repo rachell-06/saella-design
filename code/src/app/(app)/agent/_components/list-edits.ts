@@ -6,7 +6,7 @@ import { type ListRow, type Scope, listRows } from "@/lib/mock/agent-run";
 // What the user did to the found list by hand, from the list view's selection (detail-panel.tsx): rows unlocked (paid
 // at once through the credits store). `removed` stays for rows taken off the list (the list view no longer offers it,
 // boss 2026-12-02: one action; the counts and the thread's preview still honour it). Kept outside the run state, like
-// name-fixes.ts, so the list view, the list card and the run's numbers read the same answer; keyed by the run (its start
+// email-edits.ts, so the list view, the list card and the run's numbers read the same answer; keyed by the run (its start
 // time), so a new run starts with the whole list again. The run's counts read it through `listCounts`: unlockCost (what
 // the agent's "Unlock all" still charges), recipients (who the campaign goes to). The list view stops unlocking once
 // sending has started, so those counts never move under a send.

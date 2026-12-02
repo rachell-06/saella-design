@@ -63,7 +63,8 @@ Những chỗ bản mới **cố ý khác** app thật (Repo). Đọc Repo gặp
 
 ### Nền tảng
 - **Hiệu ứng vào trang** (người dùng chốt 2026-12-01: trang hiện ra ngay lập tức, thiếu chuyển tiếp): mỗi lần vào trang, các khối hiện dần và trượt lên 6px lần lượt, dòng bảng theo sau; xong trong ~0.5s, tắt khi giảm chuyển động; không áp cho `/agent` (DESIGN.md §7).
-- **Viền ô nhập và nút outline nhạt như Studio Admin** (người dùng chốt 2026-12-01): `--input` #879393 → #d9dedb (tối: white 15%); bỏ mức 3:1 của WCAG 1.4.11 cho viền, focus cam 2px giữ nguyên. Riêng ô tick giữ viền đậm hơn (`muted-foreground/50`) để vẫn thấy rõ.
+- **Viền ô nhập và nút outline nhạt như Studio Admin** (người dùng chốt 2026-12-01): `--input` #879393 → #d9dedb (tối: white 15%); bỏ mức 3:1 của WCAG 1.4.11 cho viền, focus cam 2px giữ nguyên (ô nhập: xem dòng dưới). Riêng ô tick giữ viền đậm hơn (`muted-foreground/50`) để vẫn thấy rõ.
+- **Viền focus ô nhập mảnh lại: 1px cam, không quầng** (designer 2026-12-02): ô nhập chữ (Input, Textarea, InputGroup, Select, DatePicker, MultiSelect, TreeSelect, TagInput) khi focus chỉ đổi viền 1px sang cam, bỏ vòng 2px; lỗi là viền đỏ 1px, không quầng. Nút, link, tab, ô tick giữ vòng cam 2px (WCAG 2.4.7).
 - antd 5 → shadcn/ui + Tailwind 4, chỉ dùng token Saella, style kế thừa LP (DESIGN.md mục 1, 3–4).
 - Thêm dark mode: mặc định light, đổi Light / Dark / System ở menu tài khoản (DESIGN.md 4.4).
 - Nhiều kiểu hiện giờ → mọi giờ theo múi giờ workspace, mặc định GMT+7, một bộ format chung (PATTERNS 9.8, 9.13).

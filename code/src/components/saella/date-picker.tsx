@@ -60,7 +60,7 @@ export function DatePicker({
           variant="outline"
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
-          className={cn("justify-start font-normal", !value && "text-subtle-foreground", className)}
+          className={cn("justify-start font-normal focus-visible:ring-0", !value && "text-subtle-foreground", className)}
         >
           <CalendarIcon data-icon="inline-start" />
           {label(value) ?? placeholder}
@@ -137,7 +137,7 @@ export function DateRangePicker({
           id={id}
           variant="outline"
           aria-label={ariaLabel}
-          className={cn("justify-start font-normal", !value?.from && "text-subtle-foreground", className)}
+          className={cn("justify-start font-normal focus-visible:ring-0", !value?.from && "text-subtle-foreground", className)}
         >
           <CalendarIcon data-icon="inline-start" />
           {text}

@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { CheckIcon, ChevronRightIcon, type LucideIcon, PenLineIcon, PlayIcon, SearchIcon, SendIcon, UnplugIcon } from "lucide-react";
+import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { type Entry, type RunState, WORK_VERB, type WorkKey, liveLabel, workPhases, workTime, workTools } from "./run-model";
+import { type Entry, type RunState, WORK_VERB, type WorkKey, batchSize, liveLabel, n, sentBefore, workPhases, workTime, workTools } from "./run-model";
 
 // The agent's work in the thread, as Grok Bot shows its thinking (designer 2026-12-02): while it runs, a muted header
 // "Working for 4s" and the live steps under it, one row each; once done it folds to one muted line "Worked for 14s ›"
@@ -17,7 +18,7 @@ type Work = Extract<Entry, { t: "work" }>;
 const WORK_ICON: Record<WorkKey, LucideIcon> = { find: SearchIcon, write: PenLineIcon, send: SendIcon };
 
 const workIsLive = (e: Work, s: RunState) => !e.result && s.work === e.key;
-const doneLabel = (e: Work) => `${WORK_VERB[e.key]} for ${workTime((e.doneAt ?? e.at ?? 0) - (e.at ?? 0))}`;
+const doneLabel = (e: Work) => (e.key === "send" ? "Sent email 1" : `${WORK_VERB[e.key]} for ${workTime((e.doneAt ?? e.at ?? 0) - (e.at ?? 0))}`);
 /** A turn's pieces of work in one: "Searched for 8s" for one, "Worked for 12s" from the first start to the last end. */
 const groupLabel = (es: Work[]) => {
   if (es.length === 1) return doneLabel(es[0]);
@@ -34,6 +35,39 @@ function useElapsed(at: number | undefined, on: boolean) {
     return () => window.clearInterval(id);
   }, [on]);
   return workTime(Math.max(0, now - (at ?? now)));
+}
+
+/** Minutes the real send would take per email (paced sending; the mock runs it in seconds). */
+const MIN_PER_EMAIL = 0.6;
+
+/** The send in progress, as one quiet line (designer 2026-12-02: simpler): "Sending · 20 of 50 · ~18 min" in the work
+ *  line's grey, a short thin bar after it; why it's slow on hover. */
+function SendProgress({ s }: { s: RunState }) {
+  const total = batchSize(s);
+  const done = Math.min(total, Math.max(0, s.sent - sentBefore(s)));
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  const left = Math.max(1, Math.round((total - done) * MIN_PER_EMAIL));
+  const paused = s.stopped || !!s.halt;
+  return (
+    <Hint label="Paced to protect your sender reputation. You can leave this page; I'll tell you when it's done.">
+    <div role="status" aria-live="polite" tabIndex={0} className="flex min-h-7 w-fit items-center gap-3 rounded-sm text-sm text-subtle-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <span className={cn(!paused && "shimmer motion-reduce:shimmer-none")}>
+        {paused ? "Paused" : "Sending"} · {n(done)} of {n(total)}
+        {!paused && ` · ~${left} min`}
+      </span>
+      <div
+        role="progressbar"
+        aria-label="Emails sent"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={done}
+        className="h-1 w-24 overflow-hidden rounded-full bg-muted"
+      >
+        <div className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+    </Hint>
+  );
 }
 
 /**
@@ -57,6 +91,10 @@ export function WorkLog({ es, s, onResume }: { es: Work[]; s: RunState; onResume
       ))}
     </div>
   );
+
+  // Sending takes long for real (paced to protect the sender's reputation): a progress line instead of the steps
+  // (designer 2026-12-02), so the user sees how far along it is and that they needn't wait here.
+  if (live && e.key === "send" && !broke) return <SendProgress s={s} />;
 
   if (live)
     return (
@@ -109,7 +147,7 @@ function WorkSteps({ e, s }: { e: Work; s: RunState }) {
   const count = live && e.key !== "write" ? liveLabel(s).count : undefined;
   const Icon = WORK_ICON[e.key];
   const sources = e.key === "find" ? workTools(s, e.key).length : 0;
-  const tag = (i: number) => (sources > 0 && i === 0 ? <span className="ml-1.5 text-xs text-subtle-foreground">{sources} sources</span> : null);
+  const tag = (i: number) => (sources > 0 && i === 0 ? <span className="text-subtle-foreground"> · {sources} sources</span> : null);
   const rows: React.ReactNode[] = done.map((p, i) => (
     <>
       <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />

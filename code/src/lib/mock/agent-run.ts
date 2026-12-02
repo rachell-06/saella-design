@@ -18,10 +18,10 @@ export const TASK_TITLE = "Email hotels about the new tiles";
 export const CAMPAIGN_NAME = "New tile collection – central hotels";
 export const SEND_WINDOW = "Weekdays 9:00 AM–5:00 PM GMT+7";
 
-/** What the campaign is for, measured in replies (storyboard 2026-12-02: replies, not hotels found). */
-export const GOAL = { replies: 5, weeks: 2 };
 /** When each batch goes out (NOW is Tue, Oct 27 2026, constants.ts): the first one, then the next batch a week on. */
 export const SEND_AT = ["Tue 8:30", "Mon 8:30"] as const;
+/** When the outreach chat starts, for the time row at its top (a time row opens a chat and every gap of an hour or more). */
+export const CHAT_START = "Tue 8:12";
 export const TIME_ZONE = "GMT+7";
 /** The rhythm the plan proposes: 3 emails over 8 days, each follow-up only to those who haven't replied. */
 export const RHYTHM = "3 emails over 8 days, stops when they reply";
@@ -51,7 +51,7 @@ export const STARRED: Record<ScopeKey, number> = { dn: 86, central: 204 };
 
 /** One company the registry search returns. `email`: free = already unlocked, lock = costs 1 credit, none = no email.
  *  `registry`: the name as the registry holds it, when it would read oddly in an email (legal form, all caps): the agent
- *  uses `name` instead (name-fixes.ts). */
+ *  uses `name` on its own, the registry's spelling only on hover in the list (designer 2026-12-02). */
 export type LeadRow = { name: string; city: string; email: "free" | "lock" | "none"; registry?: string };
 
 export const LEAD_ROWS: LeadRow[] = [
@@ -272,9 +272,10 @@ export type Alternative = { text: string; href: string };
 
 /**
  * What the agent can't do yet (boss feedback 2026-11-26: answer with an alternative, never pretend). Matched on the
- * typed words, first rule wins; deterministic for the mock. Backend: the agent's tool list decides this.
+ * typed words, first rule wins; deterministic for the mock. Backend: the agent's tool list decides this. `answer`: an
+ * off-topic question the agent answers in its own words (rich text, rich-text.tsx) instead of "I can't … yet".
  */
-export const OUT_OF_SCOPE: { match: RegExp; what: string; alternatives: Alternative[] }[] = [
+export const OUT_OF_SCOPE: { match: RegExp; what: string; answer?: string; alternatives: Alternative[] }[] = [
   {
     match: /\b(tiktok|instagram|facebook|linkedin|youtube|threads|pinterest|douyin|social media|social post)\b/i,
     what: "post on social networks from this chat",
@@ -287,6 +288,20 @@ export const OUT_OF_SCOPE: { match: RegExp; what: string; alternatives: Alternat
     alternatives: [{ text: "Write it as an email template", href: "/templates" }],
   },
   { match: /\b(phone call|call them|cold call|sms|text message|whatsapp|zalo)\b/i, what: "call or text people", alternatives: [] },
+  {
+    match: /\b(best time|what time|which day|when (should|to) (i )?send)\b/i,
+    what: "advise on send times",
+    answer:
+      "**Midweek mornings work best: Tuesday to Thursday, 9 to 11 in the reader's time zone.**\n\n" +
+      "## Why\n" +
+      "- **Midweek** — Monday inboxes are full, and Friday emails wait until next week.\n" +
+      "- **Morning** — managers clear their inbox before the day fills up.\n" +
+      "- **Follow-ups** — 3 to 4 days apart, at the same time of day.\n\n" +
+      "## In Saella\n" +
+      `- **Send window** — ${SEND_WINDOW}.\n\n` +
+      "Want to start with one of these?",
+    alternatives: [],
+  },
 ];
 
 /** Always-true rows that fill up the list to at least two. */

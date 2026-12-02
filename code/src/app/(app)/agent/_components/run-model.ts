@@ -8,6 +8,7 @@ import {
   NEXT_BATCH,
   OUT_OF_SCOPE,
   SCOPES,
+  SEND_AT,
   SEND_LIMIT,
   STARRED,
   TASK_TITLE,
@@ -20,7 +21,7 @@ import type { AgentFilters, CleanFix } from "@/lib/mock/lead-agent";
 import type { Contact } from "@/lib/mock/contacts";
 import { type Brief, isTiles } from "./brief";
 import type { LeadsSession } from "./leads-session";
-import type { AnswerLink, AnswerTable, PageFollow, PageSession } from "./page-answers";
+import type { AnswerDoc, AnswerLink, AnswerTable, PageFollow, PageSession } from "./page-answers";
 import { listCounts, scopeRows } from "./list-edits";
 
 // The scripted run behind /agent: plain state plus pure helpers, so the screen only renders and the hook only ticks.
@@ -58,16 +59,18 @@ export type Entry =
   /** An answered choice: the user's bubble, plain text like a typed message. */
   | { id: number; t: "picked"; text: string; at?: number }
   /** The agent's words; `at` is when it said them (the hover row's "2 min ago"). Paragraphs split on a blank line. */
-  | { id: number; t: "say"; text: string; undo?: Edit; undone?: boolean; points?: Points; at?: number }
+  // `rich`: a free-form answer (a page answer), drawn with bold, headings and bullets (rich-text.tsx).
+  | { id: number; t: "say"; text: string; rich?: boolean; undo?: Edit; undone?: boolean; points?: Points; at?: number }
   /** `result` is set once the work is done: the one line that stays. `at` / `doneAt` time the folded "Searched for 7s". */
   | { id: number; t: "work"; key: WorkKey; result?: string; at?: number; doneAt?: number }
-  /** The Plan card of step 2: `ok` once approved, `changed` when a newer plan replaced it. */
-  | { id: number; t: "plan"; outcome?: "ok" | "changed"; at?: number }
+  /** The Plan card of step 2: `ok` once approved, `changed` when a newer plan replaced it; `edit` keeps the plan as it
+   *  was decided, so its collapsed box reads the same after a later change. */
+  | { id: number; t: "plan"; outcome?: "ok" | "changed"; edit?: PlanEdit; at?: number }
   /** The review of email 1 before batch `batch` goes out (step 3), `sent` once approved. */
   | { id: number; t: "review"; batch: number; outcome?: "sent"; at?: number }
   /** An update of step 4, with its small time label ("Tue 17:00"). `lead` is the bold start of an action message;
    *  `details` links the results; `reply` carries the Review reply button. */
-  | { id: number; t: "update"; tone: UpdateTone; time: string; text: string; lead?: string; details?: boolean; reply?: boolean; at?: number }
+  | { id: number; t: "update"; tone: UpdateTone; time: string; text: string; lead?: string; details?: boolean; reply?: boolean; email?: { step: number; meta: string }; at?: number }
   /** The reply the agent drafted, opened from "Review reply". */
   | { id: number; t: "reply"; at?: number }
   /** The next batch, offered at the end of step 5. */
@@ -94,7 +97,7 @@ export type Entry =
       at?: number;
     }
   // ---- a page answer's card (page-answers.ts): a small table and/or the way to the page ----
-  | { id: number; t: "pageCard"; table?: AnswerTable; link?: AnswerLink; at?: number }
+  | { id: number; t: "pageCard"; table?: AnswerTable; doc?: AnswerDoc; link?: AnswerLink; at?: number }
   /** The answer's follow-ups (Gemini): shown on the latest answer only; a proposal's question stays once answered. */
   | ({ id: number; t: "pageFollow"; at?: number } & PageFollow);
 
@@ -238,9 +241,8 @@ export function stats(s: RunState) {
   const delivered = sent - bounced;
   return { sent, bounced, delivered, opened: Math.round(delivered * 0.67), clicked: Math.round(delivered * 0.13), replied: s.replies };
 }
-/** Something has gone out: the results exist, and the goal tracker shows. */
+/** Something has gone out: the results exist. */
 export const resultsIn = (s: RunState) => s.sizes.length > 0;
-export const campaignOn = (s: RunState) => resultsIn(s) || s.work === "send";
 
 // ---------- the plan (step 2) ----------
 
@@ -400,11 +402,13 @@ export function workPhases(s: RunState, key: WorkKey): { phases: string[]; at: n
 
 // ---------- the review (step 3) ----------
 
-/** The bubble above the review card: email 1 as its first recipient gets it. */
+/** The bubble above the review's buttons says all the user needs (designer 2026-12-02): who, that each one is
+ *  personal, when it goes. The email itself is a click away (Preview, the modal). */
 export function reviewSay(s: RunState) {
-  const first = batchRows(s)[0]?.name ?? "the first hotel";
-  if (s.batch > 1) return `Email 1 for the next ${n(batchSize(s))} is ready, with subject line B. This is exactly what ${first} will get. Flip through to check others.`;
-  return `Email 1 is ready. This is exactly what ${first} will get. Flip through to check others.`;
+  const at = SEND_AT[Math.min(s.batch, SEND_AT.length) - 1];
+  const who = `${n(batchSize(s))} ${target(s)}`;
+  if (s.batch > 1) return `Email 1 for the next ${who} is ready, with subject line B. It goes out ${at}.`;
+  return `Email 1 is ready for ${who}, each with its own name and contact. It goes out ${at}.`;
 }
 
 /** Writing is done: the review of email 1 for the batch, the only gate before sending. */
@@ -413,7 +417,7 @@ export const toReview = (s: RunState): RunState =>
 
 // ---------- the updates (step 4) and the next batch (step 5) ----------
 
-const update = (s: RunState, tone: UpdateTone, time: string, text: string, more: { lead?: string; details?: boolean; reply?: boolean } = {}) =>
+const update = (s: RunState, tone: UpdateTone, time: string, text: string, more: { lead?: string; details?: boolean; reply?: boolean; email?: { step: number; meta: string } } = {}) =>
   push(s, { t: "update", tone, time, text, ...more });
 
 /** The first update's numbers, in one sentence each: sent, opened, bounced (and that the agent took them off). */
@@ -460,14 +464,24 @@ function script(s: RunState): ((st: RunState) => RunState)[] {
         lead: `${FIRST_REPLY.company} replied`,
         reply: true,
       }),
+    // Each follow-up that goes out says so with its box, so the email it sent can be read again (designer 2026-12-02).
     (st) => {
       const x = stats(st);
+      const to = x.delivered - x.opened;
       return update(
         { ...st, replies: 1 + MORE_REPLIES.length },
         "info",
         "Fri 9:00",
-        `Email 2 went to the ${n(x.delivered - x.opened)} that hadn't opened. ${MORE_REPLIES.length} more replies came in, from ${MORE_REPLIES.join(" and ")}. They're in your inbox.`
+        `Email 2 went to the ${n(to)} that hadn't opened. ${MORE_REPLIES.length} more replies came in, from ${MORE_REPLIES.join(" and ")}. They're in your inbox.`,
+        { email: { step: 2, meta: `${n(to)} ${target(st)} · Fri 9:00` } }
       );
+    },
+    (st) => {
+      const x = stats(st);
+      const to = Math.max(0, x.opened - st.replies);
+      return update(st, "info", "Mon 9:00", `Email 3 went to the ${n(to)} that opened but haven't replied yet.`, {
+        email: { step: 3, meta: `${n(to)} ${target(st)} · Mon 9:00` },
+      });
     },
     (st) => push({ ...st, step: "wrap" }, { t: "say", text: wrapSay(st) }, { t: "next" }),
   ];
@@ -530,7 +544,8 @@ export function outOfScopeReply(s: RunState, rule: (typeof OUT_OF_SCOPE)[number]
   const now: AltRow[] = !s.job ? [{ kind: "job", text: "Email hotels in Da Nang and Nha Trang about the new tiles" }] : [];
   const rows: AltRow[] = [...rule.alternatives.map((a) => ({ kind: "link" as const, ...a })), ...now];
   for (const a of FALLBACK_ALTERNATIVES) if (rows.length < 2 && !rows.some((r) => r.kind === "link" && r.href === a.href)) rows.push({ kind: "link", ...a });
-  return { text: `Sorry, I can't ${rule.what} yet. Here's what I can do instead. Would one of these help?`, rows: rows.slice(0, 3) };
+  // Rich text (rich-text.tsx): a bold lead, then the closing question in regular weight.
+  return { text: rule.answer ?? `**I can't ${rule.what} yet.**\n\nHere's what I can do instead. Would one of these help?`, rows: rows.slice(0, 3) };
 }
 
 export type { ScopeKey };

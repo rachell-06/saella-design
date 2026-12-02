@@ -1,13 +1,24 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { MailIcon } from "lucide-react";
 import { StatusBadge } from "@/components/saella/status-badge";
 import { Badge } from "@/components/ui/badge";
+import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { campaignStatus, emailList } from "./result-cards";
+import { saveEmailWho, useEmailEdits } from "./email-edits";
 import { type RunState, batchSize, n, resultsIn } from "./run-model";
+
+/** Who a follow-up can go to: what the campaign can measure about each recipient. */
+const CONDITIONS = ["Didn't open email 1", "Opened, didn't reply", "Clicked, didn't reply", "Didn't reply yet"];
 
 // The 3-email sequence as a flowchart, after Beautiful UI's Flowchart (MIT): the emails are nodes on a dotted canvas,
 // joined by measured curves. It branches the way the sequence really works: Day 1 goes to every hotel; Day 4 only to
@@ -28,7 +39,6 @@ export function followState(s: RunState): React.ReactNode {
   return <Badge variant="secondary">{resultsIn(s) ? "Goes out on its own" : "After email 1"}</Badge>;
 }
 
-const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 
 
 type NodeId = "d1" | "c4" | "c8" | "d4" | "d8";
@@ -49,9 +59,10 @@ export function SequenceFlow({
   s: RunState;
   /** The step picked (lit path, ring). */
   selected?: number | null;
-  /** A node was clicked. */
+  /** A node was clicked: it opens that email for editing. */
   onSelect: (step: number) => void;
 }) {
+  useEmailEdits(s.startedAt);
   const list = emailList(s);
   const canvas = useRef<HTMLDivElement>(null);
   const nodes = useRef(new Map<NodeId, HTMLElement>());
@@ -95,9 +106,10 @@ export function SequenceFlow({
   const step = (i: number, id: NodeId) => {
     const e = list[i];
     const day = i === 0 ? null : i === 1 ? 4 : 8;
-    // Who it reaches and when: email 1 to the batch, the follow-ups by what each hotel did with it.
-    const meta = day === null ? `To ${n(batchSize(s, Math.max(1, s.batch)))} hotels` : `${e.wait} days later`;
-    const state = day === null ? day1State(s) : followState(s);
+    // Three levels (designer 2026-12-02): which email and when (bold, the day at the right), its subject (muted), and
+    // only once email 1 has gone out, a green "Sent". No icon tiles, no "Waiting for your OK" / "After email 1" badges.
+    const when = day === null ? `Day 1 · ${n(batchSize(s, Math.max(1, s.batch)))} hotels` : `Day ${day}`;
+    const sent = day === null && resultsIn(s);
     const on = selected === i;
     return (
       <Button
@@ -116,29 +128,50 @@ export function SequenceFlow({
           on && "border-foreground/40 ring-1 ring-foreground/40"
         )}
       >
-        <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground">
-          <MailIcon className="size-4" />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-          <span className="font-medium">{day === null ? "Email 1" : `Email ${i + 1} · Day ${day}`}</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1 text-[15px]">
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="font-semibold">Email {i + 1}</span>
+            <span className="shrink-0 text-sm text-subtle-foreground tabular-nums">{when}</span>
+          </span>
           <span className="truncate text-muted-foreground">{e.subject}</span>
-          {(meta || state) && (
-            <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground tabular-nums">
-              {meta && <span>{meta}</span>}
-              {state}
-            </span>
-          )}
+          {sent && <span className="text-sm font-medium text-success-soft-foreground">Sent</span>}
         </span>
       </Button>
     );
   };
 
-  const cond = (id: NodeId, text: string) => (
-    <span
-      ref={ref(id)}
-      className="relative inline-flex h-7 max-w-full items-center gap-1 justify-self-center truncate rounded-full border bg-card px-2.5 text-sm text-muted-foreground"
-    >
-      If <span className="truncate font-medium text-foreground">{text}</span>
+  // The condition sits on the line as quiet text (no chip), the line passing behind its background; a click opens the
+  // conditions the follow-up can have (designer 2026-12-02: editable here too). Measurable ones only, no free text.
+  const cond = (id: NodeId, step: number, text: string) => (
+    <span ref={ref(id)} className="relative max-w-full justify-self-center">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="group/cond h-7 max-w-full gap-1 bg-background px-2 text-sm font-normal text-subtle-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground"
+            aria-label={`Email ${step + 1} goes to: ${text}. Change`}
+          >
+            <span className="truncate">{text}</span>
+            <ChevronDownIcon aria-hidden className="size-3.5 opacity-0 transition-opacity group-hover/cond:opacity-100 group-data-[state=open]/cond:opacity-100" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="center" className="min-w-56">
+          {/* Hierarchy by colour (designer 2026-12-02): the current condition in full ink with the brand check; the
+              others muted until hovered. No label above them. */}
+          <DropdownMenuRadioGroup value={text} onValueChange={(v) => saveEmailWho(s.startedAt, list[step].day, v)}>
+            {CONDITIONS.map((c) => (
+              <DropdownMenuRadioItem
+                key={c}
+                value={c}
+                className="text-muted-foreground focus:text-foreground data-[state=checked]:font-medium data-[state=checked]:text-foreground [&_svg]:text-primary"
+              >
+                {c}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </span>
   );
 
@@ -147,7 +180,8 @@ export function SequenceFlow({
       ref={canvas}
       role="group"
       aria-label="How the emails go out"
-      className="relative overflow-hidden rounded-lg border bg-background bg-[radial-gradient(var(--border)_1px,transparent_1.25px)] bg-size-[18px_18px] bg-center px-6 py-6"
+      // The dotted canvas says this is a working area (designer 2026-12-02): the emails can be edited from here.
+      className="relative overflow-hidden rounded-xl border bg-background bg-[radial-gradient(var(--border)_1px,transparent_1.25px)] bg-size-[18px_18px] bg-center px-6 py-6"
     >
       <svg aria-hidden className="pointer-events-none absolute inset-0 size-full">
         {paths.map((p) => (
@@ -164,8 +198,8 @@ export function SequenceFlow({
       <div className="relative mx-auto grid max-w-2xl grid-cols-2 items-start gap-x-6 gap-y-6">
         {/* More room under Day 1, where the curves branch. */}
         <div className="col-span-2 mb-8 w-[calc(50%-0.75rem)] justify-self-center">{step(0, "d1")}</div>
-        {cond("c4", lower(list[1].who))}
-        {cond("c8", lower(list[2].who))}
+        {cond("c4", 1, list[1].who)}
+        {cond("c8", 2, list[2].who)}
         {step(1, "d4")}
         {step(2, "d8")}
       </div>

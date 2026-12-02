@@ -27,9 +27,19 @@ export type PageRef = { key: PageKey; name: string; batchId?: string; search?: s
 /** `asked`: the questions answered and actions taken in this chat, so the follow-ups never offer them again. */
 export type PageSession = { page: PageRef; title: string; asked: string[] };
 
-/** A small table in the answer card. A cell is text, or a rate with its count in grey ("12.2% (93)", PATTERNS 9.7). */
+/** A small table in the answer card. A cell is text, or a rate with its count in grey ("12.2% (93)", PATTERNS 9.7).
+ *  `noun`: what a row is, for the compact box of a long table ("12 campaigns"). */
 export type AnswerCell = string | { text: string; count?: string; muted?: boolean };
-export type AnswerTable = { title: string; meta?: string; columns: string[]; rows: AnswerCell[][] };
+export type AnswerTable = { title: string; meta?: string; noun?: string; columns: string[]; rows: AnswerCell[][] };
+/**
+ * An answer too long for the chat, as a document in the result modal (PATTERNS 9.19 "Trả lời tự do"): sections with an
+ * H2, rich text (rich-text.tsx), a table, and H3 parts. The chat keeps the summary and one compact box.
+ */
+export type AnswerDoc = {
+  title: string;
+  description: string;
+  sections: { title: string; text?: string; table?: AnswerTable; parts?: { title: string; text: string }[] }[];
+};
 export type AnswerLink = { label: string; href: string };
 
 /**
@@ -41,7 +51,7 @@ export type FollowItem = { key: string; text: string; reply?: { say: string; lin
 /** confirm: one proposal as a question and a "Yes" chip; actions: 2–3 rows; explore: 2 related questions as cards. */
 export type PageFollow = { form: "confirm" | "actions" | "explore"; lead: string; items: FollowItem[] };
 
-type Answer = { say: string; table?: AnswerTable; link?: AnswerLink; card?: NewEntry; follow?: PageFollow };
+type Answer = { say: string; table?: AnswerTable; doc?: AnswerDoc; link?: AnswerLink; card?: NewEntry; follow?: PageFollow };
 type Question = { key: string; text: string };
 
 const ask = (key: string, text: string): FollowItem => ({ key, text });
@@ -192,7 +202,7 @@ function overview(key: string): Answer {
     const before = sum(
       sentIn(cs, { ...span, since: new Date(new Date(span.since).getTime() - 7 * 86_400_000).toISOString(), until: span.since })
     ).sends;
-    const change = before > 0 ? ` That's ${t.sends >= before ? "up" : "down"} from ${b(before)} the week before.` : "";
+    const change = before > 0 ? ` That's ${t.sends >= before ? "up" : "down"} from ${n(before)} the week before.` : "";
     const rows = groupBy(list, "campaign", cs, archived);
     const lead = rows.toSorted((a, c) => c.totals.replies - a.totals.replies || c.totals.sends - a.totals.sends)[0];
     return {
@@ -207,10 +217,15 @@ function overview(key: string): Answer {
           href: "/overview?window=7&view=template",
         })
       ),
-      say: `In the last 7 days you sent ${b(t.sends)} emails in ${b(many(t.batches, "batch", "batches"))}. Of the ${b(t.delivered)} delivered, ${b(pct(t.opens, t.delivered) ?? "–")} were opened and ${b(many(t.replies, "reply", "replies"))} came back (${b(pct(t.replies, t.delivered) ?? "–")}).${change}`,
+      // Rich text (rich-text.tsx): a bold lead, then the numbers as bold-term bullets.
+      say:
+        `**You sent ${n(t.sends)} emails in ${many(t.batches, "batch", "batches")} over the last 7 days.**${change}\n\n` +
+        `- **Opened** — ${pct(t.opens, t.delivered) ?? "–"} of the ${n(t.delivered)} delivered\n` +
+        `- **Replied** — ${many(t.replies, "person", "people")} (${pct(t.replies, t.delivered) ?? "–"})`,
       table: {
         title: "Last 7 days by campaign",
         meta: "Rates of delivered",
+        noun: "campaigns",
         columns: ["Campaign", "Sent", "Open", "Reply"],
         rows: rows.map((r) => [r.name, n(r.totals.sends), rateCell(r.totals.opens, r.totals.delivered), rateCell(r.totals.replies, r.totals.delivered)]),
       },
@@ -244,8 +259,9 @@ function overview(key: string): Answer {
     };
   }
   // What needs my attention: what Overview and the reports would flag, most actionable first.
-  // Each item with the one thing to do about it, as an action row (the screen that does it).
-  const items: { what: string; detail: string; say: string; act: FollowItem }[] = [];
+  // Each item with the one thing to do about it, as an action row (the screen that does it); `group` is its section in
+  // the document a long answer opens.
+  const items: { group: string; what: string; detail: string; say: string; act: FollowItem }[] = [];
   const meetBy = list
     .map((x) => ({ x, k: withReplies(x, recipientRows(x)).filter((r) => r.reply?.intent === "meet").length }))
     .filter((m) => m.k > 0)
@@ -254,8 +270,9 @@ function overview(key: string): Answer {
   if (meet) {
     const { x, k } = meetBy[0];
     items.push({
-      what: "Replies to answer",
-      detail: `${many(meet, "person", "people")} willing to meet`,
+      group: "Replies to answer",
+      what: "Willing to meet",
+      detail: `${many(meet, "person", "people")} asked to meet; the most in ${batchTitle(x)} (${n(k)}).`,
       say: `${b(meet)} ${meet === 1 ? "person wants" : "people want"} to meet`,
       act: go(`meet:${x.id}`, `See the ${many(k, "person", "people")} who want to meet in ${batchTitle(x)}`, `Here's ${b(batchTitle(x))}'s report, filtered to the ${b(k)} willing to meet. Reply while it's fresh.`, {
         label: "See them",
@@ -266,6 +283,7 @@ function overview(key: string): Answer {
   const sending = allBatches().filter((x) => x.status === "sending" || x.status === "paused" || x.status === "failed");
   for (const x of sending)
     items.push({
+      group: "Sends to check",
       what: batchTitle(x),
       detail: x.status === "sending" ? `Still sending · ${n(x.sent)} of ${n(x.recipients)} sent` : x.status === "paused" ? "Paused" : "Failed",
       say: x.status === "sending" ? `${b(batchTitle(x))} is still sending (${b(x.sent)} of ${b(x.recipients)})` : `${b(batchTitle(x))} is ${x.status}`,
@@ -276,6 +294,7 @@ function overview(key: string): Answer {
     const rt = r.totals.sends >= LOW ? r.totals.bounces / r.totals.sends : 0;
     if (rt >= 0.05)
       items.push({
+        group: "High bounces",
         what: r.name,
         detail: `Bounce ${pct(r.totals.bounces, r.totals.sends)} (${n(r.totals.bounces)} of ${n(r.totals.sends)} sent)`,
         say: `${b(r.name)} bounces ${b(pct(r.totals.bounces, r.totals.sends)!)}`,
@@ -284,6 +303,7 @@ function overview(key: string): Answer {
   }
   for (const c of cs.filter((c) => onBoard(c) && campaignStatus(c) === "active" && c.templates.length === 0))
     items.push({
+      group: "Campaigns with no email",
       what: c.name,
       detail: "Active, no email yet",
       say: `${b(c.name)} has no email yet`,
@@ -294,9 +314,21 @@ function overview(key: string): Answer {
     });
   if (items.length === 0) return { say: "Nothing needs you right now: no replies waiting, no send stuck and bounces are low.", link: { label: "Open Overview", href: "/overview" } };
   const lead = items.length <= 5 ? NUMBER_WORD[items.length] : n(items.length);
+  const groups = [...new Set(items.map((i) => i.group))];
+  // A short list stays a table in the chat; a long one is a document, one section per kind, in the result modal.
+  const long = items.length > 4 || groups.length >= 3;
   return {
-    say: `${lead} ${items.length === 1 ? "thing needs" : "things need"} a look. ${listWords(items.slice(0, 2).map((i) => i.say))}${items.length > 2 ? "; the rest is below" : ""}.`,
-    table: { title: "Needs a look", meta: "Last 30 days", columns: ["What", "Why"], rows: items.map((i) => [i.what, i.detail]) },
+    say: `**${lead} ${items.length === 1 ? "thing needs" : "things need"} a look.** ${listWords(items.slice(0, 2).map((i) => i.say.replaceAll("**", "")))}${items.length > 2 ? "; the rest is below" : ""}.`,
+    ...(long
+      ? {
+          doc: {
+            title: "Needs a look",
+            description: `${lead} things from the last 30 days, the most urgent first.`,
+            sections: groups.map((g) => ({ title: g, parts: items.filter((i) => i.group === g).map((i) => ({ title: i.what, text: i.detail })) })),
+          },
+          link: { label: "Open Overview", href: "/overview" },
+        }
+      : { table: { title: "Needs a look", meta: "Last 30 days", columns: ["What", "Why"], rows: items.map((i) => [i.what, i.detail]) } }),
     follow: actions("How would you like to handle these?", ...items.slice(0, 3).map((i) => i.act)),
   };
 }
@@ -322,10 +354,11 @@ function campaigns(key: string): Answer {
         ask("opens", one ? `How does ${most.name} compare on opens?` : `How do the ${n(act.length)} compare on open rate?`),
         ask("followup", one ? `Does ${most.name} need a follow-up?` : `Do any of the ${n(act.length)} need a follow-up?`)
       ),
-      say: `You have ${b(act.length)} active ${act.length === 1 ? "campaign" : "campaigns"}.${mt.recipients > 0 ? ` ${b(most.name)} has sent the most: ${b(mt.recipients)} emails.` : ""}`,
+      say: `**You have ${many(act.length, "active campaign")}.**${mt.recipients > 0 ? ` ${most.name} has sent the most: ${n(mt.recipients)} emails.` : ""}`,
       table: {
-        title: `${many(act.length, "active campaign")}`,
+        title: "Active campaigns",
         meta: "Rates of delivered",
+        noun: "campaigns",
         columns: ["Campaign", "Templates", "Sent", "Open"],
         rows: act.map((c) => {
           const t = totals(c);
@@ -363,6 +396,7 @@ function campaigns(key: string): Answer {
       table: {
         title: "Open rate by campaign",
         meta: `${many(sent.length, "campaign")} that sent · rates of delivered`,
+        noun: "campaigns",
         columns: ["Campaign", "Open", "Delivered"],
         rows: [...judged, ...sent.filter((x) => x.t.delivered < LOW)].map((x) => [x.c.name, rateCell(x.t.opens, x.t.delivered), n(x.t.delivered)]),
       },
@@ -395,6 +429,7 @@ function campaigns(key: string): Answer {
     table: {
       title: "First emails with no follow-up",
       meta: "Active campaigns",
+      noun: "emails",
       columns: ["Campaign", "Email", "Opened"],
       rows: need.map((x) => [x.c.name, x.t.name, rateCell(x.t.opens, x.t.delivered)]),
     },
@@ -430,6 +465,7 @@ function report(page: PageRef, key: string): Answer {
       table: {
         title: "This send",
         meta: "Delivered and bounce of sent · the rest of delivered",
+        noun: "results",
         columns: ["Result", "Rate"],
         rows: [
           ["Delivered", rateCell(m.delivered, x.sent)],
@@ -456,8 +492,9 @@ function report(page: PageRef, key: string): Answer {
       say: `${b(meet.length)} ${meet.length === 1 ? "person is" : "people are"} willing to meet, out of ${b(many(m.replies, "reply", "replies"))}. Reply while it's fresh.`,
       table: {
         title: `Willing to meet · ${n(meet.length)}`,
+        noun: "people",
         columns: ["Name", "Company"],
-        rows: meet.slice(0, 5).map((r) => [r.name, r.company]),
+        rows: meet.map((r) => [r.name, r.company]),
       },
       link: { label: `See all ${n(meet.length)}`, href: `${base}?tab=recipients&event=replied&intent=meet` },
     };
@@ -474,8 +511,9 @@ function report(page: PageRef, key: string): Answer {
     table: {
       title: "Bounces by domain",
       meta: "Bounce of sent to that domain",
+      noun: "domains",
       columns: ["Domain", "Bounced"],
-      rows: doms.slice(0, 5).map((d) => [d.domain, rateCell(d.bounced, d.sends)]),
+      rows: doms.map((d) => [d.domain, rateCell(d.bounced, d.sends)]),
     },
     link: { label: "See who bounced", href: `${base}?tab=recipients&event=bounced` },
   };
@@ -490,6 +528,7 @@ function templates(key: string): Answer {
       say: `${b(unused.length)} ${unused.length === 1 ? "template has" : "templates have"} never been sent: ${listWords(unused.slice(0, 3).map((t) => b(t.name)))}.`,
       table: {
         title: "Never sent",
+        noun: "templates",
         columns: ["Template", "Campaign", "Status"],
         rows: unused.map((t) => [t.name, t.campaignName, t.status === "active" ? "Active" : "Inactive"]),
       },
@@ -519,6 +558,7 @@ function templates(key: string): Answer {
   const table: AnswerTable = {
     title: key === "opens" ? "Open rate by template" : "Reply rate by template",
     meta: "Rates of delivered",
+    noun: "templates",
     columns: ["Template", key === "opens" ? "Open" : "Reply", "Delivered"],
     rows: [...judged, ...few].map((t) => [t.name, rateCell(part(t), t.delivered), n(t.delivered)]),
   };
@@ -526,7 +566,7 @@ function templates(key: string): Answer {
   if (key === "opens")
     return {
       say: `${b(hi.name)} opens best: ${b(pct(hi.opens, hi.delivered)!)} of ${b(hi.delivered)} delivered.${lo && lo !== hi ? ` ${b(lo.name)} is lowest at ${b(pct(lo.opens, lo.delivered)!)}.` : ""}${fewNote}`,
-      table: { ...table, rows: table.rows.slice(0, 5) },
+      table,
       link: { label: `Open ${hi.name}`, href: `/templates/${hi.id}` },
       follow: hi.status === "active" ? confirm(`Want to send ${b(hi.name)} to a new batch?`, sendAgain(hi, "")) : undefined,
     };
@@ -607,8 +647,9 @@ function leads(page: PageRef, key: string): Answer {
             : `${b(fresh.length)} of your ${b(rows.length)} unlocked companies haven't been emailed yet.`,
         table: {
           title: `Not emailed yet · ${n(fresh.length)}`,
+          noun: "companies",
           columns: ["Company", "Email"],
-          rows: fresh.slice(0, 4).map((c) => [c.name, c.email ?? ""]),
+          rows: fresh.map((c) => [c.name, c.email ?? ""]),
         },
       };
     }
@@ -619,8 +660,9 @@ function leads(page: PageRef, key: string): Answer {
   const table: AnswerTable = {
     title: "By industry",
     meta: `${many(rows.length, "company", "companies")} listed`,
+    noun: "industries",
     columns: ["Industry", "Companies", "With email"],
-    rows: inds.slice(0, 5).map(([code, k]) => [isicLabel(code), n(k), n(emailIn(code))]),
+    rows: inds.map(([code, k]) => [isicLabel(code), n(k), n(emailIn(code))]),
   };
   const top3 = inds.slice(0, 3).map(([code, k]) => `${b(isicLabel(code))} (${b(k)})`);
   if (page.key === "find")
@@ -640,7 +682,7 @@ function leads(page: PageRef, key: string): Answer {
   const [topCountry] = tally(rows.map((c) => c.country));
   return {
     say: `You have ${b(rows.length)} unlocked ${rows.length === 1 ? "company" : "companies"} here, ${b(topCountry[1])} in ${b(countryLabel(topCountry[0]))}. Most are ${listWords(top3)}.`,
-    table: { ...table, columns: ["Industry", "Companies"], rows: inds.slice(0, 5).map(([code, k]) => [isicLabel(code), n(k)]) },
+    table: { ...table, columns: ["Industry", "Companies"], rows: inds.map(([code, k]) => [isicLabel(code), n(k)]) },
     follow: explore(
       "To explore your unlocked companies further:",
       ask("notEmailed", `Which of the ${n(rows.length)} haven't been emailed?`),
@@ -672,7 +714,7 @@ function upload(key: string): Answer {
     const label: Record<string, string> = { bad_format: "Not a usable address", no_mailbox: "Mailbox doesn't exist", low_quality: "Refused after failures", complained: "Marked as spam", bounced: "Bounced", flagged: "Flagged by you" };
     return {
       say: `Every contact has an email, but ${b(s.do_not_send)} of ${b(book.length)} can't be emailed (Do not send); they're left out when you send. Another ${b(s.caution)} are Send with caution: they still get emails but may bounce.`,
-      table: { title: `Do not send · ${n(s.do_not_send)}`, columns: ["Why", "Contacts"], rows: why.map(([r, k]) => [label[r] ?? r, n(k)]) },
+      table: { title: `Do not send · ${n(s.do_not_send)}`, noun: "reasons", columns: ["Why", "Contacts"], rows: why.map(([r, k]) => [label[r] ?? r, n(k)]) },
       // New batch on Self-upload (`?source=contacts`) leaves Do not send out by itself.
       follow: confirm(
         `Want to start a batch for the ${b(book.length - s.do_not_send)} who can be emailed?`,
@@ -695,8 +737,9 @@ function upload(key: string): Answer {
     say: `${b(dupes.length)} ${dupes.length === 1 ? "email is" : "emails are"} saved more than once, ${b(many(extra, "extra contact"))} in all. Batches send to each address once, so no one gets the email twice.`,
     table: {
       title: `Saved more than once · ${n(dupes.length)}`,
+      noun: "emails",
       columns: ["Email", "Saved as"],
-      rows: dupes.slice(0, 4).map(([email, cs]) => [email, cs.map((c) => `${c.firstName} ${c.lastName}`.trim() || c.company).join(" · ")]),
+      rows: dupes.map(([email, cs]) => [email, cs.map((c) => `${c.firstName} ${c.lastName}`.trim() || c.company).join(" · ")]),
     },
   };
 }
@@ -728,9 +771,9 @@ function offered(page: PageRef, asked: string[], f?: PageFollow): PageFollow | n
 function answerInto(s: RunState, page: PageRef, key: string, reply?: Answer): RunState {
   const a = reply ?? answerPage(page, key);
   const asked = [...new Set([...(s.page?.asked ?? []), key])];
-  const entries: NewEntry[] = [{ t: "say", text: a.say }];
+  const entries: NewEntry[] = [{ t: "say", text: a.say, rich: true }];
   if (a.card) entries.push(a.card);
-  else if (a.table || a.link) entries.push({ t: "pageCard", table: a.table, link: a.link });
+  else if (a.table || a.doc || a.link) entries.push({ t: "pageCard", table: a.table, doc: a.doc, link: a.link });
   const follow = offered(page, asked, a.follow);
   if (follow) entries.push({ t: "pageFollow", ...follow });
   return push(s.page ? { ...s, page: { ...s.page, asked } } : s, ...entries);
@@ -747,7 +790,7 @@ export function startPage(page: PageRef, key: string): RunState {
 export function pageFollow(s: RunState, item: FollowItem): RunState {
   // An /agent job's what-next (run-model nextSteps): no page to answer about, only the action's own reply.
   if (!s.page)
-    return item.reply ? push(s, { t: "user", text: item.text }, { t: "say", text: item.reply.say }, { t: "pageCard", link: item.reply.link }) : s;
+    return item.reply ? push(s, { t: "user", text: item.text }, { t: "say", text: item.reply.say, rich: true }, { t: "pageCard", link: item.reply.link }) : s;
   return answerInto(push(s, { t: "user", text: item.text }), s.page.page, item.key, item.reply);
 }
 
@@ -767,7 +810,7 @@ export function pageText(s: RunState, text: string): RunState {
   const follow = offered(page, s.page.asked);
   return push(
     s,
-    { t: "say", text: `I can only answer from what ${page.name} shows for now, or you can start a new task to find companies or set up a campaign.` },
+    { t: "say", text: `I can only answer from what ${page.name} shows for now, or you can start a new task to find companies or set up a campaign.`, rich: true },
     ...(follow ? [{ t: "pageFollow" as const, ...follow }] : [])
   );
 }

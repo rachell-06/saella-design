@@ -936,7 +936,7 @@ export function PostBuilder({ campaignId, postId }: { campaignId: number; postId
           <LockIcon className="size-3.5 text-primary-soft-foreground" aria-label="Locked" />
         )}
       </p>
-      <div className="flex flex-col rounded-lg border focus-within:ring-2 focus-within:ring-ring">
+      <div className="flex flex-col rounded-lg border focus-within:border-ring">
         <Textarea
           aria-label="Post text"
           value={actSlot.text}

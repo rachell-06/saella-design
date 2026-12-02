@@ -86,12 +86,19 @@ export function AgentWorkspace() {
           >
             {/* Same header as the dock (designer 2026-11-27): the agent's face, the task, then History (the task list) and
                 New task. Expand and Close only exist in the dock; this is already the full view. */}
-            <header className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-2">
-              {showTasks}
-              {/* The title opens every chat, as in the dock (ChatSwitcher). */}
-              <h1 className="flex min-w-0 flex-1">
-                <ChatSwitcher run={run} fallback="New task" onAllChats={() => setTasksOpen(true)} />
+            {/* Grok's header (designer 2026-12-02): no rule under it; the chat's title floats centred as a pill (it opens
+                every chat, ChatSwitcher); the task list at the left, New task at the right. */}
+            <header className="grid h-12 shrink-0 grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-2">
+              <div className="flex items-center">{showTasks}</div>
+              <h1 className="flex min-w-0 justify-center">
+                <ChatSwitcher
+                  run={run}
+                  fallback="New task"
+                  onAllChats={() => setTasksOpen(true)}
+                  className="h-8 max-w-[min(28rem,60vw)] rounded-full border bg-background px-3 font-normal shadow-xs hover:bg-muted"
+                />
               </h1>
+              <div className="flex items-center justify-end">
               {/* No Working / Stopped badge here (designer 2026-12-02): the work line in the thread already says it. */}
               {(s.job || past) && (
                 <Hint label="New task">
@@ -108,6 +115,7 @@ export function AgentWorkspace() {
                   </Button>
                 </Hint>
               )}
+              </div>
             </header>
             {past ? (
               <PastThread key={run.viewing} run={run} column={COLUMN} />

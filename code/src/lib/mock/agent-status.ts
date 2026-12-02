@@ -125,7 +125,8 @@ export function useDockPrefill() {
 // One at a time: another Open replaces it, × or Esc closes it. Works the same from /agent and from the dock on any
 // page. Module state like the dock.
 
-export type AgentDetail = "list" | "emails" | "campaign" | "results";
+/** An object of the run, or `answer:<entry id>`: a page answer too long for the chat, as a document (page-cards.tsx). */
+export type AgentDetail = "list" | "emails" | "campaign" | "results" | `answer:${number}`;
 let detail: AgentDetail | null = null;
 
 function setDetail(next: AgentDetail | null) {

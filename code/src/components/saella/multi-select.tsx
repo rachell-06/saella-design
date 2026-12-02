@@ -99,7 +99,7 @@ export function MultiSelect({
           id={id}
           variant="outline"
           role="combobox"
-          className={cn("w-full justify-between font-normal", value.length === 0 && "text-subtle-foreground", className)}
+          className={cn("w-full justify-between font-normal focus-visible:ring-0", value.length === 0 && "text-subtle-foreground", className)}
         >
           <span ref={boxRef} className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
             {/* Hidden copies to measure each pick ("name, ") and the badge; never seen or read. */}

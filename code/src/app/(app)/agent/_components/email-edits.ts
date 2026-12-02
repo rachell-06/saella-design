@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 
 // Rewrites the user accepted from the selection toolbar on the emails (result modal, selection-actions.tsx): a part of
 // an email replaced by the agent's proposal. Kept outside the run state (which only edits follow-ups when they're
-// approved, EmailEdit), like name-fixes.ts: the panel and the thread's card read the same answer; keyed by the run (its
+// approved, EmailEdit), like list-edits.ts: the panel and the thread's card read the same answer; keyed by the run (its
 // start time), so a new run starts clean. Each edit holds the body it was made on: when the run changes that email
 // again ("Make the emails shorter", an edited follow-up), the edit no longer applies and the new text shows.
 // Backend: saved to the campaign's email like any edit in the editor.
@@ -44,6 +44,20 @@ export function saveEmailEdit(run: number, day: string, base: string, body: stri
   if (body === base && !("subject" in subj)) delete edits[day];
   else edits[day] = { base, body, ...subj };
   store = { run, edits };
+  subs.forEach((f) => f());
+}
+
+/** Who a follow-up goes to, picked on the flowchart's line (designer 2026-12-02), by email day. */
+let conds: { run: number; who: Readonly<Record<string, string>> } = { run: 0, who: {} };
+
+/** A follow-up's condition with the user's pick, if any. */
+export function editedWho(run: number, day: string, who: string) {
+  return (conds.run === run && conds.who[day]) || who;
+}
+
+export function saveEmailWho(run: number, day: string, who: string) {
+  conds = { run, who: { ...(conds.run === run ? conds.who : {}), [day]: who } };
+  store = { ...store };
   subs.forEach((f) => f());
 }
 
