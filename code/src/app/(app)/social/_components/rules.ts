@@ -38,10 +38,12 @@ type NetworkRules = {
   mixMedia: boolean;
   maxVideoSeconds?: number;
   aspect?: [number, number];
+  /** Most hashtags one post takes (Instagram 30, Meta content publishing). */
+  maxHashtags?: number;
 };
 export const NETWORK_RULES: Record<SocialNetwork, NetworkRules> = {
   facebook: { maxText: 63206, textOnly: true, maxImages: 10, video: true, mixMedia: false },
-  instagram: { maxText: 2200, textOnly: false, maxImages: 10, video: true, mixMedia: true, maxVideoSeconds: 900, aspect: [0.8, 1.91] },
+  instagram: { maxText: 2200, textOnly: false, maxImages: 10, video: true, mixMedia: true, maxVideoSeconds: 900, aspect: [0.8, 1.91], maxHashtags: 30 },
   threads: { maxText: 500, textOnly: true, maxImages: 20, video: true, mixMedia: true, maxVideoSeconds: 300 },
   linkedin: { maxText: 3000, textOnly: true, maxImages: 20, video: false, mixMedia: false },
   tiktok: { maxText: 2200, textOnly: false, maxImages: 0, video: true, videoOnly: true, mixMedia: false, maxVideoSeconds: 600 },
@@ -67,6 +69,8 @@ export function checkPost(n: SocialNetwork, text: string, media: SocialMedia[]):
   const len = textLength(text);
   if (!text.trim() && media.length === 0) out.push({ level: "error", text: "Write something or add a photo" });
   if (len > r.maxText) out.push({ level: "error", text: `${b}: the text is ${len.toLocaleString("en-US")} characters, the limit is ${r.maxText.toLocaleString("en-US")}` });
+  const tags = text.match(/(^|\s)#\w/g)?.length ?? 0;
+  if (r.maxHashtags && tags > r.maxHashtags) out.push({ level: "error", text: `${b} takes up to ${r.maxHashtags} hashtags` });
   if (r.videoOnly) {
     if (images.length > 0) out.push({ level: "error", text: `${b} photo posts are not supported yet. Use one video` });
     else if (videos.length === 0) out.push({ level: "error", text: `${b} needs a video` });
@@ -105,11 +109,15 @@ export const TARGET_STATUS: Record<SocialTarget["status"], { status: Status; lab
   cancelled: { status: "failed", label: "Failed" },
 };
 
-/** The page note shown after its word: being sent, held by the network's posting limit, sent to TikTok drafts, removed
- *  by the network, cancelled. Null when the word says it all. */
+/** A page on its way that only needs time: being sent, or accepted and not shown by the network yet. Shown as a small
+ *  moving mark, never as words (PRD-12 global rules, EC-SOC-04); screen readers hear "publishing". */
+export const isMoving = (t: Pick<SocialTarget, "status" | "issue">) => t.status === "publishing" || (t.status === "published" && t.issue === "pending_network");
+
+/** The page note shown after its word: held by the network, sent to TikTok drafts, removed by the network, cancelled.
+ *  Null when the word (and the moving mark) says it all. */
 export function pageNote(t: Pick<SocialTarget, "network" | "status" | "issue" | "tiktokDraft">) {
-  if (t.status === "publishing") return "Publishing…";
   if (t.status === "queued" && t.issue === "rate_limited") return `Delayed by ${brand(t.network)}'s posting limit`;
+  if (t.status === "queued" && t.issue === "provider_down") return `${brand(t.network)} is down. It goes when it's back`;
   if (t.status === "published" && t.tiktokDraft) return "In TikTok drafts";
   if (t.status === "removed") return `Removed by ${brand(t.network)}`;
   if (t.status === "cancelled") return "Cancelled";
@@ -128,6 +136,8 @@ export function failNote(t: Pick<SocialTarget, "network" | "issue">) {
   if (t.issue === "reconnect") return `${b} needs reconnecting`;
   if (t.issue === "no_permission") return `No permission on ${b}`;
   if (t.issue === "timeout") return `${b} didn't respond`;
+  if (t.issue === "tiktok_creators" || t.issue === "tiktok_daily") return "TikTok's daily limit";
+  if (t.issue === "tiktok_drafts") return "TikTok drafts are full";
   return `${b} turned it down`;
 }
 
@@ -137,7 +147,7 @@ export function issueText(t: SocialTarget): string | null {
   const b = brand(t.network);
   if (t.status === "removed") return `Removed by ${b}.`;
   if (t.status === "cancelled") return "Cancelled.";
-  if (t.status === "publishing") return "Publishing…";
+  if (t.status === "publishing") return t.network === "tiktok" ? "TikTok may take a few minutes to process." : null;
   if (t.tiktokDraft && t.status === "published") return "In TikTok drafts. Finish and post it in the TikTok app.";
   switch (t.issue) {
     case "reconnect":
@@ -147,7 +157,15 @@ export function issueText(t: SocialTarget): string | null {
     case "rate_limited":
       return `Delayed by ${b}'s posting limit. Goes out on the next try.`;
     case "pending_network":
-      return `Published. Waiting for ${b} to confirm.`;
+      return null;
+    case "provider_down":
+      return `${b} is down right now. It goes out when it's back.`;
+    case "tiktok_creators":
+      return "TikTok's daily limit is reached. Try again tomorrow.";
+    case "tiktok_daily":
+      return "This account hit TikTok's daily post limit. Try again tomorrow.";
+    case "tiktok_drafts":
+      return "Your TikTok drafts are full for today. Post some in TikTok first.";
     case "timeout":
       return `${b} didn't respond. Nothing was posted.`;
     default:

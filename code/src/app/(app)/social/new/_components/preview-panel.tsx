@@ -5,17 +5,19 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Hint } from "@/components/saella/hint";
 import type { SocialAccount, SocialNetwork } from "@/lib/mock/social";
 import { useFocusReturn } from "@/lib/use-focus-return";
+import { SCROLL_STICKY_SIDE } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
 import type { Adapted, Problem } from "../../_components/adapt";
 import { NetworkIcon } from "../../_components/network-icon";
 import { PostPreview, type PreviewMedia } from "../../_components/post-preview";
 import { brand, NETWORK_RULES, textLength } from "../../_components/rules";
+import { NEW_TIKTOK, TiktokCard, type TiktokChoice } from "./tiktok-card";
 
 /** `check`: Saella cut some of the words to fit this network and the user hasn't kept or edited it yet. `drafts`: every
  *  page of this network goes to TikTok drafts, so only the video goes (no caption to preview, check or edit). */
@@ -40,6 +42,10 @@ export function PreviewPanel({
   onAccept,
   tiktokDrafts,
   onTiktokDraft,
+  tiktok,
+  onTiktok,
+  tried,
+  aiMade,
   when = "Just now",
 }: {
   rows: NetworkRow[];
@@ -59,6 +65,13 @@ export function PreviewPanel({
   /** TikTok pages set to "Send to TikTok drafts" instead of posting (PRD-12 AC-SOC-P-09), by account id. */
   tiktokDrafts: readonly number[];
   onTiktokDraft: (accountId: number, drafts: boolean) => void;
+  /** Each TikTok page's choices on its TikTok card (AC-SOC-P-11), by account id. */
+  tiktok: Readonly<Record<number, TiktokChoice>>;
+  onTiktok: (accountId: number, c: TiktokChoice) => void;
+  /** A send was tried: the TikTok card says what's missing. */
+  tried: boolean;
+  /** The media is marked as made with AI: Instagram's preview shows its label (AC-SOC-P-06). */
+  aiMade: boolean;
   /** The time the previews show: when it goes out ("Tomorrow, 9:00 AM"), or "Just now" for Publish now (L7). */
   when?: string;
 }) {
@@ -67,7 +80,7 @@ export function PreviewPanel({
   const editRow = hasContent ? rows.find((r) => opened[r.n]) : undefined;
 
   return (
-    <aside aria-labelledby="np-preview" className="flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4 lg:sticky lg:top-4">
+    <aside aria-labelledby="np-preview" className={cn("flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4 lg:sticky lg:top-4", SCROLL_STICKY_SIDE)}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="np-preview" className="font-heading text-base font-medium">
           Preview
@@ -121,27 +134,19 @@ export function PreviewPanel({
             const notes = pending ? adapted.notes.filter((x) => x !== adapted.cut) : adapted.notes;
             return (
               <TabsContent key={n} value={n} className="flex flex-col gap-3">
-                {/* TikTok: post it, or send the video to the creator's TikTok drafts to finish in the app (AC-SOC-P-09).
-                    One choice per TikTok page; named only when there are several. */}
+                {/* TikTok: the TikTok card per page (AC-SOC-P-09/11): how to send, who can see it, what others may do
+                    with it, and the disclosure; read from the creator's own settings. */}
                 {n === "tiktok" &&
                   pages.map((a) => (
-                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-2">
-                      <span id={`np-how-${a.id}`} className="text-sm text-muted-foreground">
-                        How to send{pages.length > 1 && ` · ${a.name}`}
-                      </span>
-                      <ToggleGroup
-                        type="single"
-                        variant="outline"
-                        size="sm"
-                        spacing={1}
-                        aria-labelledby={`np-how-${a.id}`}
-                        value={tiktokDrafts.includes(a.id) ? "drafts" : "post"}
-                        onValueChange={(v) => v && onTiktokDraft(a.id, v === "drafts")}
-                      >
-                        <ToggleGroupItem value="post">Post</ToggleGroupItem>
-                        <ToggleGroupItem value="drafts">Send to TikTok drafts</ToggleGroupItem>
-                      </ToggleGroup>
-                    </div>
+                    <TiktokCard
+                      key={a.id}
+                      account={a}
+                      drafts={tiktokDrafts.includes(a.id)}
+                      onDrafts={(on) => onTiktokDraft(a.id, on)}
+                      choice={tiktok[a.id] ?? NEW_TIKTOK}
+                      onChange={(c) => onTiktok(a.id, c)}
+                      showErrors={tried}
+                    />
                   ))}
                 {problems.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 text-sm text-destructive-soft-foreground">
@@ -155,10 +160,10 @@ export function PreviewPanel({
                           {p.add === "video" ? "Add video" : "Add photo"}
                         </Button>
                       ))}
-                    {problems.some((p) => p.fix === "shorten the text") && (
+                    {problems.some((p) => p.fix === "shorten the text" || p.fix === "edit the text") && (
                       <Button variant="outline" size="sm" onClick={() => onOpened(n, true)}>
                         <PencilIcon data-icon="inline-start" />
-                        Shorten text
+                        {problems.some((p) => p.fix === "shorten the text") ? "Shorten text" : "Edit text"}
                       </Button>
                     )}
                   </div>
@@ -178,18 +183,29 @@ export function PreviewPanel({
                   </div>
                 )}
                 <div className="rounded-lg bg-muted/40 p-3">
-                  <PostPreview network={n} kind={pages[0].kind} name={pages[0].name} handle={pages[0].handle} text={final} media={adapted.media as PreviewMedia[]} ago={when} />
+                  <PostPreview
+                    network={n}
+                    kind={pages[0].kind}
+                    name={pages[0].name}
+                    handle={pages[0].handle}
+                    text={final}
+                    media={adapted.media as PreviewMedia[]}
+                    ago={when}
+                    aiLabel={aiMade && adapted.media.length > 0}
+                  />
                 </div>
-                {drafts ? (
-                  // No caption goes with a draft, so nothing to edit here (AC-SOC-P-09: "the card says so").
-                  <p className="text-sm text-muted-foreground">Only the video goes, without a caption. Finish and post it in the TikTok app.</p>
-                ) : (
+                {/* A draft has no caption to edit; its TikTok card says so (AC-SOC-P-09). */}
+                {!drafts && (
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                       {edited ? (
-                        <Button variant="link" className="h-auto border-0 p-0 text-sm" onClick={() => onOverride(n, null)}>
-                          Use Saella&apos;s version
-                        </Button>
+                        // Edited for this network only (AC-SOC-P-01): marked, with the way back.
+                        <>
+                          <Badge variant="secondary">Customised</Badge>
+                          <Button variant="link" className="h-auto border-0 p-0 text-sm" onClick={() => onOverride(n, null)}>
+                            Use Saella&apos;s version
+                          </Button>
+                        </>
                       ) : (
                         notes.length > 0 && (
                           <>

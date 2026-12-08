@@ -253,7 +253,7 @@ function WhereView({ d }: { d: SocialDraft }) {
         <DocSection title="Not this time">
           {table(others, (a) => {
             const b = blockedReason(a);
-            return b ? `${b.text} · ${b.fix} in Accounts` : d.dropped.includes(a.id) ? "You left it out" : d.why[a.id] || "Not picked";
+            return b ? (b.fix ? `${b.text} · ${b.fix} in Accounts` : b.text) : d.dropped.includes(a.id) ? "You left it out" : d.why[a.id] || "Not picked";
           })}
         </DocSection>
       )}

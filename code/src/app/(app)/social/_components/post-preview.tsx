@@ -42,6 +42,12 @@ const FOLD: Record<SocialNetwork, { chars: number; lines: number }> = {
   douyin: { chars: 90, lines: 2 },
 };
 const VERTICAL: SocialNetwork[] = ["tiktok", "youtube", "douyin"];
+/** The width each network's preview is drawn at (the max-w classes below), so what sits above a preview can line up
+ *  with it (designer 2026-12-08: the page's note sat wider than its preview). */
+export function previewWidth(network: SocialNetwork) {
+  if (VERTICAL.includes(network)) return 288;
+  return ({ instagram: 468, threads: 520, pinterest: 360, linkedin: 555 } as Partial<Record<SocialNetwork, number>>)[network] ?? 500;
+}
 
 function fold(text: string, chars: number, lines: number) {
   const ls = text.split("\n");
@@ -199,6 +205,7 @@ export function PostPreview({
   metrics,
   ago,
   kind,
+  aiLabel,
 }: {
   network: SocialNetwork;
   name: string;
@@ -211,6 +218,8 @@ export function PostPreview({
   ago?: string;
   /** The page's account kind: a LinkedIn member profile is round, a company page (default) square. */
   kind?: string | null;
+  /** Media marked as made with AI: Instagram shows its "AI info" label under the name (PRD-12 AC-SOC-P-06). */
+  aiLabel?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const slides = useCarousel(media.length);
@@ -286,7 +295,10 @@ export function PostPreview({
           <span className="rounded-full p-0.5 ring-2 ring-primary/70">
             <AccountAvatar name={name} size="default" />
           </span>
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{user}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-sm font-semibold">{user}</span>
+            {aiLabel && <span className="text-xs text-muted-foreground">AI info</span>}
+          </span>
           <EllipsisIcon className="size-5" aria-hidden />
         </div>
         {media.length ? (

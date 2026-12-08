@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table";
 import { type DataTableFeatures, dataTableFeatures } from "@/lib/data-table-features";
 import { cn } from "@/lib/utils";
+import { TablePager } from "./table-pager";
 
 // List table for Campaigns, Contacts, Companies (PATTERNS.md §9.1). Structure learned from Studio Admin's
 // customers table, rebuilt on Saella's Table/Checkbox/Select and tokens.
@@ -222,7 +223,23 @@ export function DataTable<TData extends RowData>({
       </div>
 
       {/* Paging only when the list is longer than a page (50; no Rows per page). */}
-      {!loading && data.length > pageSizeOptions[0] && (
+      {/* With several page sizes, the shared pager (Rows per page 20 / 50 / 100), as Posts, Templates and Find
+          companies (designer 2026-12-08). */}
+      {!loading && data.length > pageSizeOptions[0] && pageSizeOptions.length > 1 && (
+        <div className="flex justify-end">
+        <TablePager
+          id={`dt-${label.toLowerCase().replace(/\W+/g, "-")}`}
+          label={`${label} pages`}
+          pageIndex={pagination.pageIndex}
+          pageCount={Math.max(table.getPageCount(), 1)}
+          pageSize={pagination.pageSize}
+          sizes={pageSizeOptions}
+          onPage={(i) => table.setPageIndex(i)}
+          onSize={(s) => table.setPagination({ pageIndex: 0, pageSize: s })}
+        />
+        </div>
+      )}
+      {!loading && data.length > pageSizeOptions[0] && pageSizeOptions.length === 1 && (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
           <p className="text-muted-foreground tabular-nums">
             {selectable

@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  BanIcon,
   CalendarClockIcon,
   CalendarDaysIcon,
   CircleAlertIcon,
   CopyIcon,
   EllipsisIcon,
   FileTextIcon,
+  LayersIcon,
   ListIcon,
   PencilIcon,
   PlusIcon,
@@ -35,8 +37,9 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FilterChips, FilterMultiSelect, FilterPopover, FilterSelect, type FilterChip } from "@/components/saella/filter-popover";
+import { TablePager } from "@/components/saella/table-pager";
+import { Hint } from "@/components/saella/hint";
 import { StatusBadge } from "@/components/saella/status-badge";
-import { CURRENT_USER } from "@/lib/mock/constants";
 import { SUPPORTED_NETWORKS, type SocialNetwork, type SocialPost } from "@/lib/mock/social";
 import { socialActions, useSocial } from "@/lib/mock/social-store";
 import { cn } from "@/lib/utils";
@@ -45,10 +48,8 @@ import {
   asDayKey,
   dayKey,
   dayLabel,
-  failedOf,
   inFilter,
   NOW_MS,
-  personName,
   phaseOf,
   POST_FILTERS,
   postStatus,
@@ -58,12 +59,23 @@ import {
   type PostFilter,
 } from "./model";
 import { PageMarks } from "./page-marks";
-import { moveToDrafts, postActions, publishNow, retryFailed } from "./post-ops";
+import { cancelPost, postActions, publishNow, retryFailed } from "./post-ops";
 import { PostViewSheet } from "./post-view-sheet";
 import { ReconnectAlert } from "./reconnect-alert";
 import { ScheduleView, type CalendarMode } from "./schedule-view";
 import { brand, postName } from "./rules";
-import { MediaTile, NetworkNumbers } from "./shared";
+import { ScheduleAgainButton } from "./schedule-again";
+import { MediaTile, type MediaType, mediaTypeOf, MovingMark, NetworkNumbers } from "./shared";
+
+/** The Type filter's options (designer 2026-12-08). */
+const MEDIA_TYPES: { value: MediaType; label: string }[] = [
+  { value: "video", label: "Video" },
+  { value: "image", label: "Image" },
+  { value: "mixed", label: "Image + video" },
+  { value: "text", label: "Text" },
+];
+/** 10 posts a page by default (designer 2026-12-08: the list read too long), more on request. */
+const PAGE_SIZES = [10, 20, 50];
 
 type View = "list" | "schedule";
 /** Old links said ?tab= (before List / Schedule, 2026-12-07): each still lands on its Status filter. */
@@ -124,6 +136,9 @@ export function PostsScreen() {
   const colParam = Number(params.get("collection")) || null;
   const collection = colParam !== null && collections.some((c) => c.id === colParam) ? colParam : null;
   const highlight = Number(params.get("highlight")) || null;
+  // Media type filter (designer 2026-12-08): video, photos, both, or text only.
+  const typeParam = params.get("type");
+  const mediaType = MEDIA_TYPES.some((t) => t.value === typeParam) ? (typeParam as MediaType) : null;
   // The open post: ?post=, or ?view=<id> from links made before ?view= meant List / Schedule.
   const viewing = Number(params.get("post")) || Number(params.get("view")) || null;
 
@@ -210,11 +225,15 @@ export function PostsScreen() {
   }, [highlight]);
 
   const [deleting, setDeleting] = useState<SocialPost | null>(null);
+  // The list's page, kept per filter set: a new filter set reads as page 1.
+  const listKey = [statusParam, nets.join(), accs.join(), collection, mediaType].join("|");
+  const [page, setPage] = useState({ key: listKey, index: 0, size: PAGE_SIZES[0] });
 
   const matches = (p: SocialPost) =>
     (!nets.length || p.targets.some((t) => nets.includes(t.network))) &&
     (!accs.length || p.targets.some((t) => accs.includes(t.accountId))) &&
-    (collection === null || p.collectionId === collection);
+    (collection === null || p.collectionId === collection) &&
+    (mediaType === null || mediaTypeOf(p.media) === mediaType);
   const shown = posts.filter(matches);
   const counts = Object.fromEntries(POST_FILTERS.map((f) => [f.value, shown.filter((p) => inFilter(p, f.value)).length])) as Record<PostFilter, number>;
   // List and Schedule both show the posts left after every filter, status included.
@@ -238,8 +257,11 @@ export function PostsScreen() {
     ...(collection !== null
       ? [{ key: "col", label: "Collection", value: collections.find((c) => c.id === collection)?.name ?? "—", onRemove: () => setParams({ collection: null }) }]
       : []),
+    ...(mediaType
+      ? [{ key: "type", label: "Type", value: MEDIA_TYPES.find((t) => t.value === mediaType)!.label, onRemove: () => setParams({ type: null }) }]
+      : []),
   ];
-  const clearAll = () => setParams({ status: null, tab: null, net: null, acc: null, collection: null });
+  const clearAll = () => setParams({ status: null, tab: null, net: null, acc: null, collection: null, type: null });
   const pageLabel = (id: number) => {
     const a = accounts.find((x) => x.id === id)!;
     return `${a.name} (${brand(a.network)})`;
@@ -302,29 +324,29 @@ export function PostsScreen() {
     // A Status filter that already says the status doesn't repeat it on every row (PATTERNS.md §9.1): under Failed
     // none shows (the note on the second line says why).
     const filterLabel = filter ? { scheduled: "Scheduled", drafts: "Draft", published: "Published", failed: "Failed" }[filter] : null;
-    const failed = failedOf(p);
     const can = postActions(p);
-    const mine = p.createdBy === CURRENT_USER;
     const col = collections.find((c) => c.id === p.collectionId)?.name;
     // A TikTok draft gets no numbers (BR-RULE-SOC-27): its note says "In TikTok drafts" instead.
-    const live = p.targets.filter((x) => x.status === "published" && !x.tiktokDraft);
+    // A page the network later removed keeps its numbers (EC-SOC-12).
+    const live = p.targets.filter((x) => (x.status === "published" || x.status === "removed") && !x.tiktokDraft);
     const liveNets = SUPPORTED_NETWORKS.filter((n) => live.some((x) => x.network === n));
     const name = postName(p) || "Untitled post";
+    const type = mediaTypeOf(p.media);
     // Second line: the numbers once out (after the Failed note, "Published 2/3"), else who and which collection, or
     // why it failed.
-    const sub =
-      phaseOf(p) === "published" && liveNets.length ? (
-        <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          {status.note && <span>{status.note}</span>}
-          {liveNets.map((n) => (
-            <NetworkNumbers key={n} network={n} targets={live.filter((x) => x.network === n)} />
-          ))}
-        </span>
-      ) : (
-        // One rule (L8): the collection when it has one, then always who wrote it ("You" for your own); a Failed post
-        // says why first (BR-RULE-SOC-28: "Instagram needs reconnecting", "Cancelled").
-        <span className="truncate">{[status.note, col, mine ? "You" : personName(p.createdBy)].filter(Boolean).join(" · ")}</span>
-      );
+    // One thing on the second line (designer 2026-12-08: rows said too much): what needs a look (the note: a Failed
+    // post's reason, BR-RULE-SOC-28), else a published post's numbers, else its collection. Who wrote it is in the sheet.
+    const sub = status.note ? (
+      <span className="truncate">{status.note}</span>
+    ) : phaseOf(p) === "published" && liveNets.length ? (
+      <span className="flex min-w-0 items-center gap-x-4 overflow-hidden">
+        {liveNets.map((n) => (
+          <NetworkNumbers key={n} network={n} targets={live.filter((x) => x.network === n)} type={type} className="shrink-0" />
+        ))}
+      </span>
+    ) : (
+      col && <span className="truncate">{col}</span>
+    );
     return (
       <li
         key={p.id}
@@ -343,7 +365,19 @@ export function PostsScreen() {
       >
         <span className="w-16 shrink-0 text-sm text-muted-foreground tabular-nums">{at ? timeOf(at) : ""}</span>
         {p.media[0] ? (
-          <MediaTile media={p.media[0]} className="size-10 shrink-0 rounded-md [&_svg]:size-4" />
+          // The post's media type on its thumbnail (designer 2026-12-08): a video tile carries its play mark; photos
+          // and video together get a stack mark in the corner.
+          <span className="relative shrink-0">
+            <MediaTile media={p.media[0]} className="size-10 rounded-md [&_svg]:size-4" />
+            {type === "mixed" && (
+              <Hint label="Photos and video">
+                <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-sm bg-card text-muted-foreground ring-1 ring-border">
+                  <LayersIcon className="size-3" aria-hidden />
+                  <span className="sr-only">Photos and video</span>
+                </span>
+              </Hint>
+            )}
+          </span>
         ) : (
           <span className="flex size-10 shrink-0 items-center justify-center rounded-md border text-muted-foreground">
             <FileTextIcon className="size-4" aria-hidden />
@@ -362,11 +396,15 @@ export function PostsScreen() {
           <span className="flex max-w-full min-w-0 text-sm text-muted-foreground">{sub}</span>
         </div>
         {/* The post's own status, one column wide on every row so the tags line up (PATTERNS.md §9.1). */}
-        <span className="flex w-40 shrink-0">{status.label !== filterLabel && <StatusBadge status={status.status} label={status.label} />}</span>
+        <span className="flex w-40 shrink-0 items-center gap-1.5">
+          {status.label !== filterLabel && <StatusBadge status={status.status} label={status.label} />}
+          {status.moving && <MovingMark published={status.label === "Published"} />}
+        </span>
         <PageMarks targets={p.targets} accounts={accounts} className="w-44 shrink-0 flex-nowrap" />
         {/* One action in sight, the one the row calls for; the rest in ⋯. */}
         <div className="flex w-48 shrink-0 items-center justify-end gap-1.5">
-          {failed.length > 0 && (
+          {can.scheduleAgain && <ScheduleAgainButton post={p} />}
+          {can.retry && (
             <Button variant="outline" size="sm" onClick={() => retryFailed(p)}>
               <RotateCwIcon data-icon="inline-start" />
               Retry
@@ -405,10 +443,10 @@ export function PostsScreen() {
                   Publish now
                 </DropdownMenuItem>
               )}
-              {can.toDrafts && (
-                <DropdownMenuItem onSelect={() => moveToDrafts(p)}>
-                  <CalendarClockIcon />
-                  Move to drafts
+              {can.cancel && (
+                <DropdownMenuItem onSelect={() => cancelPost(p)}>
+                  <BanIcon />
+                  Cancel post
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
@@ -432,13 +470,28 @@ export function PostsScreen() {
     published: { title: "Nothing published yet", text: "Posts show here with their numbers once they go out." },
     failed: { title: "Nothing failed", text: "A page that couldn't publish shows here with a Retry." },
   };
-  const groups = groupByDay(listed, filter, highlight);
+  const allGroups = groupByDay(listed, filter, highlight);
+  // Paging (designer 2026-12-08): the day groups are cut into pages of posts, a day's header repeats on the next page;
+  // the pager shows only past one page. Any filter change starts again at page 1.
+  const total = allGroups.reduce((n, g) => n + g.posts.length, 0);
+  const pageCount = Math.max(1, Math.ceil(total / page.size));
+  const pageIndex = page.key === listKey ? Math.min(page.index, pageCount - 1) : 0;
+  const from = pageIndex * page.size;
+  /** Where each day starts in the whole list. */
+  const starts = allGroups.map((_, i) => allGroups.slice(0, i).reduce((n, g) => n + g.posts.length, 0));
+  const groups = allGroups
+    .map((g, i) => ({
+      ...g,
+      total: g.posts.length,
+      posts: g.posts.slice(Math.max(0, from - starts[i]), Math.max(0, from + page.size - starts[i])),
+    }))
+    .filter((g) => g.posts.length > 0);
 
   return (
     <>
       {header}
 
-      <ReconnectAlert accounts={accounts} />
+      <ReconnectAlert accounts={accounts} canConnect={preview !== "member"} />
 
       <Tabs value={view} onValueChange={(v) => setView(v as View)} className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -492,6 +545,13 @@ export function PostsScreen() {
                 options={collections.map((c) => ({ value: String(c.id), label: c.name, count: posts.filter((p) => p.collectionId === c.id).length }))}
                 onChange={(v) => setParams({ collection: v ?? null })}
               />
+              <FilterSelect
+                label="Type"
+                allLabel="Any type"
+                value={mediaType ?? undefined}
+                options={MEDIA_TYPES.map((t) => ({ value: t.value, label: t.label, count: posts.filter((p) => mediaTypeOf(p.media) === t.value).length }))}
+                onChange={(v) => setParams({ type: v ?? null })}
+              />
             </FilterPopover>
           </div>
         </div>
@@ -530,13 +590,28 @@ export function PostsScreen() {
             <div data-enter-list className="overflow-hidden rounded-card border bg-card">
               {groups.map((g) => (
                 <section key={g.key} aria-labelledby={`soc-day-${g.key}`} className="border-t first:border-t-0">
-                  <h2 id={`soc-day-${g.key}`} className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm font-medium">
+                  <h2 id={`soc-day-${g.key}`} className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2 text-sm font-semibold">
                     {g.label}
-                    <span className="font-normal text-muted-foreground tabular-nums">{g.posts.length}</span>
+                    <span className="font-normal text-muted-foreground tabular-nums">{g.total}</span>
                   </h2>
                   <ul aria-label={g.label}>{g.posts.map(row)}</ul>
                 </section>
               ))}
+            </div>
+          )}
+          {total > PAGE_SIZES[0] && (
+            // The pager on the right, as Leads (designer 2026-12-08: no count beside it).
+            <div className="flex justify-end">
+              <TablePager
+              id="social-posts"
+              label="Post pages"
+              pageIndex={pageIndex}
+              pageCount={pageCount}
+              pageSize={page.size}
+              sizes={PAGE_SIZES}
+              onPage={(index) => setPage({ key: listKey, index, size: page.size })}
+              onSize={(size) => setPage({ key: listKey, index: 0, size })}
+              />
             </div>
           )}
         </TabsContent>

@@ -1,7 +1,7 @@
 "use client";
 
 import { SCROLL_SHEET_BODY } from "@/lib/scroll";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import { CheckIcon, CornerDownRightIcon, EllipsisIcon, PlusIcon, UnplugIcon } from "lucide-react";
 import {
@@ -47,6 +47,8 @@ export function NetworkSheet({
   onDisconnect,
   onConnect,
   onPromptSaved,
+  admin,
+  allAccounts,
 }: {
   network: SocialNetwork | null;
   info?: NetworkInfo;
@@ -58,6 +60,10 @@ export function NetworkSheet({
   onDisconnect: (a: SocialAccount, wholeLogin: boolean) => void;
   onConnect: (network: SocialNetwork, how: ConnectHow, loginId?: number) => void;
   onPromptSaved: (network: SocialNetwork, prompt: string) => void;
+  /** Only a workspace admin connects, reconnects or disconnects (PRD-12 BR-RULE-SOC-16); pausing is open to all. */
+  admin: boolean;
+  /** Every account, to show a Page's linked Instagram and the Page an Instagram comes in through (AC-SOC-C-10/11). */
+  allAccounts: readonly SocialAccount[];
 }) {
   // Closing with posting times not saved asks first (M7): Save / Discard / Keep editing.
   const unsaved = useUnsavedSlots(accounts);
@@ -95,6 +101,8 @@ export function NetworkSheet({
               onDisconnect={onDisconnect}
               onConnect={onConnect}
               onPromptSaved={onPromptSaved}
+              admin={admin}
+              allAccounts={allAccounts}
             />
           )}
         </SheetContent>
@@ -112,6 +120,8 @@ function Body({
   onDisconnect,
   onConnect,
   onPromptSaved,
+  admin,
+  allAccounts,
 }: {
   network: SocialNetwork;
   info?: NetworkInfo;
@@ -121,6 +131,8 @@ function Body({
   onDisconnect: (a: SocialAccount, wholeLogin: boolean) => void;
   onConnect: (network: SocialNetwork, how: ConnectHow, loginId?: number) => void;
   onPromptSaved: (network: SocialNetwork, prompt: string) => void;
+  admin: boolean;
+  allAccounts: readonly SocialAccount[];
 }) {
   const [draft, setDraft] = useState(prompt);
   const [saving, setSaving] = useState(false);
@@ -172,19 +184,21 @@ function Body({
             <h3 className="text-sm font-medium">Pages &amp; accounts</h3>
             {/* The hint only says why it can't be used: the sheet opens with focus here, and a hint that pops on
                 every open is noise. */}
-            <Hint label={unavailable ? UNAVAILABLE : undefined}>
-              <span>
-                <Button variant="ghost" size="sm" disabled={unavailable} onClick={() => onConnect(network, "new")}>
-                  <PlusIcon data-icon="inline-start" />
-                  Add account
-                </Button>
-              </span>
-            </Hint>
+            {admin && (
+              <Hint label={unavailable ? UNAVAILABLE : undefined}>
+                <span>
+                  <Button variant="ghost" size="sm" disabled={unavailable} onClick={() => onConnect(network, "new")}>
+                    <PlusIcon data-icon="inline-start" />
+                    Add account
+                  </Button>
+                </span>
+              </Hint>
+            )}
           </div>
           {logins.map((group) => {
             const login = group[0].login;
             const lapsed = login.status !== "active";
-            const reconnect = (
+            const reconnect = admin && (
               <Hint label={unavailable ? UNAVAILABLE : undefined}>
                 <span>
                   <Button variant="outline" size="sm" disabled={unavailable} onClick={() => onConnect(network, "reconnect", group[0].loginId)}>
@@ -205,18 +219,25 @@ function Body({
                       </span>
                     </span>
                     {lapsed && reconnect}
+                    {admin && (
                     <RowMenu
                       label={`${login.displayName ?? NET_LABEL[network]} options`}
                       add={unavailable ? undefined : { label: `Add ${NET_WHAT[network]}`, onSelect: () => onConnect(network, "login", group[0].loginId) }}
                       onDisconnect={() => setConfirm({ a: group[0], whole: true })}
                     />
+                    )}
                   </div>
                 )}
                 {group.map((a) => {
                   const lost = a.status === "lost" || lapsed;
                   const sub = a.handle ? `@${a.handle}` : kindLabel(a.network, a.kind) !== NET_LABEL[network] ? kindLabel(a.network, a.kind) : "";
+                  // An Instagram that also comes in through a Page says which (AC-SOC-C-11); a Page shows its linked
+                  // Instagram right under it (AC-SOC-C-10).
+                  const viaPage = network === "instagram" ? allAccounts.find((x) => x.network === "facebook" && x.linkedIg === a.id) : undefined;
+                  const ig = network === "facebook" ? allAccounts.find((x) => x.id === a.linkedIg) : undefined;
                   return (
-                    <div key={a.id} className={cn("flex items-center gap-3 px-3 py-2.5", many && "pl-4")}>
+                    <Fragment key={a.id}>
+                    <div className={cn("flex items-center gap-3 px-3 py-2.5", many && "pl-4")}>
                       {/* "↳" ties each page to the personal login above it (designer 2026-12-04), as on the Accounts list. */}
                       {many && <CornerDownRightIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />}
                       <AccountAvatar name={a.name} kind={a.kind} />
@@ -226,8 +247,43 @@ function Body({
                             there is one, else on this row. */}
                         {lost && !many ? (
                           <span className="truncate text-sm text-destructive-soft-foreground">Needs reconnecting</span>
+                        ) : !a.canPublish ? (
+                          // Lost the right to post (EC-SOC-08).
+                          <Hint label="Ask for Content Admin on this page">
+                            <span tabIndex={0} className="w-fit truncate text-sm text-warning-soft-foreground">
+                              No permission
+                            </span>
+                          </Hint>
+                        ) : a.noDrafts ? (
+                          // Connected before TikTok drafts: one reconnect turns them on (EC-SOC-25).
+                          <span className="flex items-center gap-1 text-sm text-muted-foreground">
+                            Drafts off
+                            {admin && (
+                              <>
+                                <span aria-hidden>·</span>
+                                <Button variant="link" className="h-auto border-0 p-0 text-sm" onClick={() => onConnect(network, "reconnect", a.loginId)}>
+                                  Reconnect
+                                </Button>
+                              </>
+                            )}
+                          </span>
+                        ) : network === "facebook" && a.realtime !== undefined ? (
+                          // Live updates for comments and messages (AC-SOC-C-09).
+                          a.realtime ? (
+                            <span className="truncate text-sm text-muted-foreground">Real-time updates: On</span>
+                          ) : (
+                            <Hint label="Reconnect and allow every permission">
+                              <span tabIndex={0} className="w-fit truncate text-sm text-warning-soft-foreground">
+                                Real-time updates: Off
+                              </span>
+                            </Hint>
+                          )
                         ) : (
-                          sub && <span className="truncate text-sm text-muted-foreground">{sub}</span>
+                          (sub || viaPage) && (
+                            <span className="truncate text-sm text-muted-foreground">
+                              {[sub, viaPage && `comments via ${viaPage.name}`].filter(Boolean).join(" · ")}
+                            </span>
+                          )
                         )}
                       </span>
                       {lost ? (
@@ -244,8 +300,26 @@ function Body({
                           </span>
                         </Hint>
                       )}
-                      {!many && <RowMenu label={`${a.name} options`} onDisconnect={() => setConfirm({ a, whole: false })} />}
+                      {!many && admin && <RowMenu label={`${a.name} options`} onDisconnect={() => setConfirm({ a, whole: false })} />}
                     </div>
+                    {network === "facebook" &&
+                      (ig ? (
+                        <div className="flex items-center gap-3 py-2 pr-3 pl-12">
+                          <CornerDownRightIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
+                          <NetworkIcon network="instagram" size={20} />
+                          <span className="flex min-w-0 flex-col">
+                            <span className="truncate text-sm">{ig.handle ? `@${ig.handle}` : ig.name}</span>
+                            <Hint label="Its comments come in through this Page">
+                              <span tabIndex={0} className="w-fit truncate text-xs text-muted-foreground">
+                                Linked Instagram account
+                              </span>
+                            </Hint>
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="py-2 pr-3 pl-12 text-xs text-muted-foreground">No Instagram account is linked to this Page.</p>
+                      ))}
+                    </Fragment>
                   );
                 })}
               </div>

@@ -69,6 +69,7 @@ Decisions that have been approved. Do not change them unless the change is recor
   | Sheet body | header, footer fixed; only the body scrolls | `SCROLL_SHEET_BODY` |
   | Two-pane screen (Social › Inbox: list \| conversation) | viewport below the page header, min 28rem, ends above the floating "Ask the agent" button; each pane scrolls on its own | `SCROLL_TWO_PANE` (frame), `SCROLL_PANE` (each pane) |
   | Hour grid (Social › Posts › Schedule › Week) | `max(24rem, 100svh − 22rem)`, sticky day header, only the hours scroll | `SCROLL_TIME_GRID` |
+  | Sticky side panel (Social › New post › Preview) | `100svh − 10rem` on wide screens: from its sticky top to above the "Ask the agent" button, scrolls inside | `SCROLL_STICKY_SIDE` |
 
   A scroll area inside a page or dialog that is itself scrolling gets `overscroll-contain` (already included in the constant). Does not apply to: the app frame, sidebar, agent message pane, email preview frame and editor canvas.
 - At most 2 lines of text per row. One display style per column: do not mix badges with text.
@@ -76,6 +77,7 @@ Decisions that have been approved. Do not change them unless the change is recor
 - Only one row of underlined tabs per page. Secondary filters with counts below it (e.g. Total / New / Already saved in Find companies) use `ToggleGroup` chips.
 - Show a status label only when it differs from the normal state; exception: the template table, the company table (Find companies), the Recipients table of the batch report and the Follow-up table of the Automation card (designer 2026-11-18) always have a Status column, every row has a badge, even when Active.
 - A table cell with no number stays empty (no "0%", no "–"). A KPI tile with no number yet shows "–". Neither ever shows "0" in place of "unknown" (PRD Master v1.6.8). Paginate only when longer than one page.
+- **Exception: a number the network never gives** (Social, designer 2026-12-08): the cell shows grey "Not provided" (tooltip ≤10 words, e.g. "Facebook doesn't share this number"), because it will never fill in; "nothing to count yet" still stays an empty cell. Never 0 for either (PRD-12: nulls mean not provided).
 
 **Metrics**
 - Email rates (Delivery, Open, Click, Reply, Unsub, Bounce) are numbers, plain text, no bar, no tier scale. Bars are only for "part of a total", e.g. clicks per link (`PATTERNS.md` 9.7).

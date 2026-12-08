@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { CalendarClockIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, RotateCwIcon, SendIcon, Trash2Icon } from "lucide-react";
+import { BanIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, RotateCwIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -19,13 +19,15 @@ import { WORKSPACE_TZ_LABEL } from "@/lib/time";
 import type { SocialAccount, SocialCollection, SocialPost, SocialTarget } from "@/lib/mock/social";
 import { SCROLL_SHEET_BODY } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
-import { dayKey, dayLabel, failedOf, NOW_MS, phaseOf, postStatus, timeOf, whenOf, whenShort } from "./model";
+import { dayKey, dayLabel, NOW_MS, phaseOf, postStatus, timeOf, whenOf, whenShort } from "./model";
+import { adapt } from "./adapt";
 import { PageMark } from "./page-marks";
 import { ago, PostPreview } from "./post-preview";
-import { moveToDrafts, postActions, publishNow, retryFailed } from "./post-ops";
+import { cancelPost, postActions, publishNow, retryableOf, retryFailed } from "./post-ops";
 import { PreviewSwitcher, type SwitchItem } from "./preview-switcher";
-import { brand, issueText, kindLabel, NET_LABEL, postName, TARGET_STATUS } from "./rules";
-import { AccountAvatar, MetricList } from "./shared";
+import { brand, isMoving, issueText, kindLabel, NET_LABEL, postName, TARGET_STATUS } from "./rules";
+import { ScheduleAgainButton } from "./schedule-again";
+import { AccountAvatar, MetricList, mediaTypeOf, MovingMark } from "./shared";
 
 // One post read back (live PostView.tsx, refined 2026-12-04): each page's status with its reason, Retry for the failed
 // pages only, each page's numbers (never added across networks), the live link; Edit, Duplicate; Delete (asks first,
@@ -95,7 +97,7 @@ function Body({
   const at = whenOf(post);
   const phase = phaseOf(post);
   const can = postActions(post);
-  const failed = failedOf(post);
+  const failed = retryableOf(post);
   const collection = collections.find((c) => c.id === post.collectionId)?.name;
   const accountOf = (t: SocialTarget) => accounts.find((a) => a.id === t.accountId);
 
@@ -106,13 +108,19 @@ function Body({
         <SheetDescription asChild>
           {/* Lean (designer 2026-12-04): status, when, collection. The time zone sits in a tooltip. */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-            <StatusBadge status={st.status} label={st.label} />
-            {st.note && (
-              <>
-                <span>{st.note}</span>
-                <span aria-hidden>·</span>
-              </>
+            {/* The note ("Published 1/3 · Instagram needs reconnecting") leaves the header (designer 2026-12-08: too much
+                on one line): each page below says its own reason; the badge keeps the summary on hover. */}
+            {st.note ? (
+              <Hint label={st.note}>
+                <span className="inline-flex">
+                  <StatusBadge status={st.status} label={st.label} />
+                  <span className="sr-only">{st.note}</span>
+                </span>
+              </Hint>
+            ) : (
+              <StatusBadge status={st.status} label={st.label} />
             )}
+            {st.moving && <MovingMark published={st.label === "Published"} />}
             {at ? (
               <Hint label={WORKSPACE_TZ_LABEL}>
                 {/* Hover only: focusable, it took the sheet's first focus and opened by itself. */}
@@ -162,10 +170,10 @@ function Body({
                 Publish now
               </DropdownMenuItem>
             )}
-            {can.toDrafts && (
-              <DropdownMenuItem onSelect={() => moveToDrafts(post)}>
-                <CalendarClockIcon />
-                Move to drafts
+            {can.cancel && (
+              <DropdownMenuItem onSelect={() => cancelPost(post)}>
+                <BanIcon />
+                Cancel post
               </DropdownMenuItem>
             )}
             <DropdownMenuItem asChild>
@@ -189,6 +197,7 @@ function Body({
             </Link>
           </Button>
         )}
+        {can.scheduleAgain && <ScheduleAgainButton post={post} primary />}
         {failed.length > 0 && (
           <Button size="sm" onClick={() => retryFailed(post)}>
             <RotateCwIcon data-icon="inline-start" />
@@ -228,12 +237,14 @@ function items(post: SocialPost, accountOf: (t: SocialTarget) => SocialAccount |
             {/* Same as the post's status in the header → no second badge; only a page that differs or has a reason. Pages
                 use the post's four words (BR-RULE-SOC-28): being sent or held by the network's limit is Scheduled with
                 its note, a TikTok draft is Published with "In TikTok drafts". */}
-            {(why || ts.label !== postStatus(post).label) && <StatusBadge status={ts.status} label={ts.label} />}
+            {/* Only a page whose word differs from the post's (designer 2026-12-08: "Failed" twice); its reason stands alone. */}
+            {(isMoving(t) || ts.label !== postStatus(post).label) && <StatusBadge status={ts.status} label={ts.label} />}
+            {isMoving(t) && <MovingMark published={ts.label === "Published"} />}
             {why && (
               <span className={cn("text-sm", t.status === "failed" ? "text-destructive-soft-foreground" : "text-muted-foreground")}>{why}</span>
             )}
             {/* With one failed page the footer's Retry is the same action: no second button. */}
-            {t.status === "failed" && failedOf(post).length > 1 && (
+            {t.status === "failed" && t.issue !== "tiktok_drafts" && retryableOf(post).length > 1 && (
               <Button variant="outline" size="sm" onClick={() => retryFailed(post, t.id)}>
                 <RotateCwIcon data-icon="inline-start" />
                 Retry
@@ -244,31 +255,30 @@ function items(post: SocialPost, accountOf: (t: SocialTarget) => SocialAccount |
               then the numbers as the KPI strip, then the post itself (the preview below). */}
           {/* A TikTok draft isn't live: no link, no numbers (BR-RULE-SOC-27); its note above says where it is. */}
           {t.status === "published" && !t.tiktokDraft && (
-            <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
-              <span>
-                {/* "Published just now", never "Just now ago". */}
-                Published{" "}
-                {t.publishedAt ? (ago(t.publishedAt, NOW_MS) === "Just now" ? "just now" : `${ago(t.publishedAt, NOW_MS)} ago`) : ""}
-              </span>
+            // A title line for the numbers (designer 2026-12-08: clearer levels): "Results" with when it went out, and
+            // the way to the live post on the right, a small ghost button with ↗ (no underline).
+            // -mb-2: the title sits 8px over its numbers, closer than the column's 16px gap.
+            <div className="-mb-2 flex items-center justify-between gap-3">
+              <p className="flex items-baseline gap-2">
+                <span className="font-heading text-base font-medium">Results</span>
+                {/* The post's time is in the header; a page's own time only when it went out at another time (a retry),
+                    designer 2026-12-08: "Today, 8:00 AM" and "Published 1h ago" read as two times. */}
+                {t.publishedAt && whenOf(post) && Math.abs(Date.parse(t.publishedAt) - Date.parse(whenOf(post)!)) > 60_000 && (
+                  <span className="text-sm text-muted-foreground">Went out at {timeOf(t.publishedAt)}</span>
+                )}
+              </p>
               {t.permalink && (
-                <>
-                  <span aria-hidden>·</span>
-                  {/* A context link: ink with a faint underline, not orange (DESIGN.md §2 "Context links stay ink"). */}
-                  <Button
-                    variant="link"
-                    className="h-auto border-0 p-0 text-sm text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
-                    asChild
-                  >
-                    <a href={t.permalink} target="_blank" rel="noopener noreferrer">
-                      Open on {brand(t.network)}
-                      <ExternalLinkIcon data-icon="inline-end" />
-                    </a>
-                  </Button>
-                </>
+                <Button variant="ghost" size="sm" className="-mr-1.5 h-7 px-1.5 text-sm font-normal text-foreground" asChild>
+                  <a href={t.permalink} target="_blank" rel="noopener noreferrer">
+                    Open on {brand(t.network)}
+                    <ExternalLinkIcon data-icon="inline-end" />
+                  </a>
+                </Button>
               )}
-            </p>
+            </div>
           )}
-          {out && t.status !== "removed" && !t.tiktokDraft && <MetricList network={t.network} metrics={t.metrics} />}
+          {/* A copy the network removed keeps its numbers (EC-SOC-12). */}
+          {out && !t.tiktokDraft && <MetricList network={t.network} metrics={t.metrics} type={mediaTypeOf(post.media)} />}
         </div>
       ),
       body: (
@@ -279,8 +289,10 @@ function items(post: SocialPost, accountOf: (t: SocialTarget) => SocialAccount |
           handle={a?.handle}
           // A TikTok draft carries the video only, no caption (AC-SOC-P-09).
           text={t.tiktokDraft ? "" : t.bodyOverride?.trim() ? t.bodyOverride : post.body}
-          media={post.media}
+          // What this network actually took (Facebook can't mix photos and video, TikTok takes the video only).
+          media={adapt(t.network, "", post.media).media}
           ago={previewTime(t, post)}
+          aiLabel={post.aiMade}
         />
       ),
     };

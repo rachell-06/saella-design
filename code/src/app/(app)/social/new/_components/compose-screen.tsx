@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -52,6 +53,7 @@ import {
   localIso,
   NO_SCHEDULE,
   SUPPORTED_NETWORKS,
+  tiktokCreators,
   type SocialMedia,
   type SocialNetwork,
   type SocialPost,
@@ -59,7 +61,7 @@ import {
 } from "@/lib/mock/social";
 import { newId, socialActions, useSocial } from "@/lib/mock/social-store";
 import { cn } from "@/lib/utils";
-import { adapt, blockedReason, problemsOf, STORE_TARGETS } from "../../_components/adapt";
+import { adapt, blockedReason, problemsOf, STORE_TARGETS, type Problem } from "../../_components/adapt";
 import { mockDraft } from "../../_components/draft";
 import { asDayKey, dayKey, dayLabel, freeSlotOn, nextFreeSlot, NOW_MS, phaseOf, sendStatus, whenShort, whenText } from "../../_components/model";
 import { reconnectLogin } from "../../_components/reconnect";
@@ -68,6 +70,7 @@ import { MediaTile } from "../../_components/shared";
 import { CollectionPicker } from "./collection-picker";
 import { PagePicker } from "./page-picker";
 import { PreviewPanel, type NetworkRow } from "./preview-panel";
+import { NEW_TIKTOK, TIKTOK_BRANDED, TIKTOK_MUSIC, tiktokMissing, type TiktokChoice } from "./tiktok-card";
 
 // The pages of the last post, remembered for the tab (sessionStorage); a memory copy keeps it working when storage is
 // blocked. Nothing remembered yet: the usual pair, so the composer never opens with nowhere to post.
@@ -96,6 +99,8 @@ function writePicked(ids: number[]) {
 /** What's being written, kept for the tab so a reload doesn't lose it (M10). One slot: the composer open now. */
 /** A fix link inside a note beside the buttons: neutral, underlined (only the note's icon is coloured). */
 const NOTE_LINK = "h-auto border-0 p-0 text-sm text-foreground underline underline-offset-4";
+/** A policy link in TikTok's agreement line: ink with a faint underline (DESIGN.md §2 "Context links stay ink"). */
+const POLICY_LINK = "underline decoration-border underline-offset-4 hover:decoration-foreground";
 const AUTOSAVE = "saella.post.autosave";
 type Autosave = {
   key: string;
@@ -213,6 +218,10 @@ function Composer() {
   /** TikTok pages that get the video in their TikTok drafts instead of a post (PRD-12 AC-SOC-P-09), by account id. */
   const [tiktokDrafts, setTiktokDrafts] = useState<number[]>(() => (source?.targets ?? []).filter((t) => t.tiktokDraft).map((t) => t.accountId));
   const isDraftPage = (a: { id: number; network: SocialNetwork }) => a.network === "tiktok" && tiktokDrafts.includes(a.id);
+  /** Each TikTok page's choices on its TikTok card (AC-SOC-P-11): fresh every time, nothing picked for the user. */
+  const [tiktok, setTiktok] = useState<Record<number, TiktokChoice>>({});
+  /** The media is marked as made with AI (AC-SOC-P-06): Instagram carries its AI label. */
+  const [aiMade, setAiMade] = useState(source?.aiMade ?? false);
   /** Cuts the user kept, by network: the shortened text they saw (a new cut after more typing asks again). */
   const [accepted, setAccepted] = useState<Partial<Record<SocialNetwork, string>>>({});
   const [collection, setCollection] = useState<number | null>(() => {
@@ -274,7 +283,17 @@ function Composer() {
     // Every page of it goes to TikTok drafts: the video alone, so no caption to check or cut (AC-SOC-P-09).
     const drafts = pages.every(isDraftPage);
     const final = drafts ? "" : (overrides[n] ?? a.text);
-    const problems = hasContent ? problemsOf(n, final, a.media) : [];
+    // TikTok checks against the creator's own settings, read when the card opens (AC-SOC-P-11).
+    const creatorProblems: Problem[] = [];
+    if (n === "tiktok" && hasContent)
+      for (const pg of pages) {
+        const c = tiktokCreators[pg.id];
+        if (!c || isDraftPage(pg)) continue;
+        if (!c.canPost) creatorProblems.push({ text: "TikTok can't take a post right now. Try again later.", fix: "try later" });
+        else if (a.media.some((m) => m.kind === "video" && (m.durationS ?? 0) > c.maxVideoSec))
+          creatorProblems.push({ text: `${pg.name} takes videos up to ${Math.round(c.maxVideoSec / 60)} min`, fix: "change the media" });
+      }
+    const problems = hasContent ? [...problemsOf(n, final, a.media), ...creatorProblems] : [];
     // A cut Saella made waits for the user (keep it or edit it) before it can go (PRD-12 AC-SOC-P-02).
     const check = hasContent && !drafts && overrides[n] === undefined && !!a.cut && accepted[n] !== a.text;
     return { n, adapted: a, final, problems, check, pages, drafts };
@@ -287,6 +306,10 @@ function Composer() {
 
   // Every page that goes is a TikTok draft: the button says where it goes (AC-SOC-P-10).
   const allDrafts = going.length > 0 && going.every(isDraftPage);
+  // TikTok pages that post (not drafts): their card must be filled in first, and the agreement line shows.
+  const tiktokPosting = going.filter((a) => a.network === "tiktok" && !isDraftPage(a));
+  const tiktokOpen = tiktokPosting.filter((a) => tiktokMissing(tiktok[a.id] ?? NEW_TIKTOK));
+  const branded = tiktokPosting.some((a) => tiktok[a.id]?.disclose && tiktok[a.id]?.branded);
   // Douyin publishes at once only (PRD-12 EC-SOC-13); dormant while Douyin is hidden (SUPPORTED_NETWORKS).
   const nowOnly = chosen.find((a) => NO_SCHEDULE.includes(a.network));
   const how: When = nowOnly ? "now" : when;
@@ -331,7 +354,7 @@ function Composer() {
       ? day
         ? `No free posting slot ${day === TODAY ? "left today" : `on ${dayLabel(day)}`}. Pick a time.`
         : "No posting slots on these pages. Pick a time."
-      : how === "pick" && Date.parse(pickIso) <= NOW_MS ? "Pick a time in the future" : null;
+      : how === "pick" && Date.parse(pickIso) <= NOW_MS ? "Pick a date and a time in the future" : null;
 
   const toggle = (id: number, on: boolean) => {
     touch();
@@ -405,6 +428,7 @@ function Composer() {
         scheduledAt: when === "pick" ? pickIso : null,
         body: text,
         media,
+        aiMade: (aiMade && media.length > 0) || undefined,
         targets: accounts
           .filter((a) => picked.includes(a.id))
           .map((a, i): SocialTarget => ({
@@ -498,6 +522,7 @@ function Composer() {
     // Every network has a problem: nothing can go yet.
     if (!going.length) return () => show(blocked[0].n);
     if (toCheck.length) return () => show(toCheck[0].n);
+    if (tiktokOpen.length) return () => show("tiktok");
     if (noTime || !goAt) return () => setSchedOpen(true);
     return null;
   };
@@ -523,6 +548,7 @@ function Composer() {
       scheduledAt: goAt,
       body: text,
       media,
+      aiMade: (aiMade && media.length > 0) || undefined,
       targets: going.map((a, i): SocialTarget => {
         const final = rows.find((r) => r.n === a.network)?.final ?? text;
         const draft = isDraftPage(a);
@@ -543,20 +569,45 @@ function Composer() {
     clearAutosave();
     const title =
       allDrafts && how === "now"
-        ? "Sending to TikTok drafts. Finish it in the TikTok app."
+        ? "Sent to TikTok drafts"
         : how === "now"
           ? `Publishing to ${going.length} ${going.length === 1 ? "page" : "pages"}`
           : `Scheduled for ${whenText(goAt)}`;
     const out = partial ? `${netNames(blocked.map((r) => r.n))} left out.` : "";
-    const drafts = !allDrafts && going.some(isDraftPage) ? "TikTok goes to drafts." : "";
+    // What TikTok needs the person to know next (Design PRD: drafts are finished in the app; posts take a moment).
+    const drafts = allDrafts
+      ? how === "now"
+        ? "Open the notification in your TikTok inbox to finish and post it."
+        : ""
+      : going.some(isDraftPage)
+        ? "TikTok goes to drafts."
+        : "";
+    const slow = how === "now" && tiktokPosting.length ? "TikTok may take a few minutes to process." : "";
     sent.current = true;
-    toast.success(title, out || drafts ? { description: [drafts, out].filter(Boolean).join(" ") } : undefined);
+    const description = [drafts, slow, out].filter(Boolean).join(" ");
+    toast.success(title, description ? { description } : undefined);
     // Posts is one list now (designer 2026-12-07): the new post sits on its day there, highlighted.
     const href = `/social?highlight=${id}`;
     if (after) leave(after);
     else if (liveEdit) leave({ kind: "href", href });
     else router.push(href);
     return true;
+  };
+
+  /** Save draft (PRD-12 AC-SOC-P-14): the whole post, kept in Drafts; nothing goes to a network. */
+  const saveDraft = () => {
+    if (!hasContent) {
+      setTried(true);
+      document.getElementById("np-text")?.focus();
+      return;
+    }
+    const draft = latest.current();
+    if (!draft) return;
+    socialActions.savePost(draft);
+    clearAutosave();
+    sent.current = true;
+    toast.success("Saved as a draft");
+    router.push(`/social?highlight=${draft.id}`);
   };
 
   const len = textLength(text);
@@ -662,6 +713,24 @@ function Composer() {
                     e.target.value = "";
                   }}
                 />
+                {/* Only when there is media to mark; Instagram is the one network that shows it. */}
+                {media.length > 0 && (
+                  <Hint label="Instagram shows an AI label">
+                    <span className="flex items-center gap-2 px-2">
+                      <Checkbox
+                        id="np-ai"
+                        checked={aiMade}
+                        onCheckedChange={(v) => {
+                          touch();
+                          setAiMade(v === true);
+                        }}
+                      />
+                      <Label htmlFor="np-ai" className="font-normal">
+                        Made with AI
+                      </Label>
+                    </span>
+                  </Hint>
+                )}
                 <CollectionPicker
                   collections={collections}
                   value={collection}
@@ -722,6 +791,15 @@ function Composer() {
                   </Button>
                 </p>
               )}
+              {tried && hasContent && tiktokOpen.length > 0 && (
+                <p className="flex flex-wrap items-center gap-x-1.5">
+                  <CircleAlertIcon className="size-4 shrink-0 text-destructive-soft-foreground" aria-hidden />
+                  Finish the TikTok settings.
+                  <Button variant="link" className={NOTE_LINK} onClick={() => show("tiktok")}>
+                    Show me
+                  </Button>
+                </p>
+              )}
               {going.length > 0 && hasContent && noTime && <p className="text-muted-foreground">{noTime}</p>}
               {clash.length > 0 && (
                 <p className="flex flex-wrap items-center gap-x-1.5">
@@ -732,9 +810,33 @@ function Composer() {
                   </Button>
                 </p>
               )}
+              {/* TikTok asks for this line above the button whenever a page posts to it (Content Sharing Guidelines). */}
+              {hasContent && tiktokPosting.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  By posting, you agree to TikTok&apos;s{" "}
+                  {branded && (
+                    <>
+                      <a href={TIKTOK_BRANDED} target="_blank" rel="noopener noreferrer" className={POLICY_LINK}>
+                        Branded Content Policy
+                      </a>{" "}
+                      and{" "}
+                    </>
+                  )}
+                  <a href={TIKTOK_MUSIC} target="_blank" rel="noopener noreferrer" className={POLICY_LINK}>
+                    Music Usage Confirmation
+                  </a>
+                </p>
+              )}
             </div>
             {/* The buttons stay together; a long note above wraps on its own line. */}
             <div className="ml-auto flex items-center gap-3">
+              {/* Keeps the whole post in Drafts (AC-SOC-P-14). A scheduled post never goes back to Draft, so not when
+                  editing one. */}
+              {!liveEdit && (
+                <Button variant="outline" onClick={saveDraft}>
+                  Save draft
+                </Button>
+              )}
               <DropdownMenu>
                 <Hint label={whenHint}>
                   <DropdownMenuTrigger asChild>
@@ -824,6 +926,13 @@ function Composer() {
           }}
           onPickMedia={(kind, n) => pickMedia(kind, n)}
           tiktokDrafts={tiktokDrafts}
+          tiktok={tiktok}
+          onTiktok={(id, c) => {
+            touch();
+            setTiktok((all) => ({ ...all, [id]: c }));
+          }}
+          tried={tried}
+          aiMade={aiMade}
           onTiktokDraft={(id, on) => {
             touch();
             setTiktokDrafts((d) => (on ? [...d.filter((x) => x !== id), id] : d.filter((x) => x !== id)));

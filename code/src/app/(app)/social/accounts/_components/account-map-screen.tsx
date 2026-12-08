@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Building2Icon, MessageSquareTextIcon, PlusIcon, SettingsIcon, UserIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -13,6 +14,7 @@ import { WORKSPACE as WS } from "@/lib/mock/workspace";
 import { brand, kindLabel, NET_LABEL, NET_WHAT } from "../../_components/rules";
 import { NetworkIcon } from "../../_components/network-icon";
 import { ReconnectAlert } from "../../_components/reconnect-alert";
+import { ConnectDialog } from "./connect-dialog";
 import { NetworkSheet, UNAVAILABLE, type ConnectHow } from "./network-sheet";
 
 const WORKSPACE = WS.company;
@@ -76,17 +78,6 @@ function elbow(x1: number, y1: number, tx: number, x2: number, y2: number) {
   return `M${x1},${y1} H${tx - r} Q${tx},${y1} ${tx},${y1 + s * r} V${y2 - s * r} Q${tx},${y2} ${tx + r},${y2} H${x2}`;
 }
 
-const KIND = {
-  facebook: "page",
-  instagram: "ig_business",
-  threads: "threads_profile",
-  linkedin: "linkedin_org",
-  tiktok: "tiktok_user",
-  youtube: "youtube_channel",
-  pinterest: "pinterest_user",
-  douyin: "douyin_user",
-} as const;
-
 type Edge = { from: string; to: string; flow: Flow };
 type Point = { x: number; y: number };
 type Drawn = { w: number; h: number; paths: { key: string; d: string; flow: Flow }[]; at: Record<string, Point> };
@@ -95,6 +86,11 @@ export function AccountMapScreen() {
   // One store with Posts and New post: a page reconnected or paused here is reconnected or paused there too.
   const { accounts, prompts } = useSocial();
   const setAccounts = socialActions.setAccounts;
+  // Only a workspace admin connects or disconnects; members see no Connect (PRD-12 BR-RULE-SOC-16). ?state=member
+  // previews a member, as on Templates.
+  const admin = useSearchParams().get("state") !== "member";
+  /** The login that just signed in, while the person ticks what to add (AC-SOC-C-01). */
+  const [picking, setPicking] = useState<{ n: SocialNetwork; how: ConnectHow; loginId?: number } | null>(null);
   const [config, setConfig] = useState<SocialNetwork | null>(null);
   const [drawn, setDrawn] = useState<Drawn>({ w: 0, h: 0, paths: [], at: {} });
   const mapRef = useRef<HTMLDivElement>(null);
@@ -197,49 +193,54 @@ export function AccountMapScreen() {
     const b = brand(n);
     toast(`${b} opens in a new tab. This page updates itself when you finish.`);
     window.setTimeout(() => {
-      const id = Date.now();
       if (how === "reconnect") {
         setAccounts((all) =>
           all.map((a) =>
-            a.loginId === loginId ? { ...a, status: a.status === "lost" ? "active" : a.status, login: { ...a.login, status: "active" } } : a
+            // Signing in again also grants what was missing: live updates on a Page, TikTok drafts (BR-RULE-SOC-24).
+            a.loginId === loginId
+              ? { ...a, status: a.status === "lost" ? "active" : a.status, login: { ...a.login, status: "active" }, realtime: a.network === "facebook" ? true : a.realtime, noDrafts: undefined }
+              : a
           )
         );
         toast.success(`${b} connected again.`);
         return;
       }
-      if (how === "login") {
-        setAccounts((all) => {
-          const first = all.find((a) => a.loginId === loginId);
-          if (!first) return all;
-          const name = n === "linkedin" ? "Northwind Supply" : "Northwind Pop-up Store";
-          return [...all, { ...first, id, name, handle: null, status: "active", canPublish: true }];
-        });
-        toast.success(`${b} connected.`);
-        return;
-      }
-      const twice = byNetwork.has(n);
-      setAccounts((all) => [
-        ...all,
-        {
-          id,
-          loginId: id,
+      // Signed in: the person ticks which Pages or accounts to add (AC-SOC-C-01).
+      setPicking({ n, how, loginId });
+    }, 1300);
+  }
+
+  /** Adds what was ticked after sign-in: to the login it came from ("+" on a person), or as a new login. */
+  function addPicked(picked: { name: string; handle: string | null }[], kind: SocialAccount["kind"]) {
+    if (!picking) return;
+    const { n, how, loginId } = picking;
+    const base = Date.now();
+    setAccounts((all) => {
+      const first = how === "login" ? all.find((a) => a.loginId === loginId) : undefined;
+      const lid = first?.loginId ?? base;
+      const added = picked.map(
+        (c, i): SocialAccount => ({
+          id: base + i,
+          loginId: lid,
           network: n,
-          kind: KIND[n],
-          name: many(n) ? "Northwind Saigon" : twice ? "Northwind Glaze Lab" : WORKSPACE,
-          handle: many(n) ? null : twice ? "northwind.glazelab" : "northwindceramics",
+          kind,
+          name: c.name,
+          handle: c.handle,
           status: "active",
           canPublish: true,
-          login: { displayName: many(n) ? "Mai Pham" : twice ? "Northwind Glaze Lab" : WORKSPACE, status: "active" },
-        },
-      ]);
-      toast.success(`${b} connected.`);
-    }, 1300);
+          login: first?.login ?? { displayName: many(n) ? "Mai Pham" : c.name, status: "active" },
+        })
+      );
+      return [...all, ...added];
+    });
+    setPicking(null);
+    toast.success(picked.length === 1 ? `${picked[0].name} added.` : `${picked.length} ${brand(n)} accounts added.`);
   }
 
   return (
     <>
-      <PageHeader title="Accounts" description="Where Saella posts, and who connected each account." />
-      <ReconnectAlert accounts={accounts} onAccounts />
+      <PageHeader title="Accounts" description="Manage where your posts go and keep each connection healthy." />
+      <ReconnectAlert accounts={accounts} onAccounts canConnect={admin} />
 
       {connected.length > 0 && (
         <section aria-label="Account map" className="flex flex-col overflow-hidden rounded-card border bg-card">
@@ -283,7 +284,8 @@ export function AccountMapScreen() {
 
           {/* The whole map at its own height (designer 2026-12-07, replaces the dotted drag-and-zoom canvas): columns keep a
               comfortable width and give way down to a floor as the page narrows; pages take what is left, up to 20rem. */}
-          <div className="overflow-x-auto p-6">
+          {/* A dot grid behind the map, as a canvas reads (designer 2026-12-08); the nodes stay solid on it. */}
+          <div className="overflow-x-auto bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[18px_18px] p-6">
             <div ref={mapRef} className="relative flex items-center gap-12">
               <svg aria-hidden width={drawn.w} height={drawn.h} className="pointer-events-none absolute top-0 left-0 overflow-visible">
                 {drawn.paths.map((p) => (
@@ -405,6 +407,9 @@ export function AccountMapScreen() {
                                         {/* Broken: said in place of the handle, so the name keeps its room. */}
                                         {flow === "lost" ? (
                                           <span className="truncate text-sm font-medium text-destructive-soft-foreground">{label}</span>
+                                        ) : !a.canPublish ? (
+                                          // Lost the right to post here (EC-SOC-08): said in place of the handle, like a broken page.
+                                          <span className="truncate text-sm text-warning-soft-foreground">No permission</span>
                                         ) : (
                                           <span className="truncate text-sm text-subtle-foreground">{a.handle ? `@${a.handle}` : kindLabel(a.network, a.kind)}</span>
                                         )}
@@ -442,6 +447,7 @@ export function AccountMapScreen() {
                       label: `Add ${NET_WHAT[n]} from ${g[0].login.displayName ?? NET_LABEL[n]}`,
                     });
                 const off = unavailable(n);
+                if (!admin) return [];
                 return spots.map((s) => {
                   const p = drawn.at[s.key];
                   if (!p) return null;
@@ -489,14 +495,18 @@ export function AccountMapScreen() {
                       {off ? "Not available yet" : info?.fanout === "many" ? `Pick your ${NET_WHAT[n]} after signing in` : "One account per sign-in"}
                     </span>
                   </div>
-                  <Hint label={off ? (info?.error ?? UNAVAILABLE) : info?.route === "mock" ? DEMO : undefined}>
-                    <span>
-                      <Button variant="outline" size="sm" disabled={off} onClick={() => connect(n, "new")}>
-                        <PlusIcon data-icon="inline-start" />
-                        Connect
-                      </Button>
-                    </span>
-                  </Hint>
+                  {admin ? (
+                    <Hint label={off ? (info?.error ?? UNAVAILABLE) : info?.route === "mock" ? DEMO : undefined}>
+                      <span>
+                        <Button variant="outline" size="sm" disabled={off} onClick={() => connect(n, "new")}>
+                          <PlusIcon data-icon="inline-start" />
+                          Connect
+                        </Button>
+                      </span>
+                    </Hint>
+                  ) : (
+                    <span className="text-sm text-muted-foreground">An admin connects it</span>
+                  )}
                 </div>
               );
             })}
@@ -523,6 +533,14 @@ export function AccountMapScreen() {
         }}
         onConnect={connect}
         onPromptSaved={(n, p) => socialActions.setPrompt(n, p)}
+        admin={admin}
+        allAccounts={accounts}
+      />
+      <ConnectDialog
+        network={picking?.n ?? null}
+        existing={picking ? (byNetwork.get(picking.n) ?? []).map((a) => a.name) : []}
+        onClose={() => setPicking(null)}
+        onAdd={addPicked}
       />
     </>
   );

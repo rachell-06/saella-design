@@ -40,7 +40,38 @@ export type SocialAccount = {
   canPublish: boolean;
   login: { displayName: string | null; status: "active" | "expired" };
   slots?: QueueSlots;
+  /** Facebook Page: the Instagram account linked to it (PRD-12 AC-SOC-C-10); its comments and DMs come in through the
+   *  Page, and Saella can delete its posts through the Page (AC-SOC-P-12). */
+  linkedIg?: number;
+  /** Facebook Page: live updates (webhooks) on or off (AC-SOC-C-09). Off: reconnect and allow every permission. */
+  realtime?: boolean;
+  /** TikTok: connected before drafts existed, so drafts need one reconnect (BR-RULE-SOC-24, EC-SOC-25). */
+  noDrafts?: boolean;
 };
+
+/** What TikTok's creator info says about one account, read each time the TikTok card opens (PRD-12 AC-SOC-P-11,
+ *  TikTok Content Sharing Guidelines). `audited`: TikTok has approved Saella; until then every post is "Only me". */
+export type TiktokCreator = {
+  nickname: string;
+  maxVideoSec: number;
+  canPost: boolean;
+  /** The creator turned these off in TikTok: their boxes are greyed. */
+  commentOff?: boolean;
+  duetOff?: boolean;
+  stitchOff?: boolean;
+};
+export const TIKTOK_AUDITED = false;
+export const tiktokCreators: Record<number, TiktokCreator> = {
+  51: { nickname: "northwind.clay", maxVideoSec: 600, canPost: true, stitchOff: true },
+  52: { nickname: "northwind.studio", maxVideoSec: 180, canPost: true },
+};
+/** Who can see a TikTok video, in TikTok's words; before the audit only "Only me" can be picked. */
+export const TIKTOK_PRIVACY = [
+  { value: "PUBLIC_TO_EVERYONE", label: "Everyone" },
+  { value: "MUTUAL_FOLLOW_FRIENDS", label: "Friends" },
+  { value: "FOLLOWER_OF_CREATOR", label: "Followers" },
+  { value: "SELF_ONLY", label: "Only me" },
+] as const;
 
 /** Every account schedules in the workspace zone for now (PRD-12 keeps a zone per account; the mock has one). */
 export const ACCOUNT_TZ = "Ho Chi Minh City (GMT+7)";
@@ -70,17 +101,20 @@ const WEEKDAYS = [1, 2, 3, 4, 5];
 const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
 
 export const socialAccounts: SocialAccount[] = [
-  { id: 11, loginId: 1, network: "facebook", kind: "page", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: [...WEEKDAYS, 6], times: ["09:00", "19:00"] } },
-  { id: 12, loginId: 1, network: "facebook", kind: "page", name: "Northwind Studio Café", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: EVERY_DAY, times: ["08:00", "15:00"] } },
-  { id: 13, loginId: 1, network: "facebook", kind: "page", name: "Northwind Outlet", handle: null, status: "disabled", canPublish: true, login: { displayName: "Linh Tran", status: "active" } },
+  { id: 11, loginId: 1, network: "facebook", kind: "page", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: [...WEEKDAYS, 6], times: ["09:00", "19:00"] }, linkedIg: 21, realtime: true },
+  // Live updates off: it was connected before every permission was asked for (AC-SOC-C-09).
+  { id: 12, loginId: 1, network: "facebook", kind: "page", name: "Northwind Studio Café", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: EVERY_DAY, times: ["08:00", "15:00"] }, linkedIg: 22, realtime: false },
+  { id: 13, loginId: 1, network: "facebook", kind: "page", name: "Northwind Outlet", handle: null, status: "disabled", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, realtime: true },
   { id: 21, loginId: 2, network: "instagram", kind: "ig_business", name: "Northwind Ceramics", handle: "northwindceramics", status: "active", canPublish: true, login: { displayName: "northwindceramics", status: "active" }, slots: { days: EVERY_DAY, times: ["12:00", "19:00"] } },
   // Sign-in expired: the one disconnected account, until someone connects this Instagram again.
   { id: 22, loginId: 3, network: "instagram", kind: "ig_business", name: "Northwind Studio Café", handle: "northwind.cafe", status: "active", canPublish: true, login: { displayName: "northwind.cafe", status: "expired" }, slots: { days: [6], times: ["09:00"] } },
   { id: 41, loginId: 4, network: "linkedin", kind: "linkedin_org", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: [2, 3, 4], times: ["09:00"] } },
   { id: 42, loginId: 4, network: "linkedin", kind: "linkedin_member", name: "Linh Tran", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" } },
-  { id: 43, loginId: 8, network: "linkedin", kind: "linkedin_org", name: "Northwind Careers", handle: null, status: "active", canPublish: true, login: { displayName: "An Vo", status: "active" }, slots: { days: [3], times: ["10:00"] } },
+  // An Vo lost Content Admin on this page (PRD-12 EC-SOC-08): it shows "No permission" and takes no posts.
+  { id: 43, loginId: 8, network: "linkedin", kind: "linkedin_org", name: "Northwind Careers", handle: null, status: "active", canPublish: false, login: { displayName: "An Vo", status: "active" }, slots: { days: [3], times: ["10:00"] } },
   { id: 51, loginId: 5, network: "tiktok", kind: "tiktok_user", name: "Northwind Clay", handle: "northwind.clay", status: "active", canPublish: true, login: { displayName: "Northwind Clay", status: "active" }, slots: { days: [1, 4, 6], times: ["18:00"] } },
-  { id: 52, loginId: 9, network: "tiktok", kind: "tiktok_user", name: "Northwind Studio", handle: "northwind.studio", status: "disabled", canPublish: true, login: { displayName: "Northwind Studio", status: "active" } },
+  // Connected before TikTok drafts existed: posting works, drafts need one reconnect (EC-SOC-25).
+  { id: 52, loginId: 9, network: "tiktok", kind: "tiktok_user", name: "Northwind Studio", handle: "northwind.studio", status: "active", canPublish: true, login: { displayName: "Northwind Studio", status: "active" }, noDrafts: true },
 ];
 
 /** How Saella should write for each network (live /api/social/settings). Empty = its usual style. */
@@ -95,7 +129,20 @@ export type SocialMedia = { kind: "image" | "video"; url: string; width?: number
  *  derived from its targets (BR-RULE-SOC-03). */
 export type TargetStatus = "draft" | "queued" | "publishing" | "published" | "failed" | "removed" | "cancelled";
 /** Why a page is not simply live or queued, worded on screen by `issueText` (social/_components/rules.ts). */
-export type TargetIssue = "reconnect" | "no_permission" | "rate_limited" | "pending_network" | "timeout";
+export type TargetIssue =
+  | "reconnect"
+  | "no_permission"
+  | "rate_limited"
+  | "pending_network"
+  | "timeout"
+  /** LinkedIn's provider is down: the page waits (EC-SOC-11). */
+  | "provider_down"
+  /** TikTok before its audit: only 5 creators a day can post through Saella. */
+  | "tiktok_creators"
+  /** TikTok: the creator's daily post limit across apps (creator info spam_risk_too_many_posts). */
+  | "tiktok_daily"
+  /** TikTok: a 6th unposted draft in 24 hours (EC-SOC-25); never retried. */
+  | "tiktok_drafts";
 
 /** One account a post goes to, with its own result and newest numbers. */
 export type SocialTarget = {
@@ -126,6 +173,8 @@ export type SocialPost = {
   scheduledAt: string | null;
   body: string;
   media: SocialMedia[];
+  /** The media is marked as made with AI: Instagram shows its AI label (PRD-12 AC-SOC-P-06); other networks have no field. */
+  aiMade?: boolean;
   targets: SocialTarget[];
 };
 
@@ -193,11 +242,12 @@ export const socialPosts: SocialPost[] = [
     createdAt: "2026-10-20T02:00:00Z",
     scheduledAt: localIso("2026-10-21", "19:00"),
     body: "Something warm is coming out of the kiln next week.",
-    media: [PHOTO(7)],
+    // Photo and video together: a mixed post (Instagram shows both; Facebook took the photo).
+    media: [PHOTO(7), VIDEO(5)],
     targets: [
-      // Taken down by Facebook after it went out.
-      { ...live(1901, 11, "facebook", localIso("2026-10-21", "19:01"), null), status: "removed", permalink: null },
-      live(1902, 21, "instagram", localIso("2026-10-21", "19:01"), { views: 3120, likes: 244, comments: 9, saves: 31 }),
+      // Taken down by Facebook after it went out: its numbers stay (EC-SOC-12).
+      { ...live(1901, 11, "facebook", localIso("2026-10-21", "19:01"), { reach: 1180, impressions: 1520, likes: 48, comments: 4, shares: 2 }), status: "removed", permalink: null },
+      live(1902, 21, "instagram", localIso("2026-10-21", "19:01"), { views: 3120, reach: 2400, likes: 244, comments: 9, shares: 12, saves: 31 }),
     ],
   },
   // ── Published, this week
@@ -211,10 +261,10 @@ export const socialPosts: SocialPost[] = [
     body: "Our autumn glazes are here 🍂 Rust, moss and oat, each piece dipped by hand in our Thu Duc studio.\n\nFood-safe, dishwasher-safe, made in small batches. Take 15% off your first order with AUTUMN15 until Nov 30.\n\nnorthwind-ceramics.com/autumn #handmade #ceramics #tableware",
     media: [PHOTO(1), PHOTO(2), PHOTO(3)],
     targets: [
-      live(1011, 11, "facebook", localIso("2026-10-26", "09:01"), { impressions: 4820, likes: 212, comments: 18, shares: 27 }),
-      live(1012, 12, "facebook", localIso("2026-10-26", "09:02"), { impressions: 1310, likes: 64, comments: 5, shares: 3 }),
-      live(1013, 21, "instagram", localIso("2026-10-26", "09:01"), { views: 6930, likes: 488, comments: 41, saves: 96 }),
-      live(1014, 41, "linkedin", localIso("2026-10-26", "09:01"), { impressions: 2210, likes: 57, comments: 6, shares: 4 }, {
+      live(1011, 11, "facebook", localIso("2026-10-26", "09:01"), { reach: 3610, impressions: 4820, likes: 212, comments: 18, shares: 27 }),
+      live(1012, 12, "facebook", localIso("2026-10-26", "09:02"), { reach: 980, impressions: 1310, likes: 64, comments: 5, shares: 3 }),
+      live(1013, 21, "instagram", localIso("2026-10-26", "09:01"), { views: 6930, reach: 5210, likes: 488, comments: 41, shares: 40, saves: 96 }),
+      live(1014, 41, "linkedin", localIso("2026-10-26", "09:01"), { impressions: 2210, likes: 57, comments: 6, shares: 4, clicks: 88 }, {
         bodyOverride:
           "Our autumn range is out: 12 hand-glazed pieces in rust, moss and oat, food-safe and dishwasher-safe.\n\nCafé and hotel buyers: ask about volume pricing from 50 pieces.\n\nnorthwind-ceramics.com/autumn",
       }),
@@ -231,7 +281,7 @@ export const socialPosts: SocialPost[] = [
     media: [VIDEO(1)],
     targets: [
       live(1041, 51, "tiktok", localIso("2026-10-26", "18:03"), { views: 12840, likes: 1033, comments: 58, shares: 71 }),
-      live(1042, 21, "instagram", localIso("2026-10-26", "18:02"), { views: 5120, likes: 402, comments: 22, saves: 61 }),
+      live(1042, 21, "instagram", localIso("2026-10-26", "18:02"), { views: 5120, reach: 3900, likes: 402, comments: 22, shares: 18, saves: 61 }),
     ],
   },
   {
@@ -243,7 +293,7 @@ export const socialPosts: SocialPost[] = [
     scheduledAt: localIso("2026-10-27", "08:00"),
     body: "Rust mugs are back in stock. 350 ml, fits a flat white with room for latte art.",
     media: [PHOTO(6)],
-    targets: [live(1051, 11, "facebook", localIso("2026-10-27", "08:01"), { impressions: 980, likes: 41, comments: 3, shares: 1 })],
+    targets: [live(1051, 11, "facebook", localIso("2026-10-27", "08:01"), { reach: 760, impressions: 980, likes: 41, comments: 3, shares: 1 })],
   },
   {
     id: 103,
@@ -255,7 +305,7 @@ export const socialPosts: SocialPost[] = [
     body: "Oat glaze plates, stacked and ready for your table. Shop the set: northwind-ceramics.com/autumn",
     media: [PHOTO(5)],
     targets: [
-      live(1031, 12, "facebook", localIso("2026-10-27", "09:01"), { impressions: 640, likes: 38, comments: 2, shares: 1 }),
+      live(1031, 12, "facebook", localIso("2026-10-27", "09:01"), { reach: 510, impressions: 640, likes: 38, comments: 2, shares: 1 }),
       live(1032, 21, "instagram", localIso("2026-10-27", "09:01"), null),
       // The one failed page this week: LinkedIn timed out, nothing was posted. Retry sends only this page.
       { id: 1033, accountId: 42, network: "linkedin", status: "failed", issue: "timeout", permalink: null, metrics: null },
@@ -273,7 +323,7 @@ export const socialPosts: SocialPost[] = [
     targets: [
       // Accepted by the network, not confirmed yet: no link, no numbers.
       { ...live(1061, 42, "linkedin", localIso("2026-10-27", "09:31"), null), issue: "pending_network", permalink: null },
-      live(1062, 11, "facebook", localIso("2026-10-27", "09:31"), { impressions: 410, likes: 22, comments: 14 }),
+      live(1062, 11, "facebook", localIso("2026-10-27", "09:31"), { reach: 330, impressions: 410, likes: 22, comments: 14 }),
     ],
   },
   {
@@ -300,6 +350,18 @@ export const socialPosts: SocialPost[] = [
     body: "Trimming a moss bowl, start to finish. #pottery #handmade",
     media: [VIDEO(3)],
     targets: [{ ...live(1171, 51, "tiktok", localIso("2026-10-25", "18:01"), null), permalink: null, tiktokDraft: true }],
+  },
+  {
+    // TikTok refused a 6th unposted draft in 24 hours (EC-SOC-25): Failed, explained, no Retry.
+    id: 118,
+    collectionId: 1,
+    title: "Glaze drip close-up",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-25T11:00:00Z",
+    scheduledAt: localIso("2026-10-26", "20:00"),
+    body: "Watch the moss glaze pool at the foot of a bowl. #ceramics",
+    media: [VIDEO(4)],
+    targets: [{ id: 1181, accountId: 51, network: "tiktok", status: "failed", issue: "tiktok_drafts", tiktokDraft: true, permalink: null, metrics: null }],
   },
   // ── Going out now
   {
@@ -372,7 +434,8 @@ export const socialPosts: SocialPost[] = [
     scheduledAt: localIso("2026-10-28", "14:00"),
     body: "Running a café or hotel kitchen? Ask for a sample box: one cup, one plate and one bowl in each glaze, sent free to your door.",
     media: [PHOTO(11)],
-    targets: [queued(1151, 11, "facebook"), queued(1152, 41, "linkedin")],
+    // LinkedIn's provider is down: that page waits, the post stays Scheduled (EC-SOC-11).
+    targets: [queued(1151, 11, "facebook"), queued(1152, 41, "linkedin", { issue: "provider_down" })],
   },
   {
     id: 108,
@@ -502,6 +565,18 @@ export type InboxItem = {
   status: "open" | "replied" | "done";
   /** Hidden on the network (Facebook / Instagram comments, Threads replies; PRD-12 AC-SOC-I-11). */
   hidden?: boolean;
+  /** A comment: a post that mentions the account rather than a comment under its post (Type "Mentions", AC-SOC-I-08). */
+  mention?: boolean;
+  /** A comment under a post made outside Saella, straight on the network (AC-SOC-I-09): "Posted on {network}". */
+  outside?: boolean;
+  /** A comment under a post Saella hasn't read yet (EC-SOC-18). */
+  notLoaded?: boolean;
+  /** Meta left out who wrote it (EC-SOC-19): shown as "Someone", and no tag can be offered. */
+  noAuthorId?: boolean;
+  /** A comment that already got its one private message (AC-SOC-I-13, EC-SOC-22). */
+  privateSent?: boolean;
+  /** A direct message opened by a private reply to this comment id: locked until the person answers (EC-SOC-21). */
+  fromComment?: string;
   assignee?: string | null;
   /** Every reply sent from Saella, oldest first: the conversation keeps all of them (designer 2026-12-04). */
   /** `seenAt`: when the customer read it — direct messages only (Messenger/Instagram send read receipts; comments
@@ -512,10 +587,26 @@ export type InboxItem = {
 const NOW_MS = Date.parse(NOW);
 const minutesAgo = (m: number) => new Date(NOW_MS - m * 60_000).toISOString();
 const WINDOW_MS = 86_400_000;
+const HUMAN_MS = 7 * WINDOW_MS;
 
 /** A direct message can be answered from Saella only within 24 hours of the customer's last message (PRD-12
  *  BR-RULE-SOC-09/20). Counted from the customer's message only: our replies, Mark done or Reopen never reopen it. */
 export const replyWindowClosed = (m: Pick<InboxItem, "kind" | "at">, nowMs = NOW_MS) => m.kind === "Message" && nowMs - Date.parse(m.at) > WINDOW_MS;
+/** Where a direct message stands (PRD-12 AC-SOC-I-05/14, BR-RULE-SOC-09/20): "open" within 24 hours of the customer's
+ *  last message; "human" up to 7 days, a reply written by a person (Meta's Human Agent); then "closed". A private reply
+ *  waits for the person to answer first ("waiting", EC-SOC-21). Comments are always "open". */
+export function replyWindow(m: Pick<InboxItem, "kind" | "at" | "fromComment" | "replies">, nowMs = NOW_MS): "open" | "human" | "closed" | "waiting" {
+  if (m.kind !== "Message") return "open";
+  if (m.fromComment) return "waiting";
+  const age = nowMs - Date.parse(m.at);
+  return age <= WINDOW_MS ? "open" : age <= HUMAN_MS ? "human" : "closed";
+}
+/** A private message to a comment is allowed once, within 7 days of the comment (AC-SOC-I-13); null when it can go. */
+export function privateReplyRefusal(m: Pick<InboxItem, "at" | "privateSent">, nowMs = NOW_MS) {
+  if (m.privateSent) return "A private message was already sent for this comment.";
+  if (nowMs - Date.parse(m.at) > HUMAN_MS) return "This comment is more than 7 days old, so a private message can no longer be sent.";
+  return null;
+}
 /** Waits for an answer from the team: open and not spam. The one definition behind the sidebar badge, the Unanswered
  *  and Mine tabs (PATTERNS.md 9.7: one number, one source). A message past its window still counts: it is answered in
  *  the network's app, then marked done. */
@@ -543,9 +634,20 @@ export const socialInbox: InboxItem[] = [
   { id: "i14", kind: "Comment", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Win Big Now", ago: "5 h ago", at: minutesAgo(310), postId: 101, text: "Earn $500 a day from home, DM me!!!", asks: false, spam: true, fresh: true, status: "open" },
   { id: "i15", kind: "Comment", network: "instagram", accountId: 21, page: "@northwindceramics", who: "followers.boost.24", ago: "6 h ago", at: minutesAgo(360), postId: 104, text: "Get 10k followers today, link in bio", asks: false, spam: true, fresh: true, status: "open" },
   // Older, already handled: the Inbox shows them under the open ones.
-  { id: "i16", kind: "Comment", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Grace Lim", ago: "Yesterday", at: minutesAgo(20 * 60), postId: 101, text: "What's the lead time for 60 mugs?", asks: true, status: "replied", replies: [{ text: "Hi Grace, about 3 weeks for 60 mugs. We'll message you the details.", by: MINH, at: minutesAgo(19 * 60) }] },
-  { id: "i17", kind: "Comment", network: "linkedin", accountId: 43, page: "Northwind Careers", who: "Rahul Mehta", ago: "Yesterday", at: minutesAgo(22 * 60), text: "Are you hiring glaze technicians this year?", asks: true, draft: "Hi Rahul, not right now, but we post every opening on this page first. Thanks for asking!", status: "open", assignee: CURRENT_USER },
-  { id: "i18", kind: "Comment", network: "instagram", accountId: 21, page: "@northwindceramics", who: "kiln.and.co", ago: "2 d ago", at: minutesAgo(48 * 60), text: "Love the oat plates. Do you do custom logos?", asks: true, status: "done" },
+  { id: "i16", kind: "Comment", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Grace Lim", ago: "Yesterday", at: minutesAgo(20 * 60), postId: 101, text: "What's the lead time for 60 mugs?", asks: true, status: "replied", privateSent: true, replies: [{ text: "Hi Grace, about 3 weeks for 60 mugs. We'll message you the details.", by: MINH, at: minutesAgo(19 * 60) }] },
+  { id: "i17", outside: true, kind: "Comment", network: "linkedin", accountId: 43, page: "Northwind Careers", who: "Rahul Mehta", ago: "Yesterday", at: minutesAgo(22 * 60), text: "Are you hiring glaze technicians this year?", asks: true, draft: "Hi Rahul, not right now, but we post every opening on this page first. Thanks for asking!", status: "open", assignee: CURRENT_USER },
+  { id: "i18", outside: true, kind: "Comment", network: "instagram", accountId: 21, page: "@northwindceramics", who: "kiln.and.co", ago: "2 d ago", at: minutesAgo(48 * 60), text: "Love the oat plates. Do you do custom logos?", asks: true, status: "done" },
+  // A direct message past the 7-day Human Agent window: locked (AC-SOC-I-14).
+  { id: "i19", kind: "Message", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Lena Hoang", ago: "9 d ago", at: minutesAgo(9 * 24 * 60), text: "Do you still make the speckled bowls?", asks: true, status: "open" },
+  // An Instagram mention: a post by someone else that tags the account (Type "Mentions", Meta: Instagram mentions).
+  { id: "i20", kind: "Comment", mention: true, outside: true, network: "instagram", accountId: 21, page: "@northwindceramics", who: "saigon.brew", ago: "50 min ago", at: minutesAgo(50), text: "Our new cups from @northwindceramics just landed. Flat whites taste better already.", asks: false, status: "open" },
+  // Meta left out who wrote it (EC-SOC-19): "Someone", no tag offered.
+  { id: "i21", kind: "Comment", noAuthorId: true, network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Someone", ago: "35 min ago", at: minutesAgo(35), postId: 106, text: "Oat, definitely.", asks: false, status: "open" },
+  // Under a post Saella hasn't read yet (EC-SOC-18).
+  { id: "i22", kind: "Comment", notLoaded: true, network: "facebook", accountId: 12, page: "Northwind Studio Café", who: "Bich Ngoc", ago: "1 h ago", at: minutesAgo(70), text: "Is the café open on Monday?", asks: true, draft: "Hi Bich Ngoc, yes: we're open Monday from 8 AM to 6 PM.", status: "open" },
+  { id: "i23", kind: "Message", network: "facebook", accountId: 12, page: "Northwind Studio Café", who: "Tuan Ho", ago: "3 h ago", at: minutesAgo(185), text: "Can I reserve a table for six on Saturday?", asks: true, draft: "Hi Tuan, yes! A table for six is yours on Saturday. What time suits you?", status: "open" },
+  // An old comment on a Facebook post made outside Saella: past 7 days, so no private message (EC-SOC-22).
+  { id: "i24", kind: "Comment", outside: true, network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Khoa Bui", ago: "9 d ago", at: minutesAgo(9 * 24 * 60), text: "Do you ship to Da Nang?", asks: true, status: "replied", replies: [{ text: "Hi Khoa, yes: 2 to 3 days to Da Nang.", by: CURRENT_USER, at: minutesAgo(9 * 24 * 60 - 30) }] },
 ];
 
 /** Answers the team reuses (Buffer "Saved replies", Competitor.md B9). */

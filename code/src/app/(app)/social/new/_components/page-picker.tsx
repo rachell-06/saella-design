@@ -96,7 +96,7 @@ export function PagePicker({
                               {sub && <span className={cn("truncate text-xs", blocked ? "text-warning-soft-foreground" : "text-muted-foreground")}>{sub}</span>}
                             </span>
                           </Label>
-                          {blocked && (
+                          {blocked?.fix && (
                             <Button variant="outline" size="xs" onClick={() => onFix(a.id)}>
                               {blocked.fix}
                             </Button>

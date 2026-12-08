@@ -35,8 +35,9 @@ export function PageMark({
   still?: boolean;
 }) {
   const mark = MARK[target.status];
-  // The word with its note: "Scheduled · Delayed by Instagram's posting limit", "Published · In TikTok drafts".
-  const word = pageWord(target);
+  // The word with its note: "Scheduled · Delayed by Instagram's posting limit", "Published · In TikTok drafts". Draft
+  // shows on the post only, never on a page (Design PRD 2026-12-08).
+  const word = target.status === "draft" ? null : pageWord(target);
   const name = account?.name ?? brand(target.network);
   const small = size < 20;
   const body = (
@@ -61,12 +62,13 @@ export function PageMark({
       )}
       {!still && (
         <span className="sr-only">
-          {name}, {brand(target.network)}: {word}
+          {name}, {brand(target.network)}
+          {word && `: ${word}`}
         </span>
       )}
     </span>
   );
-  return still ? body : <Hint label={`${name} · ${word}`}>{body}</Hint>;
+  return still ? body : <Hint label={word ? `${name} · ${word}` : name}>{body}</Hint>;
 }
 
 /** Every page of a post, in a row. */

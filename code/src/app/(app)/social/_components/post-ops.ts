@@ -1,11 +1,15 @@
 import { toast } from "sonner";
-import type { SocialPost } from "@/lib/mock/social";
+import type { SocialPost, SocialTarget } from "@/lib/mock/social";
 import { socialActions, socialNow } from "@/lib/mock/social-store";
 import { failedOf, NOW_MS, phaseOf, publishingNow, startedOf, whenText } from "./model";
 
 // What a post's buttons do (mock of /api/social/posts/:id), shared by the Posts row and the post sheet.
 
 const nowIso = () => new Date(NOW_MS).toISOString();
+
+/** A failed page Retry can send again: not a TikTok drafts refusal, which waits for the person (EC-SOC-25: never retried). */
+const retryable = (t: SocialTarget) => t.status === "failed" && t.issue !== "tiktok_drafts";
+export const retryableOf = (p: SocialPost) => p.targets.filter(retryable);
 
 /**
  * Which actions a post offers (QC 2026-12-07 L6): one answer for the row's ⋯ menu and the post sheet, so both always
@@ -17,9 +21,11 @@ export function postActions(p: SocialPost) {
   return {
     edit: phaseOf(p) !== "published" && !started,
     publishNow: upcoming && !!p.scheduledAt && Date.parse(p.scheduledAt) > NOW_MS && p.targets.some((t) => t.status === "queued"),
-    /** Off the schedule ("Move to drafts"). */
-    toDrafts: upcoming && !started,
-    retry: failedOf(p).length > 0,
+    /** Stop a scheduled post (PRD-12 AC-SOC-P-14, EC-SOC-30): it turns Failed · "Cancelled", never back to Draft. */
+    cancel: upcoming && !started,
+    /** A cancelled post goes back on the schedule at a time the user picks (AC-SOC-P-15). */
+    scheduleAgain: p.targets.some((t) => t.status === "cancelled") && !failedOf(p).length,
+    retry: retryableOf(p).length > 0,
   };
 }
 
@@ -63,11 +69,11 @@ export function reschedule(p: SocialPost, at: string) {
 
 /** Sends only the failed pages again (PRD-12 EC-SOC-03), or just `only`; the live ones are left alone. */
 export function retryFailed(p: SocialPost, only?: number) {
-  const again = (id: number, status: string) => status === "failed" && (only === undefined || id === only);
-  const n = p.targets.filter((t) => again(t.id, t.status)).length;
+  const again = (t: SocialTarget) => retryable(t) && (only === undefined || t.id === only);
+  const n = p.targets.filter(again).length;
   socialActions.updatePost(p.id, (q) => ({
     ...q,
-    targets: q.targets.map((t) => (again(t.id, t.status) ? { ...t, status: "publishing", issue: null } : t)),
+    targets: q.targets.map((t) => (again(t) ? { ...t, status: "publishing", issue: null } : t)),
   }));
   toast.success(n === 1 ? "Retrying the failed page" : `Retrying ${n} failed pages`);
 }
@@ -82,11 +88,21 @@ export function publishNow(p: SocialPost) {
   toast.success("Publishing now");
 }
 
-/** Takes a scheduled post off the schedule; it stays in Drafts with its time. */
-export function moveToDrafts(p: SocialPost) {
+/** Stops a scheduled post: its pages that haven't gone are cancelled, so it reads Failed · "Cancelled" (EC-SOC-30). */
+export function cancelPost(p: SocialPost) {
   socialActions.updatePost(p.id, (q) => ({
     ...q,
-    targets: q.targets.map((t) => (t.status === "queued" ? { ...t, status: "draft" } : t)),
+    targets: q.targets.map((t) => (t.status === "queued" || t.status === "draft" ? { ...t, status: "cancelled", issue: null } : t)),
   }));
-  toast.success("Moved to Drafts");
+  toast.success("Post cancelled", { description: "Schedule it again any time." });
+}
+
+/** Puts a cancelled post back on the schedule at `at` (AC-SOC-P-15): it reads Scheduled again. */
+export function scheduleAgain(p: SocialPost, at: string) {
+  socialActions.updatePost(p.id, (q) => ({
+    ...q,
+    scheduledAt: at,
+    targets: q.targets.map((t) => (t.status === "cancelled" ? { ...t, status: "queued" } : t)),
+  }));
+  toast.success(`Scheduled for ${whenText(at)}`);
 }

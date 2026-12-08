@@ -15,7 +15,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { SUPPORTED_NETWORKS, type SocialNetwork, type SocialPost } from "@/lib/mock/social";
-import { socialActions } from "@/lib/mock/social-store";
+import { socialActions, useSocial } from "@/lib/mock/social-store";
 import { brand, LIVE_DELETE } from "./rules";
 
 const names = (nets: SocialNetwork[]) => {
@@ -25,8 +25,9 @@ const names = (nets: SocialNetwork[]) => {
 
 /**
  * Delete a post (Posts row ⋯ and the post sheet). Once a page has it live, Saella can also take it down where the
- * network allows (live rules.ts LIVE_DELETE, PRD-12 AC-SOC-P-12); elsewhere it says the post stays and is removed by
- * hand in that app. Asks first: taking a post down can't be undone.
+ * network allows (live rules.ts LIVE_DELETE). Instagram comes down only through a connected Facebook Page linked to it
+ * (PRD-12 AC-SOC-P-12), so it counts as automatic then; elsewhere the post stays and is removed by hand in the app.
+ * Asks first: taking a post down can't be undone.
  */
 export function DeletePostDialog({ post, onClose, onDeleted }: { post: SocialPost | null; onClose: () => void; onDeleted?: () => void }) {
   return (
@@ -37,10 +38,15 @@ export function DeletePostDialog({ post, onClose, onDeleted }: { post: SocialPos
 }
 
 function Body({ post, onClose, onDeleted }: { post: SocialPost; onClose: () => void; onDeleted?: () => void }) {
+  const { accounts } = useSocial();
   // A TikTok draft sits in the creator's drafts, not live: nothing to take down.
-  const live = SUPPORTED_NETWORKS.filter((n) => post.targets.some((t) => t.network === n && t.status === "published" && !t.tiktokDraft));
-  const can = live.filter((n) => LIVE_DELETE[n]);
-  const byHand = live.filter((n) => !LIVE_DELETE[n]);
+  const out = post.targets.filter((t) => t.status === "published" && !t.tiktokDraft);
+  const viaPage = (accountId: number) =>
+    accounts.some((a) => a.network === "facebook" && a.linkedIg === accountId && a.status !== "lost" && a.login.status === "active");
+  const down = (t: (typeof out)[number]) => LIVE_DELETE[t.network] || (t.network === "instagram" && viaPage(t.accountId));
+  const live = SUPPORTED_NETWORKS.filter((n) => out.some((t) => t.network === n));
+  const can = live.filter((n) => out.some((t) => t.network === n && down(t)));
+  const byHand = live.filter((n) => out.some((t) => t.network === n && !down(t)));
   const [takeDown, setTakeDown] = useState(true);
   const stays = takeDown ? byHand : live;
 
@@ -59,7 +65,7 @@ function Body({ post, onClose, onDeleted }: { post: SocialPost; onClose: () => v
           {!live.length
             ? "It won't go out, and it leaves Saella."
             : stays.length
-              ? `It leaves Saella. It stays live on ${names(stays)}: remove it there by hand.`
+              ? `It leaves Saella. It stays live on ${names(stays)}: remove it by hand in the app.`
               : "It leaves Saella and comes down from every page. This can't be undone."}
         </AlertDialogDescription>
       </AlertDialogHeader>

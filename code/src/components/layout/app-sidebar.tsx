@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import {
   BellIcon,
   Building2Icon,
+  ChartLineIcon,
   ChevronsUpDownIcon,
   CreditCardIcon,
   GlobeIcon,
@@ -126,6 +127,8 @@ const groups: { label?: string; isNew?: boolean; items: NavItem[] }[] = [
       // Social posting (live app origin/development: nav.social → /dashboard/social). Posts (not "Campaigns", so it
       // doesn't read like the email campaigns above) · Inbox · Accounts (designer 2026-12-04).
       { href: "/social", label: "Posts", icon: Share2Icon, exact: true, match: ["/social/new", "/social/campaigns"], keywords: ["Social", "New post", "Collections"] },
+      // Insights: per-page numbers (PRD-12 AC-SOC-M-03/04/05); where they live is still open with the PO (decisions.md).
+      { href: "/social/insights", label: "Insights", icon: ChartLineIcon, keywords: ["Analytics", "Followers", "Reach", "Engagement", "Reply time", "Stats"] },
       { href: "/social/inbox", label: "Inbox", icon: InboxIcon, keywords: ["Comments", "Messages", "Replies"] },
       { href: "/social/accounts", label: "Accounts", icon: AtSignIcon, keywords: ["Social accounts", "Connections", "Posting slots"] },
     ],

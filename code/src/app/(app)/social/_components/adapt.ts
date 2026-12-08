@@ -12,9 +12,10 @@ export const STORE_TARGETS = "saella.post.targets";
 export const POST_ACCOUNTS: SocialAccount[] = socialAccounts;
 
 /** Why a page can't be picked right now, or null when it can. One name for a broken page everywhere: "Needs
- *  reconnecting" (Posts alert, New post, Accounts). */
-export function blockedReason(a: SocialAccount): { text: string; fix: string } | null {
+ *  reconnecting" (Posts alert, New post, Accounts). No permission (EC-SOC-08) has no fix here: a page admin gives it. */
+export function blockedReason(a: SocialAccount): { text: string; fix: string | null } | null {
   if (a.login.status === "expired" || a.status === "lost") return { text: "Needs reconnecting", fix: "Reconnect" };
+  if (!a.canPublish) return { text: "No permission", fix: null };
   if (a.status === "disabled") return { text: "Turned off", fix: "Turn on" };
   return null;
 }
@@ -159,6 +160,7 @@ export function problemsOf(n: SocialNetwork, text: string, media: SocialMedia[])
     else if (/needs a photo or a video/.test(i.text))
       out.push({ text: NETWORK_RULES[n].video ? `${b} needs a photo or video` : `${b} needs a photo`, fix: "add a photo", add: "image" });
     else if (/characters/.test(i.text)) out.push({ text: i.text, fix: "shorten the text" });
+    else if (/hashtags/.test(i.text)) out.push({ text: i.text, fix: "edit the text" });
     else if (/Write something/.test(i.text)) continue;
     else out.push({ text: i.text, fix: "change the media" });
   }

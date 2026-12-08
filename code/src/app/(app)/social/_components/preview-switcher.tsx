@@ -5,6 +5,7 @@ import { SUPPORTED_NETWORKS, type SocialNetwork } from "@/lib/mock/social";
 import { cn } from "@/lib/utils";
 import { ListRow } from "@/components/saella/list-row";
 import { NetworkIcon } from "./network-icon";
+import { previewWidth } from "./post-preview";
 import { brand } from "./rules";
 
 export type SwitchItem = {
@@ -58,7 +59,13 @@ export function PreviewSwitcher({
 
   if (!cur) return null;
   const row = (i: SwitchItem) => (
-    <ListRow key={i.key} selected={i.key === cur.key} onSelect={() => setActive(i.key)} className="gap-2.5 px-3 py-2">
+    <ListRow
+      key={i.key}
+      selected={i.key === cur.key}
+      onSelect={() => setActive(i.key)}
+      // Neutral selection, as the Inbox list (designer 2026-12-08: less orange).
+      className="gap-2.5 px-3 py-2 aria-[current=true]:bg-muted aria-[current=true]:before:opacity-0 focus-visible:ring-foreground/30"
+    >
       {i.avatar ?? <NetworkIcon network={i.network} size={24} />}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm font-medium">{i.title}</span>
@@ -73,7 +80,12 @@ export function PreviewSwitcher({
     // preview (it used to shrink to the sheet and clip the image and actions, designer 2026-12-07).
     <div className={cn("grid shrink-0 grid-cols-[minmax(0,1fr)_256px] divide-x overflow-hidden rounded-lg border", className)}>
       <div className="flex min-w-0 flex-col gap-4 bg-muted/40 p-6">
-        {cur.head}
+        {/* The head (status, reason, numbers) lines up with the preview under it: same width, centred. */}
+        {cur.head && (
+          <div className="mx-auto w-full" style={{ maxWidth: previewWidth(cur.network) }}>
+            {cur.head}
+          </div>
+        )}
         <div key={cur.key}>{cur.body}</div>
       </div>
       <nav aria-label={label} className="flex flex-col py-2">

@@ -5,7 +5,7 @@ import { NOW } from "@/lib/mock/constants";
 import { localIso, type SocialAccount, type SocialPost, type SocialTarget } from "@/lib/mock/social";
 import { members } from "@/lib/mock/workspace";
 import { formatTime, WORKSPACE_TZ_LABEL } from "@/lib/time";
-import { brand, failNote } from "./rules";
+import { brand, failNote, isMoving } from "./rules";
 
 export const NOW_MS = Date.parse(NOW);
 const DAY_MS = 86_400_000;
@@ -105,34 +105,29 @@ export const publishingNow = (p: SocialPost) =>
 /**
  * The post's own status word, derived from its pages, with the note that says why when it isn't plain. PRD-12
  * BR-RULE-SOC-28 (AC-SOC-P-13), four words: Published when every page went out (a TikTok draft counts, noted "In TikTok
- * drafts"); Scheduled while pages wait or go out, noted "Publishing…" or "Delayed by Instagram's posting limit"; Failed
- * as soon as a page failed or was cancelled, even with pages still going ("1 page failed"); once finished it is noted
- * "Published n/m" when some went out, else the network's reason or "Cancelled". Draft only for a post never scheduled.
+ * drafts"); Scheduled while pages wait or go out; Failed as soon as a page failed or was cancelled, even with pages still
+ * going. A Failed note always gives the reason, after "Published n/m" when some went out ("Published 1/3 · Instagram
+ * needs reconnecting"). `moving`: a page is being sent or not shown by its network yet, drawn as a small moving mark,
+ * never as words (designer 2026-12-08, Design PRD). Draft only for a post never scheduled.
  */
-export function postStatus(p: SocialPost): { status: Status; label: string; note?: string } {
+export function postStatus(p: SocialPost): { status: Status; label: string; note?: string; moving?: boolean } {
   const phase = phaseOf(p);
   if (phase === "draft") return { status: "draft", label: "Draft" };
-  const s = p.targets.map((t) => t.status);
   const failed = failedOf(p);
-  if (phase === "upcoming") {
-    // Pages still going out, one already failed: Failed now, so it isn't missed (designer 2026-12-08, Q5).
-    if (failed.length) return { status: "failed", label: "Failed", note: `${failed.length} ${failed.length === 1 ? "page" : "pages"} failed` };
-    // A page going out says so first; once only pages held by the network's limit are left, the delay is the news.
-    const held = p.targets.find((t) => t.status === "queued" && t.issue === "rate_limited");
-    const note = publishingNow(p) ? "Publishing…" : held ? `Delayed by ${brand(held.network)}'s posting limit` : undefined;
-    return { status: "scheduled", label: "Scheduled", note };
+  const cancelled = p.targets.some((t) => t.status === "cancelled");
+  const moving = publishingNow(p) || p.targets.some(isMoving) || undefined;
+  if (failed.length || cancelled) {
+    const reason = failed.length > 1 ? `${failed.length} pages failed` : failed.length ? failNote(failed[0]) : "Cancelled";
+    const out = p.targets.filter(isOut).length;
+    return { status: "failed", label: "Failed", note: out ? `Published ${out}/${p.targets.length} · ${reason}` : reason, moving };
   }
-  if (!failed.length && !s.includes("cancelled"))
-    return { status: "sent", label: "Published", note: p.targets.some((t) => t.tiktokDraft) ? "In TikTok drafts" : undefined };
-  const out = p.targets.filter(isOut).length;
-  const note = out
-    ? `Published ${out}/${p.targets.length}`
-    : failed.length > 1
-      ? `${failed.length} pages failed`
-      : failed.length
-        ? failNote(failed[0])
-        : "Cancelled";
-  return { status: "failed", label: "Failed", note };
+  if (phase === "upcoming") {
+    // Once only pages held by the network are left, the delay is the news.
+    const held = p.targets.find((t) => t.status === "queued" && (t.issue === "rate_limited" || t.issue === "provider_down"));
+    const note = moving ? undefined : held?.issue === "rate_limited" ? `Delayed by ${brand(held.network)}'s posting limit` : held ? `${brand(held.network)} is down` : undefined;
+    return { status: "scheduled", label: "Scheduled", note, moving };
+  }
+  return { status: "sent", label: "Published", note: p.targets.some((t) => t.tiktokDraft) ? "In TikTok drafts" : undefined, moving };
 }
 
 /** The Status filter on Posts (designer 2026-12-07). Failed is something to act on, so a post may sit there as well

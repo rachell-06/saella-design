@@ -43,7 +43,7 @@ export function markStatus(p: SocialPost): SocialTarget["status"] {
   if (status === "draft") return "draft";
   if (status === "sent") return "published";
   if (status === "failed") return "failed";
-  // Scheduled: the ↑ mark while it is being sent ("Publishing…").
+  // Scheduled: the ↑ mark while it is being sent.
   return publishingNow(p) ? "publishing" : "queued";
 }
 
@@ -51,8 +51,8 @@ export function markStatus(p: SocialPost): SocialTarget["status"] {
 export function postLabel(p: SocialPost) {
   const at = whenOf(p);
   const pages = p.targets.length;
-  const { label, note } = postStatus(p);
-  return `${postName(p) || "Untitled post"}, ${at ? timeOf(at) : ""}, ${label}${note ? ` (${note})` : ""}, ${pages} ${pages === 1 ? "page" : "pages"}`;
+  const { label, note, moving } = postStatus(p);
+  return `${postName(p) || "Untitled post"}, ${at ? timeOf(at) : ""}, ${label}${moving ? ", publishing" : ""}${note ? ` (${note})` : ""}, ${pages} ${pages === 1 ? "page" : "pages"}`;
 }
 
 type Placed = { p: SocialPost; start: number; lane: number; lanes: number; length: number };

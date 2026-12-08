@@ -1,200 +1,162 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import {
-  ArrowRightIcon,
-  CheckIcon,
-  CircleCheckIcon,
-  EllipsisIcon,
-  EyeIcon,
-  EyeOffIcon,
-  ExternalLinkIcon,
-  InboxIcon,
-  LockIcon,
-  MailIcon,
-  MessageCircleIcon,
-  MessageSquareReplyIcon,
-  RotateCcwIcon,
-  SendIcon,
-  ShieldAlertIcon,
-  SparklesIcon,
-  Trash2Icon,
-  UserIcon,
-  UsersIcon,
-} from "lucide-react";
+import { CircleCheckIcon, EyeOffIcon, InboxIcon, RotateCwIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
-import { Hint } from "@/components/saella/hint";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Bubble, BubbleContent } from "@/components/ui/bubble";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FilterChips, FilterPopover, FilterSelect, type FilterChip } from "@/components/saella/filter-popover";
+import { Hint } from "@/components/saella/hint";
 import { ListRow } from "@/components/saella/list-row";
 import { CURRENT_USER } from "@/lib/mock/constants";
-import {
-  INBOX_NETWORKS,
-  moderation,
-  needsReply,
-  replyWindowClosed,
-  savedReplies,
-  SUPPORTED_NETWORKS,
-  type InboxItem,
-  type SocialNetwork,
-  type SocialPost,
-} from "@/lib/mock/social";
-import { DeletePostDialog } from "../../_components/delete-post-dialog";
-import { PostViewSheet } from "../../_components/post-view-sheet";
-import { socialActions, useSocial } from "@/lib/mock/social-store";
+import { INBOX_NETWORKS, needsReply, SUPPORTED_NETWORKS, type InboxItem, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
+import { useSocial } from "@/lib/mock/social-store";
 import { SCROLL_PANE, SCROLL_TWO_PANE } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
-import { NOW_MS, personName, TEAM, timeOf, whenShort } from "../../_components/model";
+import { personName } from "../../_components/model";
 import { NetworkIcon } from "../../_components/network-icon";
-import { brand, postName } from "../../_components/rules";
-import { AccountAvatar } from "../../_components/shared";
+import { brand } from "../../_components/rules";
+import { AccountAvatar, MediaTile } from "../../_components/shared";
+import { activityOf, CommentThread, targetOf, threadTitle, type Thread } from "./comment-thread";
+import { MessageView } from "./message-view";
 
-/** Waiting for a reply first, newest first within each. */
-const order = (a: InboxItem, b: InboxItem) => Number(!needsReply(a)) - Number(!needsReply(b)) || Date.parse(b.at) - Date.parse(a.at);
-const firstName = (who: string) => who.split(/[ .]/)[0];
-type Account = ReturnType<typeof useSocial>["accounts"][number];
-/** The receiving page by its name, as in the Page filter and New post (the item's `page` is the fallback). */
-const pageName = (m: InboxItem, accounts: readonly Account[]) => accounts.find((a) => a.id === m.accountId)?.name ?? m.page;
+/** The open conversation's row, neutral (designer 2026-12-08: too much orange): a grey fill and no brand bar; the
+ *  focus ring only for the keyboard, in ink. The orange stays on the one thing to act on, the unanswered dot. */
+const SELECTED_ROW =
+  "items-start gap-3 px-4 py-3.5 aria-[current=true]:bg-muted aria-[current=true]:before:opacity-0 focus-visible:ring-foreground/30";
 
-/** A message's time: there, but only seen on the message's hover or focus (group/msg). */
-const MSG_TIME = "opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 group-focus-within/msg:opacity-100 motion-reduce:transition-none";
+type Box = "comments" | "messages";
+type Show = "open" | "mine";
 
-/** What each kind is called on screen: a message is a private one, so it says so (designer 2026-12-07). */
-const KIND_LABEL: Record<string, string> = { Comment: "Comment", Message: "Direct message" };
+/** One row per post and page (PRD-12 AC-SOC-I-08); a comment on a post Saella doesn't know is a thread of its own. */
+function threadsOf(comments: InboxItem[]): Thread[] {
+  const map = new Map<string, Thread>();
+  for (const c of comments) {
+    const key = c.postId ? `p${c.postId}-${c.accountId}` : `c${c.id}`;
+    const t = map.get(key) ?? {
+      key,
+      network: c.network,
+      accountId: c.accountId,
+      postId: c.postId,
+      outside: !!c.outside,
+      notLoaded: !!c.notLoaded,
+      mention: !!c.mention,
+      items: [],
+    };
+    t.items.push(c);
+    map.set(key, t);
+  }
+  return [...map.values()];
+}
+const threadOpen = (t: Thread) => t.items.some(needsReply);
+const threadAt = (t: Thread) => Math.max(...t.items.map(activityOf));
+/** Waiting for a reply first, newest activity first within each. */
+const byThread = (a: Thread, b: Thread) => Number(threadOpen(b)) - Number(threadOpen(a)) || threadAt(b) - threadAt(a);
+const byMessage = (a: InboxItem, b: InboxItem) => Number(needsReply(b)) - Number(needsReply(a)) || Date.parse(b.at) - Date.parse(a.at);
 
-/** The kind's mark beside its name: a speech bubble for a public comment, an envelope for a private message. */
-function KindIcon({ kind, className }: { kind: string; className?: string }) {
-  const Icon = kind === "Message" ? MailIcon : MessageCircleIcon;
-  return <Icon aria-hidden className={cn("size-3.5 shrink-0", className)} />;
+/**
+ * Where direct messages come in (AC-SOC-I-12): each Page's Messenger, then the Instagram linked to it, then Instagram
+ * accounts connected on their own.
+ */
+function mailboxesOf(accounts: readonly SocialAccount[]) {
+  const out: { id: number; label: string; network: SocialNetwork; kind: string }[] = [];
+  const linked = new Set<number>();
+  for (const p of accounts.filter((a) => a.network === "facebook")) {
+    out.push({ id: p.id, label: p.name, network: "facebook", kind: p.kind });
+    const ig = accounts.find((a) => a.id === p.linkedIg);
+    if (ig) {
+      linked.add(ig.id);
+      out.push({ id: ig.id, label: ig.name, network: "instagram", kind: ig.kind });
+    }
+  }
+  for (const ig of accounts.filter((a) => a.network === "instagram" && !linked.has(a.id)))
+    out.push({ id: ig.id, label: ig.name, network: "instagram", kind: ig.kind });
+  return out;
 }
 
-/** A page is never shown without its network mark: Facebook and LinkedIn can both have a "Northwind Ceramics". */
-function PageAvatar({ name, network, kind }: { name: string; network: SocialNetwork; kind?: string }) {
-  return (
-    <span className="relative inline-flex shrink-0">
-      <AccountAvatar name={name} kind={kind} size="sm" />
-      <NetworkIcon network={network} size={12} className="absolute -right-1.5 -bottom-1 ring-2 ring-card" />
-    </span>
-  );
-}
-
-/** One conversation in the list, three quiet lines as chat apps draw them (PATTERNS.md 9.24, designer 2026-12-08):
- *  name … time / the message … unanswered dot / kind icon + page … spam, hidden, assignee. No line fights for width. */
-function InboxRow({ item: m, page }: { item: InboxItem; page: string }) {
-  const open = needsReply(m);
-  const holder = m.status === "open" && m.assignee ? m.assignee : null;
-  const holderLabel = holder ? (holder === CURRENT_USER ? "Assigned to you" : `Assigned to ${personName(holder)}`) : "";
-  const kindLabel = KIND_LABEL[m.kind] ?? m.kind;
+/** One list row, three quiet lines as chat apps draw them (PATTERNS.md 9.24): title … time / the words … unanswered
+ *  dot / where … marks. */
+function Row({
+  media,
+  title,
+  ago,
+  text,
+  open,
+  muted,
+  foot,
+  marks,
+}: {
+  media: React.ReactNode;
+  title: string;
+  ago: string;
+  text: string;
+  open: boolean;
+  muted?: boolean;
+  foot?: React.ReactNode;
+  marks?: React.ReactNode;
+}) {
   return (
     <>
-      {/* The network rides on the avatar; line 3 names the receiving page (PRD-12 AC-SOC-I-08: each row shows network
-          and account; two pages can share a name across networks). */}
-      <span className="relative shrink-0">
-        <AccountAvatar name={m.who} size="default" />
-        <NetworkIcon network={m.network} size={14} className="absolute -right-1.5 -bottom-1 ring-2 ring-card" />
-        <span className="sr-only">{brand(m.network)}</span>
-      </span>
+      {media}
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 items-baseline gap-2">
-          {/* Waiting for a reply, as chat apps show unread: bold name, the message in full ink, one brand dot. */}
-          <span className={cn("min-w-0 flex-1 truncate text-sm", open && "font-semibold", m.spam && "text-muted-foreground")}>{m.who}</span>
-          {/* The time stays grey; only the dot carries the brand colour. */}
-          <span className="shrink-0 text-xs text-muted-foreground">{m.ago}</span>
+          <span className={cn("min-w-0 flex-1 truncate text-sm", open && "font-semibold", muted && "text-muted-foreground")}>{title}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{ago}</span>
         </span>
         <span className="flex min-w-0 items-center gap-2">
-          <span className={cn("min-w-0 flex-1 truncate text-sm", open ? "text-foreground" : "text-muted-foreground")}>{m.text}</span>
+          <span className={cn("min-w-0 flex-1 truncate text-sm", open ? "text-foreground" : "text-muted-foreground")}>{text}</span>
           {open && (
             <span className="size-2 shrink-0 rounded-full bg-primary">
               <span className="sr-only">Waiting for a reply</span>
             </span>
           )}
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          {/* Public comment or private message: its icon beside the page it came to, its name on hover. */}
-          <Hint label={kindLabel}>
-            <span className="inline-flex">
-              <KindIcon kind={m.kind} className="size-3" />
-              <span className="sr-only">{kindLabel} on</span>
-            </span>
-          </Hint>
-          <span className="min-w-0 flex-1 truncate">{page}</span>
-          {m.spam && (
-            <Badge variant="warning" className="h-4.5 px-1.5">
-              Spam
-            </Badge>
-          )}
-          {m.hidden && (
-            <Hint label={`Hidden on ${brand(m.network)}`}>
-              <span className="inline-flex text-muted-foreground">
-                <EyeOffIcon aria-hidden className="size-3.5" />
-                <span className="sr-only">Hidden on {brand(m.network)}</span>
-              </span>
-            </Hint>
-          )}
-          {/* Who holds it, as shared inboxes show it: a small face, the name on hover. */}
-          {holder && (
-            <Hint label={holderLabel}>
-              <span className="inline-flex">
-                <AccountAvatar name={personName(holder)} className="data-[size=sm]:size-5" />
-                <span className="sr-only">{holderLabel}</span>
-              </span>
-            </Hint>
-          )}
-          {!open && !m.spam && <span className="sr-only">{m.status === "done" ? "Closed" : "Replied"}</span>}
-        </span>
+        {(foot || marks) && (
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">{foot}</span>
+            {marks}
+          </span>
+        )}
       </span>
     </>
   );
 }
 
-// Social › Inbox (PRD-12 SOC-FLOW-002; live /api/social/inbox, status open | replied | archived): every comment and
-// message on the workspace's pages in one list, unanswered first; assign to a teammate, mark done, answer with a saved
-// reply or a reply Saella drafts. Nothing goes out until the user clicks Send (AC-SOC-I-07). Presentation: Studio
-// Admin mail (list | conversation).
+/** Who holds it: a small face, the name on hover. */
+function Holder({ who }: { who: string }) {
+  const label = who === CURRENT_USER ? "Assigned to you" : `Assigned to ${personName(who)}`;
+  return (
+    <Hint label={label}>
+      <span className="inline-flex">
+        <AccountAvatar name={personName(who)} className="data-[size=sm]:size-5" />
+        <span className="sr-only">{label}</span>
+      </span>
+    </Hint>
+  );
+}
+
+// Social › Inbox (PRD-12 SOC-FLOW-002, Design PRD 2026-12-08): two tabs, Comments and Messages (AC-SOC-I-08/12).
+// Comments lists one row per post with its newest comment; opening it shows the whole thread. Messages opens one
+// mailbox at a time. Unanswered and Assigned to me sit in Filter. Nothing goes out until the user clicks Send
+// (AC-SOC-I-07). The Inbox refreshes by itself; Refresh asks the networks now (AC-SOC-I-17).
 export function InboxScreen() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const { inbox, accounts, posts } = useSocial();
 
+  const box: Box = params.get("box") === "messages" ? "messages" : "comments";
+  const show = (["open", "mine"].includes(params.get("show") ?? "") ? params.get("show") : null) as Show | null;
   const net = (params.get("net") as SocialNetwork | null) ?? null;
   const page = Number(params.get("page")) || null;
-  // Comments or direct messages (PRD-12 AC-SOC-I-12 has them as tabs; a filter here, the list already has view tabs).
-  const type = (["Comment", "Message"].includes(params.get("type") ?? "") ? params.get("type") : null) as "Comment" | "Message" | null;
-  // Views as tabs, not toggle buttons (designer 2026-12-04: toggles read as action buttons). One view at a time.
-  const view = (["open", "mine"].includes(params.get("view") ?? "") ? params.get("view") : "all") as "all" | "open" | "mine";
+  const type = (["comments", "mentions"].includes(params.get("type") ?? "") ? params.get("type") : null) as "comments" | "mentions" | null;
+  const vis = (["visible", "hidden"].includes(params.get("vis") ?? "") ? params.get("vis") : null) as "visible" | "hidden" | null;
   const setParams = (patch: Record<string, string | null>) => {
     const q = new URLSearchParams(params.toString());
     for (const [k, v] of Object.entries(patch)) {
@@ -205,138 +167,297 @@ export function InboxScreen() {
     router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
   };
 
-  const noApi = net !== null && !INBOX_NETWORKS.includes(net);
-  const list = inbox
-    .filter(
-      (m) =>
-        (!net || m.network === net) &&
-        (!page || m.accountId === page) &&
-        (!type || m.kind === type) &&
-        (view !== "open" || needsReply(m)) &&
-        (view !== "mine" || (m.assignee === CURRENT_USER && needsReply(m)))
-    )
-    .sort(order);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = () => {
+    setRefreshing(true);
+    window.setTimeout(() => {
+      setRefreshing(false);
+      toast.success("Up to date");
+    }, 900);
+  };
+
+  const showOk = (m: InboxItem) => (show !== "open" || needsReply(m)) && (show !== "mine" || (m.assignee === CURRENT_USER && needsReply(m)));
+
+  // ── Comments
+  const comments = inbox.filter((m) => m.kind === "Comment");
+  const allThreads = threadsOf(comments);
+  const noApi = box === "comments" && net !== null && !INBOX_NETWORKS.includes(net);
+  const matched = comments.filter(
+    (m) =>
+      (!net || m.network === net) &&
+      (!page || m.accountId === page) &&
+      (!type || (type === "mentions" ? !!m.mention : !m.mention)) &&
+      (!vis || (vis === "hidden" ? !!m.hidden : !m.hidden)) &&
+      showOk(m)
+  );
+  const matchedKeys = new Set(threadsOf(matched).map((t) => t.key));
+  const threads = allThreads.filter((t) => matchedKeys.has(t.key)).sort(byThread);
+
+  // ── Messages
+  const mailboxes = mailboxesOf(accounts);
+  const mbParam = Number(params.get("mb")) || null;
+  const mailbox = mailboxes.find((x) => x.id === mbParam) ?? mailboxes[0] ?? null;
+  const messages = inbox.filter((m) => m.kind === "Message" && m.accountId === mailbox?.id && showOk(m)).sort(byMessage);
+
   // A conversation answered in this view stays in the list (and open) until the view or a filter changes, so a reply
-  // never makes it vanish (designer 2026-12-04).
-  const viewKey = `${view}|${net ?? ""}|${page ?? ""}|${type ?? ""}`;
+  // never makes it vanish (designer 2026-12-04); it sits apart under "Answered just now".
+  const viewKey = params.toString().replace(/(^|&)(t|m)=[^&]*/g, "");
   const [kept, setKept] = useState<{ key: string; ids: string[] }>({ key: viewKey, ids: [] });
   const keptIds = kept.key === viewKey ? kept.ids : [];
-  // Kept rows sit apart under "Answered just now", so the tab's count (what still waits) matches the rows above it.
-  const answered = inbox.filter((m) => keptIds.includes(m.id) && !list.includes(m)).sort(order);
-  const shown = [...list, ...answered];
-  // One definition for every count (needsReply, also the sidebar badge).
-  const open = inbox.filter(needsReply).length;
-  const mine = inbox.filter((m) => needsReply(m) && m.assignee === CURRENT_USER).length;
+  const keep = (id: string) => setKept({ key: viewKey, ids: [...keptIds, id] });
 
-  // The URL (?m=) can arrive a render after a status change; the id picked here bridges that render.
-  const [picked, setPicked] = useState<string | null>(null);
-  const selectedId = params.get("m") ?? picked;
-  // The picked conversation is looked up in the whole inbox, so a status change never swaps it for another one.
-  const current = shown.find((m) => m.id === selectedId) ?? inbox.find((m) => m.id === selectedId) ?? shown[0] ?? null;
-  const nextOpen = shown.find((m) => needsReply(m) && m.id !== current?.id && !replyWindowClosed(m));
-  const onSent = (id: string) => {
-    setKept({ key: viewKey, ids: [...keptIds, id] });
-    setPicked(id);
-    setParams({ m: id });
-  };
+  const answeredThreads = allThreads.filter((t) => keptIds.includes(t.key) && !threads.includes(t)).sort(byThread);
+  const shownThreads = [...threads, ...answeredThreads];
+  const answeredMessages = inbox.filter((m) => keptIds.includes(m.id) && m.kind === "Message" && m.accountId === mailbox?.id && !messages.includes(m));
+  const shownMessages = [...messages, ...answeredMessages];
+
+  const [picked, setPicked] = useState<{ t: string | null; m: string | null }>({ t: null, m: null });
+  const tSel = params.get("t") ?? picked.t;
+  const mSel = params.get("m") ?? picked.m;
+  const thread = shownThreads.find((t) => t.key === tSel) ?? allThreads.find((t) => t.key === tSel) ?? shownThreads[0] ?? null;
+  const message = shownMessages.find((m) => m.id === mSel) ?? inbox.find((m) => m.id === mSel && m.kind === "Message") ?? shownMessages[0] ?? null;
+  const nextThread = shownThreads.find((t) => threadOpen(t) && t.key !== thread?.key);
+  const nextMessage = shownMessages.find((m) => needsReply(m) && m.id !== message?.id);
+
+  const openThreads = allThreads.filter(threadOpen).length;
+  const openMessages = inbox.filter((m) => m.kind === "Message" && needsReply(m)).length;
 
   const connected = SUPPORTED_NETWORKS.filter((n) => accounts.some((a) => a.network === n));
   const pages = accounts.filter((a) => INBOX_NETWORKS.includes(a.network) && (!net || a.network === net));
+  const SHOW_LABEL: Record<Show, string> = { open: "Unanswered", mine: "Assigned to me" };
   const chips: FilterChip[] = [
-    ...(type ? [{ key: "type", label: "Type", value: KIND_LABEL[type], onRemove: () => setParams({ type: null }) }] : []),
-    ...(net ? [{ key: "net", label: "Network", value: brand(net), onRemove: () => setParams({ net: null, page: null }) }] : []),
-    ...(page
+    ...(show ? [{ key: "show", label: "Show", value: SHOW_LABEL[show], onRemove: () => setParams({ show: null }) }] : []),
+    ...(box === "comments" && type
+      ? [{ key: "type", label: "Type", value: type === "mentions" ? "Mentions" : "Comments", onRemove: () => setParams({ type: null }) }]
+      : []),
+    ...(box === "comments" && vis ? [{ key: "vis", label: "Status", value: vis === "hidden" ? "Hidden" : "Visible", onRemove: () => setParams({ vis: null }) }] : []),
+    ...(box === "comments" && net ? [{ key: "net", label: "Network", value: brand(net), onRemove: () => setParams({ net: null, page: null }) }] : []),
+    ...(box === "comments" && page
       ? [{ key: "page", label: "Page", value: accounts.find((a) => a.id === page)?.name ?? "—", onRemove: () => setParams({ page: null }) }]
       : []),
   ];
-  const clearAll = () => setParams({ net: null, page: null, type: null, view: null });
+  const clearAll = () => setParams({ show: null, type: null, vis: null, net: null, page: null, t: null, m: null });
+  const pageName = (id: number) => accounts.find((a) => a.id === id)?.name;
+
+  const empty = (what: string) => (
+    <Empty className="border-0">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">{show === "open" && chips.length === 1 ? <CircleCheckIcon /> : <InboxIcon />}</EmptyMedia>
+        <EmptyTitle>{show === "open" && chips.length === 1 ? "All answered" : "Nothing here"}</EmptyTitle>
+        <EmptyDescription>{chips.length ? `No ${what} match these filters.` : `New ${what} show up here.`}</EmptyDescription>
+      </EmptyHeader>
+      {chips.length > 0 && (
+        <EmptyContent>
+          <Button variant="outline" size="sm" onClick={clearAll}>
+            Clear filters
+          </Button>
+        </EmptyContent>
+      )}
+    </Empty>
+  );
 
   return (
     <>
-      <PageHeader title="Inbox" description="Answer comments and messages from your pages." />
+      <PageHeader
+        title="Inbox"
+        description="Every comment and message, in one place."
+        actions={
+          <Button variant="outline" size="sm" disabled={refreshing} aria-busy={refreshing || undefined} onClick={refresh}>
+            {refreshing ? <Spinner data-icon="inline-start" /> : <RotateCwIcon data-icon="inline-start" />}
+            Refresh
+          </Button>
+        }
+      />
 
       <section aria-label="Inbox" className={cn("grid grid-cols-[22rem_minmax(0,1fr)] overflow-hidden rounded-card border bg-card", SCROLL_TWO_PANE)}>
-        {/* The list */}
         <div className="flex min-h-0 flex-col border-r">
           <div className="flex flex-col gap-2 border-b p-3">
             <div className="flex items-center justify-between gap-2">
-              <Tabs value={view} onValueChange={(v) => setParams({ view: v === "all" ? null : v, m: null })}>
-                <TabsList aria-label="Show">
-                  <TabsTrigger value="all">All</TabsTrigger>
-                  <TabsTrigger value="open">
-                    Unanswered
-                    <span className="font-normal text-muted-foreground tabular-nums">{open}</span>
+              <Tabs value={box} onValueChange={(v) => setParams({ box: v === "comments" ? null : v, t: null, m: null, type: null, vis: null, net: null, page: null })}>
+                <TabsList aria-label="Inbox">
+                  <TabsTrigger value="comments">
+                    Comments
+                    <span className="font-normal text-muted-foreground tabular-nums">{openThreads}</span>
                   </TabsTrigger>
-                  <TabsTrigger value="mine">
-                    Mine
-                    <span className="font-normal text-muted-foreground tabular-nums">{mine}</span>
+                  <TabsTrigger value="messages">
+                    Messages
+                    <span className="font-normal text-muted-foreground tabular-nums">{openMessages}</span>
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
-              {/* Icon-only: the 22rem list pane can't fit two labelled toggles and a labelled Filter (designer 2026-12-04). */}
-              <FilterPopover iconOnly count={chips.length} onClearAll={() => setParams({ net: null, page: null, type: null })}>
+              <FilterPopover iconOnly count={chips.length} onClearAll={clearAll}>
                 <FilterSelect
-                  label="Type"
-                  allLabel="Comments and messages"
-                  value={type ?? undefined}
+                  label="Show"
+                  allLabel="All"
+                  value={show ?? undefined}
                   options={[
-                    { value: "Comment", label: "Comments" },
-                    { value: "Message", label: "Direct messages" },
+                    { value: "open", label: "Unanswered" },
+                    { value: "mine", label: "Assigned to me" },
                   ]}
-                  onChange={(v) => setParams({ type: v ?? null, m: null })}
+                  onChange={(v) => setParams({ show: v ?? null, t: null, m: null })}
                 />
-                <FilterSelect
-                  label="Network"
-                  allLabel="Any network"
-                  value={net ?? undefined}
-                  options={connected.map((n) => ({ value: n, label: brand(n) }))}
-                  onChange={(v) => setParams({ net: v ?? null, page: null, m: null })}
-                />
-                <FilterSelect
-                  label="Page"
-                  allLabel="Any page"
-                  value={page ? String(page) : undefined}
-                  options={pages.map((a) => ({ value: String(a.id), label: net ? a.name : `${a.name} (${brand(a.network)})` }))}
-                  onChange={(v) => setParams({ page: v ?? null, m: null })}
-                />
+                {box === "comments" && (
+                  <>
+                    <FilterSelect
+                      label="Type"
+                      allLabel="Comments and mentions"
+                      value={type ?? undefined}
+                      options={[
+                        { value: "comments", label: "Comments" },
+                        { value: "mentions", label: "Mentions" },
+                      ]}
+                      onChange={(v) => setParams({ type: v ?? null, t: null })}
+                    />
+                    <FilterSelect
+                      label="Status"
+                      allLabel="All"
+                      value={vis ?? undefined}
+                      options={[
+                        { value: "visible", label: "Visible" },
+                        { value: "hidden", label: "Hidden" },
+                      ]}
+                      onChange={(v) => setParams({ vis: v ?? null, t: null })}
+                    />
+                    <FilterSelect
+                      label="Network"
+                      allLabel="All networks"
+                      value={net ?? undefined}
+                      options={connected.map((n) => ({ value: n, label: brand(n) }))}
+                      onChange={(v) => setParams({ net: v ?? null, page: null, t: null })}
+                    />
+                    <FilterSelect
+                      label="Page"
+                      allLabel="All pages"
+                      value={page ? String(page) : undefined}
+                      options={pages.map((a) => ({ value: String(a.id), label: net ? a.name : `${a.name} (${brand(a.network)})` }))}
+                      onChange={(v) => setParams({ page: v ?? null, t: null })}
+                    />
+                  </>
+                )}
               </FilterPopover>
             </div>
-            <FilterChips chips={chips} onClearAll={() => setParams({ net: null, page: null, type: null })} />
+            {box === "messages" && mailbox && (
+              // Clean (designer 2026-12-08): the page's name and its network mark, nothing else; no label, no footnote.
+              <div className="flex items-center gap-2">
+                <Select value={String(mailbox.id)} onValueChange={(v) => setParams({ mb: v, m: null })}>
+                  <SelectTrigger aria-label="Mailbox" size="sm" className="min-w-0 flex-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {mailboxes.map((x) => (
+                        <SelectItem key={x.id} value={String(x.id)}>
+                          <NetworkIcon network={x.network} size={16} />
+                          {x.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            <FilterChips chips={chips} onClearAll={clearAll} />
           </div>
-          {noApi ? (
-            <Empty className="border-0">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <NetworkIcon network={net!} size={24} />
-                </EmptyMedia>
-                <EmptyTitle>Not available on {brand(net!)}</EmptyTitle>
-                <EmptyDescription>{brand(net!)} doesn&apos;t let Saella read comments or messages yet.</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : shown.length === 0 ? (
-            <Empty className="border-0">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">{view === "open" && !chips.length ? <CircleCheckIcon /> : <InboxIcon />}</EmptyMedia>
-                <EmptyTitle>{view === "open" && !chips.length ? "All answered" : "Nothing here"}</EmptyTitle>
-                <EmptyDescription>
-                  {view === "open" && !chips.length ? "New comments and messages show up here." : "No comments or messages match these filters."}
-                </EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button variant="outline" size="sm" onClick={clearAll}>
-                  Clear filters
-                </Button>
-              </EmptyContent>
-            </Empty>
+
+          {box === "comments" ? (
+            noApi ? (
+              <Empty className="border-0">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <NetworkIcon network={net!} size={24} />
+                  </EmptyMedia>
+                  <EmptyTitle>Not available on {brand(net!)}</EmptyTitle>
+                  <EmptyDescription>Answer {brand(net!)} comments in the {brand(net!)} app.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : shownThreads.length === 0 ? (
+              empty("comments")
+            ) : (
+              <ul aria-label="Posts with comments" className={cn("divide-y divide-border/50", SCROLL_PANE)}>
+                {shownThreads.map((t, i) => {
+                  const post = posts.find((p) => p.id === t.postId);
+                  const newest = targetOf(t);
+                  const hidden = t.items.some((c) => c.hidden);
+                  const holder = t.items.find((c) => needsReply(c) && c.assignee)?.assignee;
+                  const n = t.items.length;
+                  return (
+                    <li key={t.key}>
+                      {i === threads.length && <p className="border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground">Answered just now</p>}
+                      <ListRow selected={thread?.key === t.key} onSelect={() => setParams({ t: t.key })} className={SELECTED_ROW}>
+                        <Row
+                          media={
+                            <span className="relative shrink-0">
+                              {post?.media[0] ? (
+                                <MediaTile media={post.media[0]} className="size-8 rounded-md [&_svg]:size-3.5" />
+                              ) : (
+                                <AccountAvatar name={pageName(t.accountId) ?? newest.page} size="default" />
+                              )}
+                              <NetworkIcon network={t.network} size={14} className="absolute -right-1.5 -bottom-1 ring-2 ring-card" />
+                            </span>
+                          }
+                          title={threadTitle(t, post)}
+                          ago={newest.ago}
+                          text={`${newest.who}: ${newest.text}`}
+                          open={threadOpen(t)}
+                          muted={t.items.every((c) => c.spam)}
+                          foot={`${pageName(t.accountId) ?? newest.page} · ${n} ${n === 1 ? (t.mention ? "mention" : "comment") : "comments"}`}
+                          marks={
+                            <>
+                              {newest.spam && (
+                                <Badge variant="warning" className="h-4.5 px-1.5">
+                                  Spam
+                                </Badge>
+                              )}
+                              {hidden && (
+                                <span className="inline-flex items-center gap-1">
+                                  <EyeOffIcon aria-hidden className="size-3.5" />
+                                  Hidden
+                                </span>
+                              )}
+                              {holder && <Holder who={holder} />}
+                            </>
+                          }
+                        />
+                      </ListRow>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          ) : !mailbox ? (
+            empty("messages")
+          ) : shownMessages.length === 0 ? (
+            show ? (
+              empty("messages")
+            ) : (
+              <Empty className="border-0">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <InboxIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>No messages yet</EmptyTitle>
+                  {/* An empty Instagram mailbox is often a setting in the app (AC-SOC-I-12). */}
+                  {mailbox.network === "instagram" && (
+                    <EmptyDescription>In the Instagram app, turn on &ldquo;Allow access to messages&rdquo;.</EmptyDescription>
+                  )}
+                </EmptyHeader>
+              </Empty>
+            )
           ) : (
             <ul aria-label="Conversations" className={cn("divide-y divide-border/50", SCROLL_PANE)}>
-              {shown.map((m, i) => (
+              {shownMessages.map((m, i) => (
                 <li key={m.id}>
-                  {i === list.length && (
-                    <p className="border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground">Answered just now</p>
-                  )}
-                  <ListRow selected={current?.id === m.id} onSelect={() => setParams({ m: m.id })} className="items-start gap-3 px-4 py-3.5">
-                    <InboxRow item={m} page={pageName(m, accounts)} />
+                  {i === messages.length && <p className="border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground">Answered just now</p>}
+                  <ListRow selected={message?.id === m.id} onSelect={() => setParams({ m: m.id })} className={SELECTED_ROW}>
+                    <Row
+                      media={<AccountAvatar name={m.who} size="default" />}
+                      title={m.who}
+                      ago={m.ago}
+                      text={m.replies?.length ? `You: ${m.replies[m.replies.length - 1].text}` : m.text}
+                      open={needsReply(m)}
+                      muted={m.spam}
+                      marks={m.status === "open" && m.assignee ? <Holder who={m.assignee} /> : undefined}
+                    />
                   </ListRow>
                 </li>
               ))}
@@ -344,473 +465,42 @@ export function InboxScreen() {
           )}
         </div>
 
-        {/* The conversation */}
-        {current && !noApi ? (
-          <Conversation
-            key={current.id}
-            item={current}
-            account={accounts.find((a) => a.id === current.accountId)}
-            post={posts.find((p) => p.id === current.postId)}
-            onSent={onSent}
-            onNext={nextOpen ? () => setParams({ m: nextOpen.id }) : undefined}
-            onDeleted={() => {
-              setPicked(null);
-              setParams({ m: null });
+        {box === "comments" ? (
+          thread && !noApi ? (
+            <CommentThread
+              key={thread.key}
+              thread={thread}
+              account={accounts.find((a) => a.id === thread.accountId)}
+              post={posts.find((p) => p.id === thread.postId)}
+              onSent={(key) => {
+                keep(key);
+                setPicked({ ...picked, t: key });
+                setParams({ t: key });
+              }}
+              onNext={nextThread ? () => setParams({ t: nextThread.key }) : undefined}
+              onPrivate={(id, mb) => setParams({ box: "messages", mb: String(mb), m: id, t: null })}
+            />
+          ) : (
+            <div className="flex items-center justify-center p-6 text-center text-sm text-muted-foreground">
+              {noApi ? `Answer ${brand(net!)} comments in the ${brand(net!)} app.` : "Select a comment to see its post and conversation."}
+            </div>
+          )
+        ) : message ? (
+          <MessageView
+            key={message.id}
+            item={message}
+            account={accounts.find((a) => a.id === message.accountId)}
+            onSent={(id) => {
+              keep(id);
+              setPicked({ ...picked, m: id });
+              setParams({ m: id });
             }}
+            onNext={nextMessage ? () => setParams({ m: nextMessage.id }) : undefined}
           />
         ) : (
-          // Nothing to pick (L14): the list pane says why; this side says what to do, never "Pick a conversation".
-          <div className="flex items-center justify-center p-6 text-center text-sm text-muted-foreground">
-            {noApi ? `Answer ${brand(net!)} comments in the ${brand(net!)} app.` : "No conversation to show."}
-          </div>
+          <div className="flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Select a conversation to read and reply.</div>
         )}
       </section>
     </>
-  );
-}
-
-function Conversation({
-  item: m,
-  account,
-  post,
-  onSent,
-  onNext,
-  onDeleted,
-}: {
-  item: InboxItem;
-  /** The page that received it, which is also the page every reply goes out as (PRD-12 AC-SOC-I-03, SOC-REPLY-001). */
-  account?: Account;
-  post?: ReturnType<typeof useSocial>["posts"][number];
-  onSent: (id: string) => void;
-  /** Opens the next unanswered conversation; absent when there is none. */
-  onNext?: () => void;
-  onDeleted: () => void;
-}) {
-  const [text, setText] = useState("");
-  const [justSent, setJustSent] = useState(false);
-  const [bySaella, setBySaella] = useState(false);
-  /** What the user had typed before Saella's draft replaced it, so it can come back (Undo). */
-  const [before, setBefore] = useState<string | null>(null);
-  const [drafting, setDrafting] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  // The post opens in the same sheet as Posts, over the inbox (designer 2026-12-07: no jump to another page).
-  const [viewPost, setViewPost] = useState(false);
-  const [deletingPost, setDeletingPost] = useState<SocialPost | null>(null);
-  const { accounts: allAccounts, collections } = useSocial();
-  const box = useRef<HTMLTextAreaElement>(null);
-  // Counted from the customer's last message only (BR-RULE-SOC-20): Mark done or Reopen never unlock it.
-  const locked = replyWindowClosed(m);
-  const mod = moderation(m);
-  const link = `https://www.${m.network}.com/northwind/${m.id}`;
-  const page = account?.name ?? m.page;
-  const otherHas = m.status === "open" && !!m.assignee && m.assignee !== CURRENT_USER;
-
-  // Saella's draft replaces only Saella's own words; the user's typing is kept for Undo (never lost silently).
-  const draft = () => {
-    setDrafting(true);
-    window.setTimeout(() => {
-      if (text.trim() && !bySaella) setBefore(text);
-      setText(m.draft ?? `Thank you, ${firstName(m.who)}! That means a lot to the studio.`);
-      setBySaella(true);
-      setDrafting(false);
-    }, 700);
-  };
-  /** A saved reply goes in where the cursor is, beside what is already typed. */
-  const insert = (words: string) => {
-    const el = box.current;
-    const a = el?.selectionStart ?? text.length;
-    const b = el?.selectionEnd ?? text.length;
-    const head = text.slice(0, a);
-    const pad = head && !/\s$/.test(head) ? " " : "";
-    setText(`${head}${pad}${words}${text.slice(b)}`);
-    setBefore(null);
-    window.requestAnimationFrame(() => {
-      el?.focus();
-      const at = head.length + pad.length + words.length;
-      el?.setSelectionRange(at, at);
-    });
-  };
-  const hide = (on: boolean) => {
-    socialActions.updateInbox(m.id, (x) => ({ ...x, hidden: on }));
-    toast.success(on ? `Hidden on ${brand(m.network)}` : `Shown again on ${brand(m.network)}`);
-  };
-  const remove = () => {
-    socialActions.removeInbox(m.id);
-    setDeleting(false);
-    toast.success(`Comment deleted from ${brand(m.network)}`);
-    onDeleted();
-  };
-  const send = () => {
-    if (!text.trim()) return;
-    setSending(true);
-    window.setTimeout(() => {
-      const reply = { text: text.trim(), by: CURRENT_USER, at: new Date(NOW_MS).toISOString() };
-      // Keep it in this view first, then mark it replied: in Unanswered it would otherwise drop out for one render
-      // and the conversation would remount (losing "Sent just now" and Next unanswered).
-      onSent(m.id);
-      window.setTimeout(() => socialActions.updateInbox(m.id, (x) => ({ ...x, status: "replied", replies: [...(x.replies ?? []), reply] })), 0);
-      // Mock: the customer reads a direct message a few seconds later, so "Sent" turns into "Seen".
-      if (m.kind === "Message")
-        window.setTimeout(
-          () =>
-            socialActions.updateInbox(m.id, (x) => ({
-              ...x,
-              replies: (x.replies ?? []).map((r) => (r.at === reply.at && r.text === reply.text ? { ...r, seenAt: new Date(NOW_MS + 2 * 60_000).toISOString() } : r)),
-            })),
-          5000
-        );
-      setText("");
-      setBySaella(false);
-      setBefore(null);
-      setSending(false);
-      setJustSent(true);
-    }, 600);
-  };
-  const assign = (who: string) => {
-    socialActions.updateInbox(m.id, (x) => ({ ...x, assignee: who || null }));
-    toast.success(who ? `Assigned to ${who === CURRENT_USER ? "you" : personName(who)}` : "Unassigned");
-  };
-  const setDone = (done: boolean) => {
-    socialActions.updateInbox(m.id, (x) => ({ ...x, status: done ? "done" : "open" }));
-    toast.success(done ? "Closed, no reply needed" : "Moved back to unanswered");
-  };
-
-  return (
-    <div className="flex min-h-0 flex-col">
-      {/* Who wrote, on what, when: one line under the name (designer 2026-12-07, PATTERNS.md 9.24). The page shows once,
-          on the reply line. No button here: sending a reply already closes it (status "replied"); closing without one
-          ("No reply needed") and Reopen sit in ⋯ with Assign and Open on {network} (designer 2026-12-07). */}
-      {/* Hierarchy (designer 2026-12-08): the person first (their face with the network, name a step up), then one
-          small grey line of context. */}
-      <div className="flex items-center gap-3 border-b px-4 py-3">
-        <span className="relative shrink-0">
-          <AccountAvatar name={m.who} size="default" />
-          <NetworkIcon network={m.network} size={14} className="absolute -right-1.5 -bottom-1 ring-2 ring-card" />
-          <span className="sr-only">{brand(m.network)}</span>
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-base leading-tight font-medium">{m.who}</span>
-          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <KindIcon kind={m.kind} className="size-3" />
-            <span className="truncate">
-            {post ? (
-              <>
-                {KIND_LABEL[m.kind] ?? m.kind} on{" "}
-                {/* Reads as something to open (designer 2026-12-08): the post's name in ink, semibold, underlined;
-                    the rest of the line stays grey. No quotes: the link style already sets it apart. */}
-                <Button
-                  variant="link"
-                  onClick={() => setViewPost(true)}
-                  className="h-auto border-0 p-0 align-baseline text-xs font-semibold text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-                >
-                  {postName(post)}
-                </Button>
-              </>
-            ) : (
-              (KIND_LABEL[m.kind] ?? m.kind)
-            )}{" "}
-            · {m.ago}
-            {/* Someone else has it: a quiet note, never a block (L5). Taking it over is in ⋯ › Assign to me. */}
-            {otherHas && ` · ${personName(m.assignee!)} is on this one`}
-            </span>
-          </span>
-        </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="More actions">
-              <EllipsisIcon />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-max min-w-52 max-w-80">
-            {m.status === "open" ? (
-              <DropdownMenuItem onSelect={() => setDone(true)}>
-                <CheckIcon />
-                No reply needed
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem onSelect={() => setDone(false)}>
-                <RotateCcwIcon />
-                Reopen
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            {otherHas && (
-              <DropdownMenuItem onSelect={() => assign(CURRENT_USER)}>
-                <UserIcon />
-                Assign to me
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <UsersIcon />
-                {m.assignee ? `Assigned to ${m.assignee === CURRENT_USER ? "you" : personName(m.assignee)}` : "Assign to…"}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-48">
-                <DropdownMenuRadioGroup value={m.assignee ?? ""} onValueChange={assign}>
-                  {TEAM.map((t) => (
-                    <DropdownMenuRadioItem key={t.email} value={t.email}>
-                      {t.email === CURRENT_USER ? `${t.name} (you)` : t.name}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-                {m.assignee && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => assign("")}>Unassign</DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuItem asChild>
-              <a href={link} target="_blank" rel="noopener noreferrer">
-                <ExternalLinkIcon />
-                Open on {brand(m.network)}
-              </a>
-            </DropdownMenuItem>
-            {mod && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => hide(!m.hidden)}>
-                  {m.hidden ? <EyeIcon /> : <EyeOffIcon />}
-                  {m.hidden ? "Unhide comment" : "Hide comment"}
-                </DropdownMenuItem>
-                {mod.del && (
-                  <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
-                    <Trash2Icon />
-                    Delete comment
-                  </DropdownMenuItem>
-                )}
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
-      <div className={cn("flex flex-col gap-4 p-4", SCROLL_PANE)}>
-        {/* A message's time shows on hover or focus, under it (designer 2026-12-07: quieter thread; was always shown since
-            2026-12-04, when a tooltip hid it too well). The space stays, so nothing jumps; "Hidden on…" always shows.
-            No face beside the bubble: one customer per conversation, and the header already shows them (designer
-            2026-12-08: the face showed three times). */}
-        <div tabIndex={0} className="group/msg flex rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-          <Bubble variant="muted" className={cn(m.hidden && "opacity-60")}>
-            <BubbleContent>{m.text}</BubbleContent>
-          </Bubble>
-          <span className="flex min-h-4 items-center gap-1 text-xs text-muted-foreground tabular-nums">
-            <span className={MSG_TIME}>{whenShort(m.at)}</span>
-            {m.hidden && (
-              <>
-                <span aria-hidden>·</span>
-                <EyeOffIcon className="size-3" aria-hidden />
-                Hidden on {brand(m.network)}
-              </>
-            )}
-          </span>
-          </div>
-        </div>
-        {/* The whole conversation stays: the customer's message, then every reply sent from here. */}
-        {(m.replies ?? []).map((r, i, all) => {
-          // As a shared team inbox reads (designer 2026-12-07): no "as {page}" (the reply line says it, every reply goes
-          // out as that page); a teammate's name only (AC-SOC-I-03 records who answered; your own need no "You");
-          // Sent / Seen only under the last reply, as chat apps do; the time on hover.
-          const mate = r.by !== CURRENT_USER ? personName(r.by) : null;
-          const last = i === all.length - 1;
-          const status = last ? (
-            r.seenAt ? (
-              <Hint label={`Seen ${timeOf(r.seenAt)}`}>
-                <span tabIndex={0} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  Seen
-                </span>
-              </Hint>
-            ) : (
-              <span>Sent</span>
-            )
-          ) : null;
-          return (
-            <div key={r.at + i} className="group/msg flex flex-col items-end gap-1">
-              <Bubble variant="tinted" align="end">
-                <BubbleContent>{r.text}</BubbleContent>
-              </Bubble>
-              {/* The time leads the right-aligned line, so while hidden its room sits at the far left, never a gap
-                  inside the words. */}
-              <span className="flex min-h-4 items-center gap-1 text-xs text-muted-foreground tabular-nums">
-                <span className={MSG_TIME}>
-                  {whenShort(r.at)}
-                  {(mate || status) && " ·"}
-                </span>
-                {mate && <span>{mate}</span>}
-                {mate && status && <span aria-hidden>·</span>}
-                {status}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="flex flex-col gap-2 border-t p-3">
-        {m.spam && (
-          // Spam gets no Saella draft; the way out is to hide or delete it (AC-SOC-I-11), or mark it done.
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warning-soft bg-warning-soft/40 px-3 py-2 text-sm">
-            <ShieldAlertIcon className="size-4 shrink-0 text-warning-soft-foreground" aria-hidden />
-            <span className="mr-auto">Looks like spam.</span>
-            {mod && (
-              <Button variant="outline" size="sm" onClick={() => hide(!m.hidden)}>
-                {m.hidden ? <EyeIcon data-icon="inline-start" /> : <EyeOffIcon data-icon="inline-start" />}
-                {m.hidden ? "Unhide" : "Hide"}
-              </Button>
-            )}
-            {mod?.del && (
-              <Button variant="outline" size="sm" onClick={() => setDeleting(true)}>
-                <Trash2Icon data-icon="inline-start" />
-                Delete
-              </Button>
-            )}
-          </div>
-        )}
-        {locked ? (
-          // Closed by the network, said with the reason and the way out (PRD-12 AC-SOC-I-05).
-          <div className="flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm">
-            <LockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="min-w-0 flex-1 text-muted-foreground">
-              {brand(m.network)} closes replies 24 hours after a message. Answer in the {brand(m.network)} app.
-            </span>
-            <Button variant="outline" size="sm" asChild>
-              <a href={link} target="_blank" rel="noopener noreferrer">
-                Open {brand(m.network)}
-                <ExternalLinkIcon data-icon="inline-end" />
-              </a>
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {/* The one place the page shows: the page the reply goes out as, fixed above the box so it stays while
-                typing and after a Saella draft. PRD-12 AC-SOC-I-10 says "Replying to {name} as {account}"; the name is
-                dropped because the header already names the person (designer 2026-12-07). No page picker: a reply
-                always goes out from the page that received it (AC-SOC-I-03). It is also the box's label. */}
-            <Label htmlFor="ib-reply" className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-normal text-muted-foreground">
-              Replying as
-              <span className="flex min-w-0 items-center gap-1.5">
-                <PageAvatar name={page} network={m.network} kind={account?.kind} />
-                <span className="truncate text-foreground">{page}</span>
-                <span aria-hidden>·</span>
-                {brand(m.network)}
-              </span>
-            </Label>
-            <Textarea
-              ref={box}
-              id="ib-reply"
-              value={text}
-              placeholder={m.status === "open" ? "Write a reply" : "Write another reply"}
-              className="min-h-20"
-              onChange={(e) => {
-                setText(e.target.value);
-                setBefore(null);
-                if (!e.target.value.trim()) setBySaella(false);
-              }}
-              onKeyDown={(e) => {
-                // PRD-12 AC-SOC-I-10: Enter sends, Shift+Enter starts a new line. Never while an IME is composing
-                // (Vietnamese, Chinese): there Enter confirms the word.
-                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
-                e.preventDefault();
-                send();
-              }}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              {!m.spam && (
-                <Button variant="ai" size="sm" disabled={drafting} aria-busy={drafting || undefined} onClick={draft}>
-                  {drafting ? <Spinner data-icon="inline-start" /> : <SparklesIcon data-icon="inline-start" />}
-                  {bySaella ? "Draft again" : "Draft with Saella"}
-                </Button>
-              )}
-              {/* Named, not an icon alone, and each reply shows its words (designer 2026-12-07: "what is this?"). A quiet
-                  ghost so Draft with Saella and Send keep the weight. */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm" className="text-muted-foreground">
-                    <MessageSquareReplyIcon data-icon="inline-start" />
-                    Saved replies
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-80">
-                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Insert a reply you saved</DropdownMenuLabel>
-                  {savedReplies.map((r) => (
-                    <DropdownMenuItem key={r.id} onSelect={() => insert(r.text)} className="flex-col items-start gap-0.5">
-                      <span className="font-medium">{r.title}</span>
-                      <span className="line-clamp-2 text-xs text-muted-foreground">{r.text}</span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {before !== null ? (
-                <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                  Replaced your text ·
-                  <Button
-                    variant="link"
-                    className="h-auto border-0 p-0 text-sm"
-                    onClick={() => {
-                      setText(before);
-                      setBefore(null);
-                      setBySaella(false);
-                    }}
-                  >
-                    Undo
-                  </Button>
-                </span>
-              ) : null}
-              {/* No "Check it, then send" note (designer 2026-12-07): Saella's words sit in the box and go only on Send
-                  (AC-SOC-I-07), which says enough. */}
-              {/* After a reply: go straight to the next one (marketing teams answer in a row). */}
-              {justSent && !text.trim() && onNext && (
-                <Button variant="outline" size="sm" className="ml-auto" onClick={onNext}>
-                  Next unanswered
-                  <ArrowRightIcon data-icon="inline-end" />
-                </Button>
-              )}
-              <Button
-                size="sm"
-                className={cn(!(justSent && !text.trim() && onNext) && "ml-auto")}
-                disabled={!text.trim() || sending}
-                aria-busy={sending || undefined}
-                onClick={send}
-              >
-                {sending ? <Spinner data-icon="inline-start" /> : <SendIcon data-icon="inline-start" />}
-                Send
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-      <AlertDialog open={deleting} onOpenChange={setDeleting}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this comment?</AlertDialogTitle>
-            <AlertDialogDescription>
-              It&apos;s removed from {brand(m.network)} for everyone. This can&apos;t be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={remove}>
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {post && (
-        <>
-          <PostViewSheet
-            modal
-            post={viewPost ? post : null}
-            accounts={allAccounts}
-            collections={collections}
-            onClose={() => setViewPost(false)}
-            onDelete={setDeletingPost}
-          />
-          <DeletePostDialog post={deletingPost} onClose={() => setDeletingPost(null)} onDeleted={() => setViewPost(false)} />
-        </>
-      )}
-    </div>
   );
 }

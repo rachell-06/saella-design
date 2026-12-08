@@ -43,3 +43,8 @@ export const SCROLL_PANE = "min-h-0 flex-1 overflow-y-auto overscroll-contain";
 /** A day split into hours (Posts › Schedule › Week): the hour grid scrolls inside a box tied to the viewport, never
  *  under 24rem, under a sticky day header; the page keeps its own scroll. */
 export const SCROLL_TIME_GRID = "h-[max(24rem,calc(100svh-22rem))] overflow-y-auto overscroll-contain";
+
+/** A side panel that sticks while the page scrolls (Social › New post: Preview): on wide screens it scrolls inside,
+ *  from its sticky top to just above the floating "Ask the agent" button, so the button never covers its controls
+ *  (PRD-12 EC-SOC-28). */
+export const SCROLL_STICKY_SIDE = "lg:max-h-[calc(100svh-10rem)] lg:overflow-y-auto lg:overscroll-contain";

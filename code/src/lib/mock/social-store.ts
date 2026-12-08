@@ -83,6 +83,10 @@ export const socialActions = {
   updateInbox(id: string, fn: (m: InboxItem) => InboxItem) {
     set({ inbox: state.inbox.map((m) => (m.id === id ? fn(m) : m)) });
   },
+  /** A new conversation, e.g. the one a private reply to a comment opens in Messages (PRD-12 AC-SOC-I-13). */
+  addInbox(m: InboxItem) {
+    set({ inbox: [m, ...state.inbox.filter((x) => x.id !== m.id)] });
+  },
   /** A comment deleted on the network (PRD-12 AC-SOC-I-11): it leaves the inbox. */
   removeInbox(id: string) {
     set({ inbox: state.inbox.filter((m) => m.id !== id) });
