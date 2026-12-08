@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftIcon, CheckIcon, SparklesIcon, UploadIcon, XIcon } from "lucide-react";
+import { Hint } from "@/components/saella/hint";
 import { saveCompany, useSavedCompany } from "@/app/(app)/settings/_components/company-store";
 import { DOMAIN_RE, ISIC_SECTIONS, WEBSITE_DRAFT, normaliseDomain } from "@/app/(app)/settings/_components/data";
 import { SUGGESTED_SITE, handOffFromSetup } from "@/app/(app)/agent/_components/guide";
@@ -145,10 +146,13 @@ export function SetupScreen() {
           <SaellaMini size={28} aria-hidden />
           Saella
         </span>
-        <Button variant="ghost" size="sm" onClick={() => router.push("/overview")}>
-          <XIcon data-icon="inline-start" />
-          Exit setup
-        </Button>
+        {/* The round outlined ×, as on the agent's full-screen modals (ModalPage), named in its tooltip
+            (designer 2026-12-08). */}
+        <Hint label="Exit setup">
+          <Button variant="outline" size="icon" aria-label="Exit setup" className="rounded-full" onClick={() => router.push("/overview")}>
+            <XIcon />
+          </Button>
+        </Hint>
       </header>
 
       <main className="flex flex-1 items-start justify-center px-6 pt-[12vh] pb-16">

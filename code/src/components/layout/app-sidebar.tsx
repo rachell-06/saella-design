@@ -64,6 +64,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Hint } from "@/components/saella/hint";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 // Same entries as the live app's DashboardSidebar (Repo), grouped under labels like Studio Admin's nav. Overview has
@@ -87,7 +88,8 @@ export const SOCIAL_IN_MENU = true;
 /** The product area for companies and contacts (was "Leads"; boss, 2026-11-26). Routes stay /companies, /contacts. */
 export const CRM_LABEL = "Leads";
 
-const groups: { label?: string; items: NavItem[] }[] = [
+/** `isNew`: a "New" tag on the group's label, while the feature is new to the workspace (designer 2026-12-08). */
+const groups: { label?: string; isNew?: boolean; items: NavItem[] }[] = [
   // Grouped by product area: email outreach (campaigns, templates and the CRM they go to) and social posting. The
   // agent has its own page above Overview; the launcher opens it in place elsewhere.
   {
@@ -119,6 +121,7 @@ const groups: { label?: string; items: NavItem[] }[] = [
   },
   {
     label: "Social",
+    isNew: true,
     items: [
       // Social posting (live app origin/development: nav.social → /dashboard/social). Posts (not "Campaigns", so it
       // doesn't read like the email campaigns above) · Inbox · Accounts (designer 2026-12-04).
@@ -261,7 +264,16 @@ function AgentButton({ current }: { current: string }) {
 function NavGroups({ current }: { current: string }) {
   return navGroups.map((group) => (
     <SidebarGroup key={group.label ?? "home"} className="py-0">
-      {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
+      {group.label && (
+        <SidebarGroupLabel className="gap-2">
+          {group.label}
+          {group.isNew && (
+            <Badge variant="brand" className="h-4.5 px-1.5 text-[11px]">
+              New
+            </Badge>
+          )}
+        </SidebarGroupLabel>
+      )}
       <SidebarGroupContent>
         <SidebarMenu>
           <NavItems items={group.items} current={current} />

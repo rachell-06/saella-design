@@ -1,9 +1,9 @@
 // Social posting (live app origin/development 2026-11-05: src/lib/social/*, src/components/social/*; PRD-12
 // https://pgg-prd-lib.vercel.app/docs/saella-prd-social). Fictional Northwind Ceramics accounts, posts and inbox: one
 // realistic week around the mock clock (constants.ts: Tue Oct 27, 10:00 AM GMT+7), with every state the screens show:
-// one post published on 2 of 3 pages, one that failed on its only page (the Instagram that needs reconnecting), two
-// posts waiting for review (LinkedIn page with approval on: one yours, one a teammate's), drafts with and without a time,
-// published posts with numbers, one disconnected account (a second Instagram). Times are UTC ISO strings, shown in GMT+7.
+// one post published on 2 of 3 pages, one that failed on its only page (the Instagram that needs reconnecting), drafts
+// with and without a time, published posts with numbers, one disconnected account (a second Instagram). No review step:
+// a post goes Draft → Scheduled or Published (PRD-12 dropped US-SOC-A, 2026-12-08). Times are UTC ISO strings, shown in GMT+7.
 import { CURRENT_USER, NOW } from "./constants";
 
 /** Every network the live app knows (lib/social/types.ts SOCIAL_NETWORKS), in its display order. */
@@ -39,8 +39,6 @@ export type SocialAccount = {
   status: "active" | "disabled" | "lost";
   canPublish: boolean;
   login: { displayName: string | null; status: "active" | "expired" };
-  /** Posts to this account wait for a teammate's approval (PRD-12 approval_required). */
-  approval?: boolean;
   slots?: QueueSlots;
 };
 
@@ -78,8 +76,7 @@ export const socialAccounts: SocialAccount[] = [
   { id: 21, loginId: 2, network: "instagram", kind: "ig_business", name: "Northwind Ceramics", handle: "northwindceramics", status: "active", canPublish: true, login: { displayName: "northwindceramics", status: "active" }, slots: { days: EVERY_DAY, times: ["12:00", "19:00"] } },
   // Sign-in expired: the one disconnected account, until someone connects this Instagram again.
   { id: 22, loginId: 3, network: "instagram", kind: "ig_business", name: "Northwind Studio Café", handle: "northwind.cafe", status: "active", canPublish: true, login: { displayName: "northwind.cafe", status: "expired" }, slots: { days: [6], times: ["09:00"] } },
-  // Brand voice matters on LinkedIn: a teammate approves every post first.
-  { id: 41, loginId: 4, network: "linkedin", kind: "linkedin_org", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, approval: true, slots: { days: [2, 3, 4], times: ["09:00"] } },
+  { id: 41, loginId: 4, network: "linkedin", kind: "linkedin_org", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: [2, 3, 4], times: ["09:00"] } },
   { id: 42, loginId: 4, network: "linkedin", kind: "linkedin_member", name: "Linh Tran", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" } },
   { id: 43, loginId: 8, network: "linkedin", kind: "linkedin_org", name: "Northwind Careers", handle: null, status: "active", canPublish: true, login: { displayName: "An Vo", status: "active" }, slots: { days: [3], times: ["10:00"] } },
   { id: 51, loginId: 5, network: "tiktok", kind: "tiktok_user", name: "Northwind Clay", handle: "northwind.clay", status: "active", canPublish: true, login: { displayName: "Northwind Clay", status: "active" }, slots: { days: [1, 4, 6], times: ["18:00"] } },
@@ -94,9 +91,9 @@ export const networkPrompts: Partial<Record<SocialNetwork, string>> = {
 
 export type SocialMedia = { kind: "image" | "video"; url: string; width?: number; height?: number; durationS?: number };
 
-/** PRD-12 target statuses (draft, queued, publishing, published, failed, removed), plus pending_review for a page whose
- *  account needs approval, and cancelled. A post's status is derived from its targets (BR-RULE-SOC-03). */
-export type TargetStatus = "draft" | "pending_review" | "queued" | "publishing" | "published" | "failed" | "removed" | "cancelled";
+/** PRD-12 target statuses (draft, queued, publishing, published, failed, removed), plus cancelled. A post's status is
+ *  derived from its targets (BR-RULE-SOC-03). */
+export type TargetStatus = "draft" | "queued" | "publishing" | "published" | "failed" | "removed" | "cancelled";
 /** Why a page is not simply live or queued, worded on screen by `issueText` (social/_components/rules.ts). */
 export type TargetIssue = "reconnect" | "no_permission" | "rate_limited" | "pending_network" | "timeout";
 
@@ -118,9 +115,6 @@ export type SocialTarget = {
   metricsAt?: string | null;
 };
 
-/** Approval of the pages that need it (PRD-12 AC-SOC-A-02..04): waiting, or sent back to draft with a note. */
-export type PostReview = { state: "pending" } | { state: "sent_back"; by: string; note: string; at: string };
-
 export type SocialPost = {
   id: number;
   /** Optional tag that groups posts (launch, promo, season); designer 2026-12-04, not in PRD-12. */
@@ -133,7 +127,6 @@ export type SocialPost = {
   body: string;
   media: SocialMedia[];
   targets: SocialTarget[];
-  review?: PostReview | null;
 };
 
 export type SocialCollection = { id: number; name: string };
@@ -356,7 +349,6 @@ export const socialPosts: SocialPost[] = [
     targets: [queued(1071, 12, "facebook")],
   },
   {
-    // Yours, and the LinkedIn page needs approval: Facebook and Instagram go on time, LinkedIn waits for a teammate.
     id: 102,
     collectionId: 1,
     title: "Moss glaze close-up",
@@ -368,12 +360,10 @@ export const socialPosts: SocialPost[] = [
     targets: [
       queued(1021, 11, "facebook"),
       queued(1022, 21, "instagram"),
-      { id: 1023, accountId: 41, network: "linkedin", status: "pending_review", permalink: null, metrics: null },
+      queued(1023, 41, "linkedin"),
     ],
-    review: { state: "pending" },
   },
   {
-    // Facebook goes on time; the LinkedIn page needs a teammate's approval first.
     id: 115,
     collectionId: 2,
     title: "Wholesale samples",
@@ -382,8 +372,7 @@ export const socialPosts: SocialPost[] = [
     scheduledAt: localIso("2026-10-28", "14:00"),
     body: "Running a café or hotel kitchen? Ask for a sample box: one cup, one plate and one bowl in each glaze, sent free to your door.",
     media: [PHOTO(11)],
-    targets: [queued(1151, 11, "facebook"), { id: 1152, accountId: 41, network: "linkedin", status: "pending_review", permalink: null, metrics: null }],
-    review: { state: "pending" },
+    targets: [queued(1151, 11, "facebook"), queued(1152, 41, "linkedin")],
   },
   {
     id: 108,
@@ -464,7 +453,7 @@ export const socialPosts: SocialPost[] = [
     targets: [draft(1201, 11, "facebook"), draft(1202, 21, "instagram")],
   },
   {
-    // Sent back by the reviewer: back to draft with a note for the author.
+    // A draft with a time: it goes nowhere until someone schedules it.
     id: 121,
     collectionId: 2,
     title: "Partner pricing FAQ",
@@ -474,7 +463,6 @@ export const socialPosts: SocialPost[] = [
     body: "Questions we hear from cafés every week: how many pieces, how long, which glazes. Short answers inside.",
     media: [],
     targets: [draft(1211, 41, "linkedin")],
-    review: { state: "sent_back", by: "An Vo", note: "Add the minimum order (50 pieces) and the 3-week lead time.", at: "2026-10-27T01:15:00Z" },
   },
   {
     id: 122,

@@ -77,8 +77,9 @@ import {
 import { BOARD_COLUMNS, BoardSkeleton } from "./overview-skeletons";
 import { PeriodPicker } from "@/components/saella/period-picker";
 import { DEFAULT_SERIES, SERIES, SendTrend, SeriesPicker, type SeriesKey } from "./send-trend";
-import { SetupGuide, type SetupStepKey } from "./setup-guide";
-import { REQUIRED_STEPS, setupActions, useSetupDone } from "@/lib/mock/setup-progress";
+import { NothingSentYet, useSetupHidden } from "./nothing-sent";
+import { SetupStepsDialog, type SetupStepKey } from "./setup-guide";
+import { REQUIRED_STEPS, useSetupDone } from "@/lib/mock/setup-progress";
 
 const VIEWS = [
   { value: "campaign", label: "Campaign" },
@@ -169,6 +170,7 @@ export function OverviewScreen() {
   const [creating, setCreating] = useState(false);
   // The optional Social step never holds the numbers back.
   const gated = REQUIRED_STEPS.some((s) => !done.has(s.key));
+  const [setupHidden, setSetupHidden] = useSetupHidden();
   const neverSent = state === "new" || state === "empty";
 
   const span = useMemo(() => resolveSpan(windowKey, from, to), [windowKey, from, to]);
@@ -233,11 +235,9 @@ export function OverviewScreen() {
     return (
       <>
         <PageHeader title="Overview" description="Your email performance at a glance." />
-        <SetupGuide
-          proven={proven}
-          marked={marked}
-          onMark={setupActions.mark}
-        />
+        {/* Overview, empty; the steps over it in a modal until the user closes it (designer 2026-12-08). */}
+        <NothingSentYet onShowSteps={() => setSetupHidden(false)} />
+        <SetupStepsDialog open={!setupHidden} onOpenChange={(o) => setSetupHidden(!o)} proven={proven} marked={marked} />
       </>
     );
   }

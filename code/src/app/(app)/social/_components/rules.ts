@@ -97,7 +97,6 @@ export function checkPost(n: SocialNetwork, text: string, media: SocialMedia[]):
  *  network removed stays Published, a cancelled page is Failed; the note (`issueText`) says which. */
 export const TARGET_STATUS: Record<SocialTarget["status"], { status: Status; label: string }> = {
   draft: { status: "draft", label: "Draft" },
-  pending_review: { status: "paused", label: "Waiting for review" },
   queued: { status: "scheduled", label: "Scheduled" },
   publishing: { status: "scheduled", label: "Scheduled" },
   published: { status: "sent", label: "Published" },

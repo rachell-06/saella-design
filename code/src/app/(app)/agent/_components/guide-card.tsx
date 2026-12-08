@@ -1,6 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { toast } from "sonner";
+import { LetterEditor } from "@/app/(app)/templates/_components/editor/letter-editor";
+import { Label } from "@/components/ui/label";
+import { guideHref } from "@/components/saella/guide-hint";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -148,7 +152,7 @@ export function GuideCard({ e }: { e: Extract<Entry, { t: "guide" }> }) {
   const firstBatch = Math.min(agentMatches(DATA_FILTERS, unlocked).length, FIRST_BATCH);
   if (e.kind === "matches") return <MatchesRow />;
   if (e.kind === "email") {
-    if (e.outcome === "saved") return <DecidedBox icon={CheckIcon} title="Your first email" meta="ready" />;
+    if (e.outcome === "saved") return <SavedEmail />;
     return e.live ? <EmailCard /> : null;
   }
   if (e.kind === "dns") {
@@ -231,7 +235,7 @@ export function GuideCard({ e }: { e: Extract<Entry, { t: "guide" }> }) {
         <div role="group" aria-label={step.label} className="flex items-center gap-4 pl-11">
           {!route.here(step) && (
             <Button size="sm" variant="outline" asChild>
-              <Link href={step.href} onClick={route.keep}>
+              <Link href={guideHref(step.key, step.href)} onClick={route.keep}>
                 {step.cta}
               </Link>
             </Button>
@@ -301,7 +305,7 @@ export function GuideCard({ e }: { e: Extract<Entry, { t: "guide" }> }) {
             !route.here(step) &&
             (step.href ? (
               <Button size="sm" asChild>
-                <Link href={step.href} onClick={route.keep}>
+                <Link href={guideHref(step.key, step.href)} onClick={route.keep}>
                   {step.cta}
                 </Link>
               </Button>
@@ -581,6 +585,8 @@ function SiteCard() {
 /** The first email the agent wrote (step 4), in its bubble: the subject, the body as it reads (merge tags as chips),
  *  Use this email (solid), and Edit in Templates as a quiet link for who wants the full editor. */
 function EmailCard() {
+  const email = useFirstEmail();
+  const [editing, setEditing] = useState(false);
   return (
     <OkCard
       label="Your first email"
@@ -590,27 +596,162 @@ function EmailCard() {
           <Button size="sm" onClick={keepFirstEmail}>
             Use this email
           </Button>
-          <Button variant="link" className="h-auto p-0 text-sm font-medium text-foreground underline-offset-4 hover:underline" asChild>
-            <Link href="/templates">Edit in Templates</Link>
+          {/* Opens the email itself in the agent's modal, in the Templates editor (designer 2026-12-08: it went to the
+              Templates list, away from the chat). */}
+          <Button variant="link" className="h-auto p-0 text-sm font-medium text-foreground underline-offset-4 hover:underline" onClick={() => setEditing(true)}>
+            Edit email
           </Button>
+          <EmailEditModal open={editing} onOpenChange={setEditing} email={email} />
         </>
       }
     >
-      <div className="flex flex-col gap-3 rounded-lg border bg-background p-4 text-[15px]">
-        <p className="font-medium">{FIRST_EMAIL.subject}</p>
-        <p className="leading-relaxed whitespace-pre-line text-pretty">
-          {FIRST_EMAIL.body.split(/(\{\{[a-z_]+\}\})/).map((part, i) =>
-            i % 2 ? (
-              <span key={i} className="rounded bg-muted px-1 text-sm text-muted-foreground">
-                {part.slice(2, -2).replace(/_/g, " ")}
-              </span>
-            ) : (
-              part
-            )
-          )}
-        </p>
+      <div className="rounded-lg border bg-background p-4">
+        <EmailBody email={email} />
       </div>
     </OkCard>
+  );
+}
+
+/** The email as it reads: the subject, then the body with merge tags as quiet chips. */
+function EmailBody({ email }: { email: FirstEmail }) {
+  return (
+    <div className="flex flex-col gap-3 text-[15px]">
+      <p className="font-medium">{email.subject}</p>
+      <p className="leading-relaxed whitespace-pre-line text-pretty">
+        {email.body.split(/(\{\{[a-z_]+\}\})/).map((part, i) =>
+          i % 2 ? (
+            <span key={i} className="rounded bg-muted px-1 text-sm text-muted-foreground">
+              {part.slice(2, -2).replace(/_/g, " ")}
+            </span>
+          ) : (
+            part
+          )
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** Step 4 done: one line, "Your first email · ready". A click opens the email in the agent's modal, as every other
+ *  result in the chat opens (designer 2026-12-08: was expanding in place), where it can be read and edited. */
+function SavedEmail() {
+  const email = useFirstEmail();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <DecidedBox icon={CheckIcon} title="Your first email" meta="ready" label="Open your first email" onClick={() => setOpen(true)} />
+      <EmailEditModal open={open} onOpenChange={setOpen} email={email} />
+    </>
+  );
+}
+
+// ---------- the first email, as edited (mock: kept for the browser session) ----------
+
+type FirstEmail = { subject: string; body: string };
+const EMAIL_KEY = "saella.firstEmail";
+const EMAIL_EVENT = "saella:first-email";
+const readEmailRaw = () => {
+  try {
+    return sessionStorage.getItem(EMAIL_KEY);
+  } catch {
+    return null;
+  }
+};
+const subscribeEmail = (cb: () => void) => {
+  window.addEventListener(EMAIL_EVENT, cb);
+  return () => window.removeEventListener(EMAIL_EVENT, cb);
+};
+/** The first email the agent wrote, with the user's edits if they saved any. */
+function useFirstEmail(): FirstEmail {
+  const raw = useSyncExternalStore(subscribeEmail, readEmailRaw, () => null);
+  return useMemo(() => {
+    try {
+      return raw ? (JSON.parse(raw) as FirstEmail) : FIRST_EMAIL;
+    } catch {
+      return FIRST_EMAIL;
+    }
+  }, [raw]);
+}
+function saveFirstEmail(e: FirstEmail) {
+  try {
+    sessionStorage.setItem(EMAIL_KEY, JSON.stringify(e));
+  } catch {}
+  window.dispatchEvent(new Event(EMAIL_EVENT));
+}
+/** Plain text (paragraphs split by a blank line) ⇄ the editor's HTML. */
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const toHtml = (text: string) =>
+  text
+    .split("\n\n")
+    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+const toText = (html: string) => {
+  const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>\s*<p[^>]*>/gi, "\n\n"), "text/html");
+  return (doc.body.textContent ?? "").trim();
+};
+
+/** "Edit email": the email in the agent's result modal (PATTERNS 9.19), in the Templates editor (merge tags as chips),
+ *  subject above. Save keeps it for this chat's card; × or Esc leaves it as it was. */
+function EmailEditModal({ open, onOpenChange, email }: { open: boolean; onOpenChange: (open: boolean) => void; email: FirstEmail }) {
+  const [subject, setSubject] = useState(email.subject);
+  const [html, setHtml] = useState(() => toHtml(email.body));
+  const [saving, setSaving] = useState(false);
+  // Each opening starts from what is saved.
+  const [seen, setSeen] = useState(open);
+  if (open !== seen) {
+    setSeen(open);
+    if (open) {
+      setSubject(email.subject);
+      setHtml(toHtml(email.body));
+    }
+  }
+  const save = () => {
+    if (!subject.trim()) return toast.error("Add a subject first");
+    setSaving(true);
+    window.setTimeout(() => {
+      saveFirstEmail({ subject: subject.trim(), body: toText(html) });
+      setSaving(false);
+      onOpenChange(false);
+      toast.success("Email saved");
+    }, 500);
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton={false}
+        tabIndex={-1}
+        // The page takes focus, not × (its "Close · Esc" tooltip would open), as in MatchesModal.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement | null)?.focus();
+        }}
+        className={RESULT_MODAL}
+      >
+        <ModalPage pill="Your first email" title="Edit your first email" description="It goes to the companies that match. Saella fills in the tags for each one.">
+          <div className="flex flex-col gap-5">
+            <Field>
+              <Label htmlFor="fe-subject" className="font-semibold">
+                Subject
+              </Label>
+              <Input id="fe-subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+            </Field>
+            <div className="flex flex-col gap-2">
+              <Label className="font-semibold">Email</Label>
+              {open && <LetterEditor key={String(seen)} value={html} onChange={setHtml} />}
+            </div>
+            <div className="flex items-center justify-end gap-3">
+              <Button variant="ghost" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button onClick={save} disabled={saving} aria-busy={saving || undefined}>
+                {saving && <Spinner data-icon="inline-start" />}
+                Save
+              </Button>
+            </div>
+          </div>
+        </ModalPage>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -855,6 +996,7 @@ function SendCard() {
   // A first batch: every match when there are fewer than 50, else the first 50 (the rest wait for the next batch).
   const k = Math.min(found.length, FIRST_BATCH);
   const cost = k * UNLOCK_COST;
+  const email = useFirstEmail();
   const rows: [string, React.ReactNode][] = [
     [
       "To",
@@ -866,7 +1008,7 @@ function SendCard() {
       </span>,
     ],
     ["From", from ? `${from.name} <${from.email}>` : "Saella's shared address"],
-    ["Email", FIRST_EMAIL.subject],
+    ["Email", email.subject],
     ["Credits", `${n(cost)} to unlock their emails · you have ${n(balance)}`],
   ];
   return (

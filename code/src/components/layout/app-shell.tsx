@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { GuideHint } from "@/components/saella/guide-hint";
 import { usePathname, useRouter } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { AgentDock } from "@/app/(app)/agent/_components/agent-dock";
@@ -185,6 +186,10 @@ export function AppShell({
                       2026-11-30), not in the top bar: there it pushed the search around. */}
                   <TopbarCrumbs className="-mb-2 md:-mb-4" />
                   {children}
+                  {/* Where to click next, after Get started opened this page (`?guide=`). */}
+                  <Suspense fallback={null}>
+                    <GuideHint />
+                  </Suspense>
                 </div>
               </div>
               {/* While the agent is docked, the page in the middle is a temporary view: × in its corner closes it and

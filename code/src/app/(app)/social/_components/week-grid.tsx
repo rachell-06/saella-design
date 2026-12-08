@@ -41,7 +41,6 @@ const OPEN_MIN = 7 * 60;
 export function markStatus(p: SocialPost): SocialTarget["status"] {
   const { status } = postStatus(p);
   if (status === "draft") return "draft";
-  if (status === "paused") return "pending_review";
   if (status === "sent") return "published";
   if (status === "failed") return "failed";
   // Scheduled: the ↑ mark while it is being sent ("Publishing…").
@@ -171,7 +170,7 @@ export function WeekGrid({
         moving = true;
         afterDrag.current = true;
         setHover(null);
-        // Gone out, going out, or someone else's to review: it stays put and says why.
+        // Gone out or going out: it stays put and says why.
         if (blocked) toast(`This post can't move. ${blocked}`, { id: "soc-move-blocked" });
       }
       if (blocked) return;
@@ -259,7 +258,7 @@ export function WeekGrid({
             <span className="w-full truncate text-sm font-medium" title={name}>
               {name}
             </span>
-            {/* The word only when it isn't the usual one for its day (DESIGN.md §2): review, a draft, failed. */}
+            {/* The word only when it isn't the usual one for its day (DESIGN.md §2): a draft, failed. */}
             {status.label !== "Scheduled" && status.label !== "Published" && (
               <StatusBadge status={status.status} label={status.label} className="max-w-full self-start truncate" />
             )}

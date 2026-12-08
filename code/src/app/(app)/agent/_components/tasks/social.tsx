@@ -21,7 +21,6 @@ import { newId, socialActions } from "@/lib/mock/social-store";
 import { cn } from "@/lib/utils";
 import { NetworkIcon } from "@/app/(app)/social/_components/network-icon";
 import { PostPreview, type PreviewMedia } from "@/app/(app)/social/_components/post-preview";
-import { sendStatus } from "@/app/(app)/social/_components/model";
 import { brand } from "@/app/(app)/social/_components/rules";
 import { MediaTile, when as whenLabel } from "@/app/(app)/social/_components/shared";
 import { POST_ACCOUNTS, adapt, blockedReason, problemsOf } from "@/app/(app)/social/_components/adapt";
@@ -32,7 +31,6 @@ import {
   POST_COST,
   atOf,
   chosenOf,
-  goesOf,
   pagesOf,
   pagesPhrase,
   planSentence,
@@ -45,8 +43,6 @@ import {
   reviewSentence,
   shortSlot,
   slotOf,
-  waitLine,
-  waitsOf,
   whenOf,
 } from "./social-flow";
 import { addedLine, BASE_STYLE, clarify, isThin, readIntent, suggestPages } from "./social-write";
@@ -113,8 +109,6 @@ export function syncSocialPost(d: SocialDraft, items: ExecItem[], states: Record
   const at = atOf(d);
   const now = NOW;
   const body = postText(d);
-  // Pages that need approval never went through the run: they wait for review, the same rule as New post (sendStatus).
-  const waits = waitsOf(pagesOf(d, ACCOUNTS));
   socialActions.savePost({
     id,
     collectionId: null,
@@ -124,37 +118,23 @@ export function syncSocialPost(d: SocialDraft, items: ExecItem[], states: Record
     scheduledAt: at ?? now,
     body,
     media: d.media,
-    targets: [
-      ...items.map((x, i): SocialTarget => {
-        const a = ACCOUNTS.find((y) => String(y.id) === x.id)!;
-        const text = d.own[a.id] ?? adapt(a.network, body, d.media).text;
-        const st = states[x.id];
-        const live = !at && st === "done";
-        return {
-          id: id * 10 + i,
-          accountId: a.id,
-          network: a.network,
-          status: at ? "queued" : live ? "published" : st === "failed" ? "failed" : "publishing",
-          issue: !at && st === "failed" ? "timeout" : null,
-          bodyOverride: text !== body ? text : null,
-          publishedAt: live ? now : null,
-          permalink: live ? `https://www.${a.network}.com/northwind/${id}${i}` : null,
-          metrics: null,
-        };
-      }),
-      ...waits.map(
-        (p, j): SocialTarget => ({
-          id: id * 10 + items.length + j,
-          accountId: p.a.id,
-          network: p.a.network,
-          status: sendStatus(p.a, !at),
-          bodyOverride: p.text !== body ? p.text : null,
-          permalink: null,
-          metrics: null,
-        })
-      ),
-    ],
-    review: waits.length ? { state: "pending" } : null,
+    targets: items.map((x, i): SocialTarget => {
+      const a = ACCOUNTS.find((y) => String(y.id) === x.id)!;
+      const text = d.own[a.id] ?? adapt(a.network, body, d.media).text;
+      const st = states[x.id];
+      const live = !at && st === "done";
+      return {
+        id: id * 10 + i,
+        accountId: a.id,
+        network: a.network,
+        status: at ? "queued" : live ? "published" : st === "failed" ? "failed" : "publishing",
+        issue: !at && st === "failed" ? "timeout" : null,
+        bodyOverride: text !== body ? text : null,
+        publishedAt: live ? now : null,
+        permalink: live ? `https://www.${a.network}.com/northwind/${id}${i}` : null,
+        metrics: null,
+      };
+    }),
   });
 }
 
@@ -211,38 +191,24 @@ export const SOCIAL_TASK: TaskDef = {
     const ready = readyOf(pages).length;
     return `${ready < pages.length ? `${ready} of ${plural(pages.length, "page")}` : plural(pages.length, "page")} · ${slotOf(S(d))}`;
   },
-  // Every ready page needs approval: the click sends it for review, like New post's "Send for review".
-  goLabel: (d) => (!goesOf(pagesOf(S(d), ACCOUNTS)).length && waitsOf(pagesOf(S(d), ACCOUNTS)).length ? "Send for review" : S(d).when === "now" ? "Publish now" : "Schedule"),
+  goLabel: (d) => (S(d).when === "now" ? "Publish now" : "Schedule"),
   canGo: (d) => readyOf(pagesOf(S(d), ACCOUNTS)).length > 0,
   sentTitle: "Post",
-  sentMeta: (d) => {
-    const pages = pagesOf(S(d), ACCOUNTS);
-    const goes = goesOf(pages).length;
-    const waits = waitsOf(pages).length;
-    const out = goes ? `${plural(goes, "page")} · ${S(d).when === "now" ? "published" : "scheduled"}` : "";
-    return [out, waits ? `${plural(waits, "page")} for review` : ""].filter(Boolean).join(" · ");
-  },
+  sentMeta: (d) => `${plural(readyOf(pagesOf(S(d), ACCOUNTS)).length, "page")} · ${S(d).when === "now" ? "published" : "scheduled"}`,
   sentIcon: SendIcon,
   later: (d) => {
     const at = atOf(S(d));
     if (!at) return undefined;
-    const pages = pagesOf(S(d), ACCOUNTS);
-    const goes = goesOf(pages).length;
-    // One honest line: what is scheduled, and which pages wait for a teammate's review first.
-    const out = goes ? `Scheduled for ${shortSlot(at)} on ${plural(goes, "page")}` : `Sent for review, goes out ${shortSlot(at)} once approved`;
-    return [out, goes ? waitLine(pages) : ""].filter(Boolean).join(" · ");
+    return `Scheduled for ${shortSlot(at)} on ${plural(readyOf(pagesOf(S(d), ACCOUNTS)).length, "page")}`;
   },
-  // Only the pages that go out on the click; a page that needs approval waits in Posts › Needs review (syncSocialPost).
-  items: (d) => goesOf(pagesOf(S(d), ACCOUNTS)).map((p) => ({ id: String(p.a.id), name: p.a.name, sub: p.a.network })),
+  // The pages that passed their checks go out on the click (no teammate approval, PRD-12 US-SOC-A dropped 2026-12-08).
+  items: (d) => readyOf(pagesOf(S(d), ACCOUNTS)).map((p) => ({ id: String(p.a.id), name: p.a.name, sub: p.a.network })),
   // The café page (or the last of several) fails once, so Retry shows (EC-SOC-03).
   failsOnce: (items) => (items.length > 1 ? (items.find((x) => x.id === "12") ?? items.at(-1)!).id : undefined),
   execVerb: "Publishing",
   execHint: "Each page goes out on its own",
   failWhy: (x) => `${brand(x.sub as SocialAccount["network"])} didn't respond`,
-  result: (done, total, d) => {
-    const live = !total ? "Sent for review" : done === total ? `Live on ${plural(total, "page")}` : `Live on ${done} of ${plural(total, "page")}`;
-    return [live, waitLine(pagesOf(S(d), ACCOUNTS))].filter(Boolean).join(" · ");
-  },
+  result: (done, total) => (done === total ? `Live on ${plural(total, "page")}` : `Live on ${done} of ${plural(total, "page")}`),
   View: SocialView,
 };
 
@@ -459,14 +425,7 @@ function ResultsView({ d, exec }: { d: SocialDraft; exec: NonNullable<TaskViewPr
   const live = exec.items.filter((t) => exec.states[t.id] === "done").length;
   const n = exec.items.length;
   const at = atOf(d);
-  const waits = waitsOf(pagesOf(d, ACCOUNTS));
-  const title = !n
-    ? "Sent for review"
-    : exec.when
-      ? `Scheduled on ${plural(n, "page")}`
-      : live === n
-        ? `Live on ${plural(n, "page")}`
-        : `Live on ${live} of ${plural(n, "page")}`;
+  const title = exec.when ? `Scheduled on ${plural(n, "page")}` : live === n ? `Live on ${plural(n, "page")}` : `Live on ${live} of ${plural(n, "page")}`;
   const account = (x: ExecItem) => ACCOUNTS.find((a) => String(a.id) === x.id)!;
   const permalink = (a: SocialAccount) => `https://www.${a.network}.com/${a.handle ?? a.name.toLowerCase().replace(/\W+/g, "")}`;
   // The post is already in Posts (syncSocialPost): the link opens Posts › List, the post highlighted on its day (one
@@ -508,15 +467,6 @@ function ResultsView({ d, exec }: { d: SocialDraft; exec: NonNullable<TaskViewPr
                   </TableRow>
                 );
               })}
-              {waits.map(({ a }) => (
-                <TableRow key={a.id}>
-                  <TableCell>
-                    <PageName a={a} />
-                  </TableCell>
-                  <TableCell>Waiting for review</TableCell>
-                  <TableCell />
-                </TableRow>
-              ))}
             </TableBody>
           </Table>
         </div>

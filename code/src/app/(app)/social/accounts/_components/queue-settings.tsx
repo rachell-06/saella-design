@@ -8,7 +8,6 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ChipRemove } from "@/components/saella/chip-remove";
 import { TimePicker } from "@/components/saella/date-picker";
@@ -69,19 +68,19 @@ export function settleSlots(accounts: SocialAccount[], save: boolean) {
   emit();
 }
 
-// One page's weekly posting times (PRD-12 AC-SOC-S-02: weekday + time slots per account, in its zone) and, as a
-// separate setting, whether its posts wait for a teammate's approval (approval_required).
+// One page's weekly posting times (PRD-12 AC-SOC-S-02: weekday + time slots per account, in its zone). No approval
+// setting: PRD-12 dropped the review step (US-SOC-A, 2026-12-08).
 // Clean pass (designer 2026-12-04): one line says what the times are for ("Next free slot"); days are a preset
 // (Every day / Weekdays / Weekends / Custom) with the seven toggles only under Custom; "+ Add time" opens a small
-// picker instead of a picker always on screen; the count reads "Up to N posts a week"; Approval is its own block.
-// Times save like the writing style above (Unsaved changes · Save → Saving… → ✓ Saved); the approval switch saves at once.
+// picker instead of a picker always on screen; the count reads "Up to N posts a week".
+// Times save like the writing style above (Unsaved changes · Save → Saving… → ✓ Saved).
 export function QueueSettings({ accounts }: { accounts: SocialAccount[] }) {
   const [id, setId] = useState(accounts[0]?.id);
   const unsaved = useUnsavedSlots(accounts);
   const account = accounts.find((a) => a.id === id) ?? accounts[0];
   if (!account) return null;
   // The page picker rides on the Posting times title line (designer 2026-12-08: a "Settings for" row of its own was one
-  // more element); Posting times and Approval below are that page's.
+  // more element); the times below are that page's.
   const picker =
     accounts.length > 1 ? (
           <Select value={String(account.id)} onValueChange={(v) => setId(Number(v))}>
@@ -100,12 +99,7 @@ export function QueueSettings({ accounts }: { accounts: SocialAccount[] }) {
             </SelectContent>
           </Select>
     ) : null;
-  return (
-    <>
-      <Times key={`t-${account.id}`} account={account} picker={picker} />
-      <Approval key={`a-${account.id}`} account={account} />
-    </>
-  );
+  return <Times key={`t-${account.id}`} account={account} picker={picker} />;
 }
 
 function Times({ account, picker }: { account: SocialAccount; picker: React.ReactNode }) {
@@ -258,31 +252,6 @@ function Times({ account, picker }: { account: SocialAccount; picker: React.Reac
             )
           )}
         </div>
-      </div>
-    </section>
-  );
-}
-
-function Approval({ account }: { account: SocialAccount }) {
-  return (
-    // Same build as the sections above: title outside, the row in a frame.
-    <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium">Approval</h3>
-      <div className="flex items-center gap-3 rounded-lg border p-3">
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Label htmlFor={`qs-approval-${account.id}`} className="leading-snug font-normal">
-            Require approval before posting
-          </Label>
-          <span className="text-sm text-muted-foreground">A teammate approves each post before it goes to {account.name}.</span>
-        </span>
-        <Switch
-          id={`qs-approval-${account.id}`}
-          checked={!!account.approval}
-          onCheckedChange={(on) => {
-            socialActions.updateAccount(account.id, (a) => ({ ...a, approval: on }));
-            toast.success(on ? `Posts to ${account.name} now need approval` : `Posts to ${account.name} go without approval`);
-          }}
-        />
       </div>
     </section>
   );

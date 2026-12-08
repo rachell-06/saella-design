@@ -10,8 +10,6 @@ import {
   CopyIcon,
   EllipsisIcon,
   FileTextIcon,
-  HourglassIcon,
-  InboxIcon,
   ListIcon,
   PencilIcon,
   PlusIcon,
@@ -19,7 +17,6 @@ import {
   SendIcon,
   SparklesIcon,
   Trash2Icon,
-  UndoIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useOpenAgentTask } from "@/app/(app)/agent/_components/open-task";
@@ -27,7 +24,6 @@ import { TASK_SUGGESTIONS } from "@/app/(app)/agent/_components/tasks";
 import { PageHeader } from "@/components/layout/page-header";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,10 +32,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
 import { FilterChips, FilterMultiSelect, FilterPopover, FilterSelect, type FilterChip } from "@/components/saella/filter-popover";
 import { StatusBadge } from "@/components/saella/status-badge";
 import { CURRENT_USER } from "@/lib/mock/constants";
@@ -64,7 +58,7 @@ import {
   type PostFilter,
 } from "./model";
 import { PageMarks } from "./page-marks";
-import { moveToDrafts, othersStay, postActions, publishNow, retryFailed, approve, sendBack } from "./post-ops";
+import { moveToDrafts, postActions, publishNow, retryFailed } from "./post-ops";
 import { PostViewSheet } from "./post-view-sheet";
 import { ReconnectAlert } from "./reconnect-alert";
 import { ScheduleView, type CalendarMode } from "./schedule-view";
@@ -73,7 +67,7 @@ import { MediaTile, NetworkNumbers } from "./shared";
 
 type View = "list" | "schedule";
 /** Old links said ?tab= (before List / Schedule, 2026-12-07): each still lands on its Status filter. */
-const TAB_ALIAS: Record<string, PostFilter> = { upcoming: "scheduled", review: "review", drafts: "drafts", published: "published" };
+const TAB_ALIAS: Record<string, PostFilter> = { upcoming: "scheduled", drafts: "drafts", published: "published" };
 
 // Same exclusions as DataTable's onRowClick: controls in the row keep their own click.
 const ROW_CLICK_IGNORE = "button, a, input, label, textarea, [role=checkbox], [role=menuitem], [data-no-row-click]";
@@ -215,7 +209,6 @@ export function PostsScreen() {
     };
   }, [highlight]);
 
-  const [backing, setBacking] = useState<SocialPost | null>(null);
   const [deleting, setDeleting] = useState<SocialPost | null>(null);
 
   const matches = (p: SocialPost) =>
@@ -227,8 +220,6 @@ export function PostsScreen() {
   // List and Schedule both show the posts left after every filter, status included.
   const listed = filter ? shown.filter((p) => inFilter(p, filter)) : shown;
   const looseDrafts = listed.filter((p) => phaseOf(p) === "draft" && !whenOf(p)).length;
-  // A reviewer's queue stays one click away outside the popover, only while a teammate's post waits for them.
-  const toReview = shown.some((p) => postActions(p).review) ? counts.review : 0;
   const setView = (v: View) => setParams({ view: v === "list" ? null : v, cal: null, day: null }, true);
   const setFilter = (f: PostFilter | null) => setParams({ status: f, tab: null });
 
@@ -308,9 +299,9 @@ export function PostsScreen() {
   const row = (p: SocialPost) => {
     const at = whenOf(p);
     const status = postStatus(p);
-    // A Status filter that already says the status doesn't repeat it on every row (PATTERNS.md §9.1): under Drafts
-    // only "Sent back" shows, under Failed none (the note on the second line says why).
-    const filterLabel = filter ?{ review: "Waiting for review", scheduled: "Scheduled", drafts: "Draft", published: "Published", failed: "Failed" }[filter] : null;
+    // A Status filter that already says the status doesn't repeat it on every row (PATTERNS.md §9.1): under Failed
+    // none shows (the note on the second line says why).
+    const filterLabel = filter ? { scheduled: "Scheduled", drafts: "Draft", published: "Published", failed: "Failed" }[filter] : null;
     const failed = failedOf(p);
     const can = postActions(p);
     const mine = p.createdBy === CURRENT_USER;
@@ -320,7 +311,7 @@ export function PostsScreen() {
     const liveNets = SUPPORTED_NETWORKS.filter((n) => live.some((x) => x.network === n));
     const name = postName(p) || "Untitled post";
     // Second line: the numbers once out (after the Failed note, "Published 2/3"), else who and which collection, or
-    // why it failed or came back.
+    // why it failed.
     const sub =
       phaseOf(p) === "published" && liveNets.length ? (
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -328,13 +319,6 @@ export function PostsScreen() {
           {liveNets.map((n) => (
             <NetworkNumbers key={n} network={n} targets={live.filter((x) => x.network === n)} />
           ))}
-        </span>
-      ) : p.review?.state === "sent_back" ? (
-        <span className="flex min-w-0 items-center gap-1.5 text-warning-soft-foreground">
-          <UndoIcon className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate">
-            Sent back by {p.review.by}: {p.review.note}
-          </span>
         </span>
       ) : (
         // One rule (L8): the collection when it has one, then always who wrote it ("You" for your own); a Failed post
@@ -388,16 +372,6 @@ export function PostsScreen() {
               Retry
             </Button>
           )}
-          {can.review && (
-            <>
-              <Button variant="ghost" size="sm" onClick={() => setBacking(p)}>
-                Send back
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => approve(p)}>
-                Approve
-              </Button>
-            </>
-          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -410,7 +384,7 @@ export function PostsScreen() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-max max-w-80">
-              {/* The same actions as the post sheet for the same role (postActions, L6). */}
+              {/* The same actions as the post sheet (postActions, L6). */}
               {can.edit && (
                 <DropdownMenuItem asChild>
                   <Link href={`/social/new?edit=${p.id}`}>
@@ -453,7 +427,6 @@ export function PostsScreen() {
   const filtered = chips.length > (filter ? 1 : 0);
   const EMPTY: Record<PostFilter | "all", { title: string; text: string }> = {
     all: { title: "No posts yet", text: "Write a post and it goes in the next free slot." },
-    review: { title: "Nothing to review", text: "Posts to pages that need approval wait here." },
     scheduled: { title: "Nothing scheduled", text: "Write a post and it goes in the next free slot." },
     drafts: { title: "No drafts", text: "A post you leave half-written is kept here." },
     published: { title: "Nothing published yet", text: "Posts show here with their numbers once they go out." },
@@ -479,20 +452,13 @@ export function PostsScreen() {
               Schedule
             </TabsTrigger>
           </TabsList>
-          {/* Every "look at these" shortcut in one place, one build (designer 2026-12-08: the drafts line above the
-              calendar and this button read as two different notices): quiet ghost buttons left of Filter, each opening
-              its list. Drafts without a time only on Schedule (they fit no day there; List shows them under "No time"). */}
+          {/* A "look at these" shortcut as a quiet ghost button left of Filter, opening its list (designer 2026-12-08):
+              drafts without a time, only on Schedule (they fit no day there; List shows them under "No time"). */}
           <div className="flex items-center gap-1">
             {view === "schedule" && looseDrafts > 0 && (
               <Button variant="ghost" onClick={() => setParams({ view: null, cal: null, day: null, status: "drafts", tab: null }, true)}>
                 <FileTextIcon data-icon="inline-start" className="text-muted-foreground" />
                 {looseDrafts} {looseDrafts === 1 ? "draft" : "drafts"} without a time
-              </Button>
-            )}
-            {toReview > 0 && filter !== "review" && (
-              <Button variant="ghost" onClick={() => setFilter("review")}>
-                <HourglassIcon data-icon="inline-start" className="text-warning-soft-foreground" />
-                {toReview} waiting for review
               </Button>
             )}
             <FilterPopover size="default" count={chips.length} onClearAll={clearAll}>
@@ -536,7 +502,7 @@ export function PostsScreen() {
             <Empty className="border">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
-                  {filter === "review" ? <InboxIcon /> : filter === "drafts" || filter === "published" ? <FileTextIcon /> : <CalendarClockIcon />}
+                  {filter === "drafts" || filter === "published" ? <FileTextIcon /> : <CalendarClockIcon />}
                 </EmptyMedia>
                 <EmptyTitle>{filtered ? "No posts match these filters" : EMPTY[filter ?? "all"].title}</EmptyTitle>
                 <EmptyDescription>{filtered ? "Try other filters." :EMPTY[filter ?? "all"].text}</EmptyDescription>
@@ -599,7 +565,6 @@ export function PostsScreen() {
         // Closing hands focus back to the post's row (L3), not to the page body.
         focusAfter={(id) => document.querySelector<HTMLElement>(`#soc-post-${id} button, [data-cal-post="${id}"]`)}
       />
-      <SendBackDialog post={backing} onClose={() => setBacking(null)} />
       <DeletePostDialog
         post={deleting}
         onClose={() => setDeleting(null)}
@@ -611,62 +576,3 @@ export function PostsScreen() {
   );
 }
 
-/** Send back from the list: a short note for the author (PRD-12 AC-SOC-A-04). */
-function SendBackDialog({ post, onClose }: { post: SocialPost | null; onClose: () => void }) {
-  const [note, setNote] = useState("");
-  const [error, setError] = useState(false);
-  const submit = () => {
-    if (!post) return;
-    if (!note.trim()) {
-      setError(true);
-      document.getElementById("sb-note")?.focus();
-      return;
-    }
-    sendBack(post, note);
-    setNote("");
-    setError(false);
-    onClose();
-  };
-  return (
-    <Dialog
-      open={post !== null}
-      onOpenChange={(o) => {
-        if (!o) {
-          setNote("");
-          setError(false);
-          onClose();
-        }
-      }}
-    >
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Send back to {post ? personName(post.createdBy) : ""}?</DialogTitle>
-          <DialogDescription>
-            {post && othersStay(post) ? "The pages waiting for review go back to draft with your note. The others stay scheduled." : "It goes back to Drafts with your note."}
-          </DialogDescription>
-        </DialogHeader>
-        <Field data-invalid={error || undefined}>
-          <FieldLabel htmlFor="sb-note">What should change?</FieldLabel>
-          <Textarea
-            id="sb-note"
-            value={note}
-            aria-invalid={error || undefined}
-            placeholder="e.g. Use the autumn photo, and add the price."
-            className="min-h-24"
-            onChange={(e) => {
-              setNote(e.target.value);
-              setError(false);
-            }}
-          />
-          {error && <FieldError>Write a short note so they know what to fix.</FieldError>}
-        </Field>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={submit}>Send back</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}

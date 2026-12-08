@@ -3,7 +3,6 @@
 // SOC-FLOW-001), and the Review sends the pages that passed their checks. Mock rules only, no NLU.
 import { SUPPORTED_NETWORKS, type SocialAccount, type SocialMedia, type SocialNetwork } from "@/lib/mock/social";
 import { WORKSPACE_TZ_LABEL } from "@/lib/time";
-import { sendStatus } from "@/app/(app)/social/_components/model";
 import { brand } from "@/app/(app)/social/_components/rules";
 import { type Adapted, adapt, blockedReason, type Problem, problemsOf } from "@/app/(app)/social/_components/adapt";
 import { addedLine, type Intent, offerOf, readTweak, type Style, SUGGESTED_AT, writePost } from "./social-write";
@@ -35,7 +34,7 @@ export const shortSlot = (iso: string) =>
 /** "Now" / "Wed 9:00 AM": the time in a meta line. */
 export const slotOf = (d: SocialDraft) => (d.when === "now" ? "Now" : shortSlot(SUGGESTED_AT));
 /** The time with its zone, where the user decides on it (PATTERNS 9.8). */
-export const whenOf = (d: SocialDraft) => (d.when === "now" ? "Now, once you approve the post" : `${shortSlot(SUGGESTED_AT)} ${WORKSPACE_TZ_LABEL}`);
+export const whenOf = (d: SocialDraft) => (d.when === "now" ? "Now, once you say go" : `${shortSlot(SUGGESTED_AT)} ${WORKSPACE_TZ_LABEL}`);
 
 /** The pages that will get the post: picked and able to publish. */
 export const chosenOf = (d: SocialDraft, accounts: SocialAccount[]) => accounts.filter((a) => d.picked.includes(a.id) && !blockedReason(a));
@@ -50,19 +49,9 @@ export function pagesOf(d: SocialDraft, accounts: SocialAccount[]): PageCheck[] 
     return { a, adapted, text, problems: problemsOf(a.network, text, adapted.media) };
   });
 }
-/** A failed check blocks only its page (BR-RULE-SOC-05): the rest can go. */
+/** A failed check blocks only its page (BR-RULE-SOC-05): the rest go out on the click (now or on schedule; no teammate
+ *  approval, PRD-12 US-SOC-A dropped 2026-12-08). */
 export const readyOf = (pages: PageCheck[]) => pages.filter((p) => !p.problems.length);
-/** Ready pages that wait for a teammate's approval (PRD-12 AC-SOC-A-02, the same rule as New post: `sendStatus`). The
- *  agent never publishes them: they go to Posts › Needs review, like a post written by hand. */
-export const waitsOf = (pages: PageCheck[]) => readyOf(pages).filter((p) => sendStatus(p.a, true) === "pending_review");
-/** Ready pages that go out on the click (now or on schedule). */
-export const goesOf = (pages: PageCheck[]) => readyOf(pages).filter((p) => sendStatus(p.a, true) !== "pending_review");
-/** "LinkedIn waits for a teammate's review" / "LinkedIn and Facebook wait …"; "" when no page needs approval. */
-export function waitLine(pages: PageCheck[]) {
-  const nets = SUPPORTED_NETWORKS.filter((n) => waitsOf(pages).some((p) => p.a.network === n)).map(brand);
-  if (!nets.length) return "";
-  return `${nets.join(" and ")} ${nets.length === 1 ? "waits" : "wait"} for a teammate's review`;
-}
 /** The problems left, one per network ("Instagram needs a photo"). */
 export function problemsLeft(pages: PageCheck[]) {
   const seen = new Set<SocialNetwork>();
@@ -109,14 +98,11 @@ export function reviewSentence(d: SocialDraft, accounts: SocialAccount[]) {
   const left = problemsLeft(pages)[0];
   const added = addedLine(d.intent, d.style);
   const check = added ? ` I added one line, check it's true: “${added}” Say “shorter” to drop it.` : "";
-  // Said before the click, honestly: a page that needs approval won't go out on it (PRD-12 AC-SOC-A-02).
-  const wait = waitLine(pages);
-  const waits = wait ? ` ${wait} first.` : "";
   if (!pages.length) return "No page is picked. Tell me where to post it.";
   if (ready === pages.length)
-    return `${pages.length === 1 ? "Your page is" : `All ${pages.length} pages are`} ready.${waits} Nothing goes out until you say so.${check}`;
+    return `${pages.length === 1 ? "Your page is" : `All ${pages.length} pages are`} ready. Nothing goes out until you say so.${check}`;
   const fix = left ? ` ${brand(left.n)} stays out unless you ${left.fix}.` : "";
-  return ready ? `${ready} of ${pages.length} pages are ready.${waits}${fix}${check}` : `No page is ready yet.${fix}`;
+  return ready ? `${ready} of ${pages.length} pages are ready.${fix}${check}` : `No page is ready yet.${fix}`;
 }
 
 /** The words the user types for each network. Only SUPPORTED_NETWORKS are read (readChange), so the hidden ones stay

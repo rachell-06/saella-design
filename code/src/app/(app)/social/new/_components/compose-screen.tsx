@@ -1,8 +1,8 @@
 "use client";
 
 // New post (designer 2026-12-03, made the real composer 2026-12-04). One content + pick pages → Saella fits it to each
-// network → one review where only networks with a problem open → the next free slot, now, or a picked time. Pages
-// that need approval go for review instead. Saella never publishes by itself: only the user's click does. Leaving with
+// network → one check where only networks with a problem open → the next free slot, now, or a picked time. No review
+// step (PRD-12 US-SOC-A dropped 2026-12-08). Saella never publishes by itself: only the user's click does. Leaving with
 // something written keeps it as a draft. No "Save & write another" (designer 2026-12-07: "Save" read as a draft but it
 // scheduled or published, a third button beside When and the main one).
 // QC 2026-12-07: a network with a problem doesn't block the others ("Schedule the rest", BR-RULE-SOC-05); a
@@ -21,15 +21,12 @@ import {
   ChevronDownIcon,
   CircleAlertIcon,
   FileQuestionIcon,
-  HourglassIcon,
   ImageIcon,
   SparklesIcon,
   TriangleAlertIcon,
-  UndoIcon,
   XIcon,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -191,7 +188,7 @@ function Composer() {
     setTouched(true);
   };
   const future = !!source?.scheduledAt && Date.parse(source.scheduledAt) > NOW_MS;
-  /** Editing a post that is already on its way (scheduled, waiting for review): leaving asks, it never saves by itself. */
+  /** Editing a post that is already on its way (scheduled): leaving asks, it never saves by itself. */
   const liveEdit = editing && phaseOf(source!) !== "draft";
   const modeKey = editing ? `edit:${editId}` : duplicating ? `dup:${dupId}` : "new";
 
@@ -288,9 +285,6 @@ function Composer() {
   const going = chosen.filter((a) => !blocked.some((r) => r.n === a.network));
   const partial = blocked.length > 0 && going.length > 0;
 
-  // Approval (PRD-12 approval_required): those pages wait for a teammate; the others go as planned.
-  const review = going.filter((a) => a.approval);
-  const allReview = going.length > 0 && review.length === going.length;
   // Every page that goes is a TikTok draft: the button says where it goes (AC-SOC-P-10).
   const allDrafts = going.length > 0 && going.every(isDraftPage);
   // Douyin publishes at once only (PRD-12 EC-SOC-13); dormant while Douyin is hidden (SUPPORTED_NETWORKS).
@@ -326,7 +320,7 @@ function Composer() {
               p.id !== (editing ? source!.id : -1) &&
               !!p.scheduledAt &&
               Date.parse(p.scheduledAt) === Date.parse(pickIso) &&
-              p.targets.some((t) => t.accountId === a.id && (t.status === "queued" || t.status === "pending_review"))
+              p.targets.some((t) => t.accountId === a.id && t.status === "queued")
           )
         )
       : [];
@@ -423,7 +417,6 @@ function Composer() {
             permalink: null,
             metrics: null,
           })),
-        review: editing ? source!.review : null,
       };
     };
   });
@@ -537,7 +530,7 @@ function Composer() {
           id: id * 10 + i,
           accountId: a.id,
           network: a.network,
-          status: sendStatus(a, how === "now"),
+          status: sendStatus(how === "now"),
           // A TikTok draft carries the video only (AC-SOC-P-09).
           tiktokDraft: draft || undefined,
           bodyOverride: !draft && final !== text ? final : null,
@@ -545,22 +538,19 @@ function Composer() {
           metrics: null,
         };
       }),
-      review: review.length ? { state: "pending" } : null,
     };
     socialActions.savePost(post);
     clearAutosave();
-    const title = allReview
-      ? `Sent for review. Goes out ${whenText(goAt)} once approved.`
-      : allDrafts && how === "now"
+    const title =
+      allDrafts && how === "now"
         ? "Sending to TikTok drafts. Finish it in the TikTok app."
         : how === "now"
-          ? `Publishing to ${going.length - review.length} ${going.length - review.length === 1 ? "page" : "pages"}`
+          ? `Publishing to ${going.length} ${going.length === 1 ? "page" : "pages"}`
           : `Scheduled for ${whenText(goAt)}`;
-    const waits = review.length && !allReview ? `${review.map((a) => brand(a.network)).join(", ")} waits for review.` : "";
     const out = partial ? `${netNames(blocked.map((r) => r.n))} left out.` : "";
     const drafts = !allDrafts && going.some(isDraftPage) ? "TikTok goes to drafts." : "";
     sent.current = true;
-    toast.success(title, waits || out || drafts ? { description: [waits, drafts, out].filter(Boolean).join(" ") } : undefined);
+    toast.success(title, out || drafts ? { description: [drafts, out].filter(Boolean).join(" ") } : undefined);
     // Posts is one list now (designer 2026-12-07): the new post sits on its day there, highlighted.
     const href = `/social?highlight=${id}`;
     if (after) leave(after);
@@ -570,16 +560,10 @@ function Composer() {
   };
 
   const len = textLength(text);
-  const base = allReview ? "Send for review" : how === "now" ? (allDrafts ? "Send to TikTok drafts" : "Publish now") : "Schedule";
+  const base = how === "now" ? (allDrafts ? "Send to TikTok drafts" : "Publish now") : "Schedule";
   // Some networks can't take it: the button says only the rest go (M1). It doesn't list them (designer 2026-12-07:
   // "Schedule without Instagram and TikTok" grew with every network); the line beside it names the problem and its fix.
-  const primary = !partial
-    ? base
-    : allReview
-      ? "Send the rest for review"
-      : how === "now"
-        ? "Publish the rest now"
-        : "Schedule the rest";
+  const primary = !partial ? base : how === "now" ? "Publish the rest now" : "Schedule the rest";
   const fixFirst = blocked[0];
   const fixProblem = fixFirst?.problems[0];
   // The button shows only when it goes (designer 2026-12-04: "Next free slot · Today, 12:00 PM GMT+7" was too long);
@@ -603,14 +587,6 @@ function Composer() {
         }
         breadcrumbs={[{ label: "Posts", href: "/social" }]}
       />
-
-      {source?.review?.state === "sent_back" && editing && (
-        <Alert variant="warning">
-          <UndoIcon />
-          <AlertTitle>Sent back by {source.review.by}</AlertTitle>
-          <AlertDescription>{source.review.note}</AlertDescription>
-        </Alert>
-      )}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
         <div className="flex min-w-0 flex-col gap-6">
@@ -707,7 +683,7 @@ function Composer() {
           {/* Only the user's click publishes; Saella never sends on its own. */}
           <div data-sticky-actions="" className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t bg-background py-3">
             {/* What the main button does differently, beside it (QC 2026-12-07): a network left out and its fix, a cut
-                to check, a taken time, pages that wait for review. Each is also on its Preview tab. Only the icon carries
+                to check, a taken time. Each is also on its Preview tab. Only the icon carries
                 the level (red / amber); words, buttons and links stay neutral (designer 2026-12-07: too many colours). */}
             <div className="mr-auto flex min-w-0 flex-col gap-1 text-sm" data-reason>
               {hasContent && fixProblem && (
@@ -754,13 +730,6 @@ function Composer() {
                   <Button variant="link" className={NOTE_LINK} onClick={() => setWhen("slot")}>
                     Use next free slot
                   </Button>
-                </p>
-              )}
-              {review.length > 0 && !allReview && (
-                // Mixed: say which pages go and which wait (designer 2026-12-04).
-                <p className="flex items-center gap-1.5 text-muted-foreground">
-                  <HourglassIcon className="size-4 shrink-0 text-warning-soft-foreground" aria-hidden />
-                  Waits for review: {review.map((a) => `${brand(a.network)} (${a.name})`).join(", ")}
                 </p>
               )}
             </div>

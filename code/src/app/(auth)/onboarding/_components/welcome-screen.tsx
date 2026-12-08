@@ -49,7 +49,7 @@ export function WelcomeScreen() {
   const raw = useSyncExternalStore(noSubscribe, readSessionRaw, () => null);
   const stored = useMemo(() => parseSession(raw), [raw]);
   const session = isPreview ? (preview === "welcome-personal" ? PREVIEW_PERSONAL : PREVIEW) : stored && !stored.onboarded ? stored : null;
-  const [leaving, setLeaving] = useState<"open" | null>(preview === "opening" ? "open" : null);
+  const [leaving, setLeaving] = useState<"open" | "skip" | null>(preview === "opening" ? "open" : null);
 
   // Gate, run after mount once storage is readable.
   useEffect(() => {
@@ -59,13 +59,14 @@ export function WelcomeScreen() {
     else if (s.onboarded) router.replace("/agent");
   }, [isPreview, router]);
 
-  function leave(to: "open") {
+  function leave(to: "open" | "skip") {
     if (!session) return;
     setLeaving(to);
     if (!isPreview) saveSession({ ...session, onboarded: true });
-    // "Open my workspace" goes through /setup (one question per screen, the agent drafts it), which hands over to the
-    // agent's Getting started chat (designer 2026-12-07).
-    setTimeout(() => router.push("/setup"), 700);
+    // "Let's start" goes through /setup (one question per screen, the agent drafts it), which hands over to the agent's
+    // Getting started chat (designer 2026-12-07). × skips setup for now: Overview, whose Get started checklist keeps
+    // every step to come back to (designer 2026-12-08).
+    setTimeout(() => router.push(to === "skip" ? "/overview" : "/setup"), to === "skip" ? 0 : 700);
   }
 
   function signOut() {
@@ -81,6 +82,7 @@ export function WelcomeScreen() {
     <AuthFrame
       locale={locale}
       onLocaleChange={setLocale}
+      exit={{ label: "Skip setup for now", onClick: () => leave("skip"), disabled: busy }}
       card={{
         title: "You're in",
         body: "Your agent is ready to find buyers.",

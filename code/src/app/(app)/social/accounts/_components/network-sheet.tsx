@@ -35,8 +35,8 @@ export const UNAVAILABLE = "Not available on this deployment yet";
 export type ConnectHow = "new" | "login" | "reconnect";
 
 // One network's settings (live NetworkConfig.tsx), opened from the account map: how Saella writes for it, which of its
-// pages or accounts posts may go to (pausing stops posts without disconnecting), and each page's posting slots and
-// approval (designer 2026-12-04, PRD-12 AC-SOC-S-02, approval_required).
+// pages or accounts posts may go to (pausing stops posts without disconnecting), and each page's posting slots
+// (designer 2026-12-04, PRD-12 AC-SOC-S-02).
 export function NetworkSheet({
   network,
   info,

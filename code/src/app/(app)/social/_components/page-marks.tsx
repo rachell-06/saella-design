@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpIcon, CheckIcon, ClockIcon, HourglassIcon, MinusIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, CheckIcon, ClockIcon, MinusIcon, XIcon } from "lucide-react";
 import { Hint } from "@/components/saella/hint";
 import type { SocialAccount, SocialTarget } from "@/lib/mock/social";
 import { cn } from "@/lib/utils";
@@ -8,14 +8,13 @@ import { NetworkIcon } from "./network-icon";
 import { brand, pageWord } from "./rules";
 
 // Where a post goes, page by page: the network's mark with a small status badge on its corner (designer 2026-12-04,
-// after Buffer's list): ◷ scheduled, ↑ publishing, ✓ published, ✗ failed, ⧗ waiting for review, – removed. The word
+// after Buffer's list): ◷ scheduled, ↑ publishing, ✓ published, ✗ failed, – removed. The word
 // and the page's name show on hover; colour is never the only signal (the glyph differs per state).
 const MARK: Partial<Record<SocialTarget["status"], { Icon: typeof CheckIcon; className: string }>> = {
   queued: { Icon: ClockIcon, className: "border border-input bg-card text-muted-foreground" },
   publishing: { Icon: ArrowUpIcon, className: "bg-brand text-primary-foreground" },
   published: { Icon: CheckIcon, className: "bg-success text-success-foreground" },
   failed: { Icon: XIcon, className: "bg-destructive text-destructive-foreground" },
-  pending_review: { Icon: HourglassIcon, className: "bg-warning text-warning-foreground" },
   removed: { Icon: MinusIcon, className: "bg-muted-foreground text-background" },
   cancelled: { Icon: MinusIcon, className: "bg-muted-foreground text-background" },
 };

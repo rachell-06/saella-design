@@ -66,10 +66,10 @@ export const whenText = (iso: string) => `${dayLabel(dayKey(iso))}, ${timeOf(iso
 /** "Today, 12:00 PM": the same without the time zone, for tight spots that put the zone in a tooltip. */
 export const whenShort = (iso: string) => `${dayLabel(dayKey(iso))}, ${timeOf(iso)}`;
 
-/** Which list a post sits in: Drafts, Upcoming (still to go out, or waiting for review) or Published. */
+/** Which list a post sits in: Drafts, Upcoming (still to go out) or Published. */
 export type Phase = "draft" | "upcoming" | "published";
-/** A page that hasn't gone out yet: scheduled (or delayed by the network), going out now, or waiting for review. */
-const ON_ITS_WAY: SocialTarget["status"][] = ["queued", "publishing", "pending_review"];
+/** A page that hasn't gone out yet: scheduled (or delayed by the network) or going out now. */
+const ON_ITS_WAY: SocialTarget["status"][] = ["queued", "publishing"];
 /** One rule for the Status filter (PATTERNS.md 9.24, QC 2026-12-07 L9): a post stays upcoming while any of its pages is still
  *  on its way, and moves to Published once every page has finished (published, failed or removed). */
 export function phaseOf(p: SocialPost): Phase {
@@ -79,17 +79,15 @@ export function phaseOf(p: SocialPost): Phase {
   if (s.some((x) => ON_ITS_WAY.includes(x))) return "upcoming";
   return "published";
 }
-export const needsReview = (p: SocialPost) => p.targets.some((t) => t.status === "pending_review");
 export const failedOf = (p: SocialPost) => p.targets.filter((t) => t.status === "failed");
 /** A page that went out (a copy the network later removed keeps its Published status, PRD-12 BR-RULE-SOC-03). */
 const isOut = (t: SocialTarget) => t.status === "published" || t.status === "removed";
 /** Some page already went out or was tried: the post can't be edited or moved back to drafts any more. */
 export const startedOf = (p: SocialPost) => p.targets.some((t) => t.status === "publishing" || t.status === "published" || t.status === "failed" || t.status === "removed");
 
-/** A page's status when a post is sent to it (PRD-12 AC-SOC-A-02, approval_required): a page that needs approval waits
- *  for a teammate's review; the others go now or on schedule. One rule for New post and the agent. */
-export const sendStatus = (a: Pick<SocialAccount, "approval">, now: boolean): SocialTarget["status"] =>
-  a.approval ? "pending_review" : now ? "publishing" : "queued";
+/** A page's status when a post is sent to it: out now or on schedule. There is no review step (PRD-12 BR-RULE-SOC-28,
+ *  US-SOC-A dropped 2026-12-08). One rule for New post and the agent. */
+export const sendStatus = (now: boolean): SocialTarget["status"] => (now ? "publishing" : "queued");
 
 /** When it goes or went out: the planned time, else when its pages went live; null on a draft without a time. */
 export function whenOf(p: SocialPost): string | null {
@@ -110,12 +108,10 @@ export const publishingNow = (p: SocialPost) =>
  * drafts"); Scheduled while pages wait or go out, noted "Publishing…" or "Delayed by Instagram's posting limit"; Failed
  * as soon as a page failed or was cancelled, even with pages still going ("1 page failed"); once finished it is noted
  * "Published n/m" when some went out, else the network's reason or "Cancelled". Draft only for a post never scheduled.
- * Review keeps the designer's words until PO decides (decisions.md): Waiting for review, Sent back.
  */
 export function postStatus(p: SocialPost): { status: Status; label: string; note?: string } {
   const phase = phaseOf(p);
-  if (phase === "draft") return { status: "draft", label: p.review?.state === "sent_back" ? "Sent back" : "Draft" };
-  if (needsReview(p)) return { status: "paused", label: "Waiting for review" };
+  if (phase === "draft") return { status: "draft", label: "Draft" };
   const s = p.targets.map((t) => t.status);
   const failed = failedOf(p);
   if (phase === "upcoming") {
@@ -139,23 +135,21 @@ export function postStatus(p: SocialPost): { status: Status; label: string; note
   return { status: "failed", label: "Failed", note };
 }
 
-/** The Status filter on Posts (designer 2026-12-07). Needs review and Failed are things to act on, so a post may
- *  sit in one of those as well as in its own list (a scheduled post with one failed page is in Scheduled and Failed). */
-export type PostFilter = "review" | "scheduled" | "drafts" | "published" | "failed";
+/** The Status filter on Posts (designer 2026-12-07). Failed is something to act on, so a post may sit there as well
+ *  as in its own list (a scheduled post with one failed page is in Scheduled and Failed). */
+export type PostFilter = "scheduled" | "drafts" | "published" | "failed";
 export const POST_FILTERS: { value: PostFilter; label: string }[] = [
-  { value: "review", label: "Needs review" },
   { value: "scheduled", label: "Scheduled" },
   { value: "drafts", label: "Drafts" },
   { value: "published", label: "Published" },
   { value: "failed", label: "Failed" },
 ];
 export function inFilter(p: SocialPost, f: PostFilter) {
-  if (f === "review") return needsReview(p);
   // A cancelled page counts as failed (BR-RULE-SOC-28).
   if (f === "failed") return p.targets.some((t) => t.status === "failed" || t.status === "cancelled");
   const phase = phaseOf(p);
   if (f === "drafts") return phase === "draft";
-  if (f === "scheduled") return phase === "upcoming" && !needsReview(p);
+  if (f === "scheduled") return phase === "upcoming";
   // Published: finished with at least one page live (a post whose every page failed is only under Failed).
   return phase === "published" && p.targets.some(isOut);
 }
@@ -171,7 +165,7 @@ export function nextFreeSlot(accounts: SocialAccount[], posts: readonly SocialPo
   for (const p of posts) {
     if (!p.scheduledAt || p.id === skipPost) continue;
     for (const t of p.targets)
-      if (ids.has(t.accountId) && (t.status === "queued" || t.status === "pending_review")) taken.add(`${t.accountId}@${p.scheduledAt}`);
+      if (ids.has(t.accountId) && t.status === "queued") taken.add(`${t.accountId}@${p.scheduledAt}`);
   }
   const start = dayKey(fromMs);
   for (let i = 0; i < 28; i++) {
@@ -199,5 +193,5 @@ export function freeSlotOn(day: string, accounts: SocialAccount[], posts: readon
 
 /** A teammate's name from their email, for "Minh Pham" under a post (lib/mock/workspace.ts members). */
 export const personName = (email: string) => members.find((m) => m.email === email)?.name ?? email.split("@")[0];
-/** Teammates who can take an inbox item or review a post: the workspace's active members. */
+/** Teammates who can take an inbox item: the workspace's active members. */
 export const TEAM = members.filter((m) => m.status === "active");

@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { DOMAIN_RE, FREE_MAIL, ME, domainOf, normaliseDomain } from "@/app/(app)/settings/_components/data";
 import { type InstructionsChoice, mergeWebsiteDraft, readSavedCompany, saveCompany } from "@/app/(app)/settings/_components/company-store";
 import { SOCIAL_IN_MENU } from "@/components/layout/app-sidebar";
+import { guideHref } from "@/components/saella/guide-hint";
 import { type AgentFilters, agentMatches } from "@/lib/mock/lead-agent";
 import {
   type GuideLine,
@@ -154,7 +155,7 @@ export function doStep(step: SetupStep, go: (href: string) => void, ask = true) 
   else if (step.key === "template") writeEmail(ask);
   else if (step.key === "domain") showRecords(ask);
   else if (step.key === "send") prepareSend(ask);
-  else if (step.href) go(step.href);
+  else if (step.href) go(guideHref(step.key, step.href));
   else showData(ask);
 }
 

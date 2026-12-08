@@ -27,6 +27,7 @@ export type SetupStep = {
   key: SetupStepKey;
   label: string;
   desc: string;
+  /** The step's button: the verb only (designer 2026-12-08); the step's title says what. */
   cta: string;
   /** Where the button goes; a step with `prompt` asks the agent instead. */
   href?: string;
@@ -47,21 +48,21 @@ export const STEPS: SetupStep[] = [
     key: "company",
     label: "Add company details",
     desc: "Your company, target countries and industries.",
-    cta: "Add details",
+    cta: "Add",
     href: "/settings/workspace",
   },
   {
     key: "data",
     label: "See matching companies",
     desc: "Companies in your countries and industries.",
-    cta: "Show me",
+    cta: "See",
     prompt: SEE_DATA_TURN,
   },
   {
     key: "campaign",
     label: "Create a campaign",
     desc: "It holds your audience, emails and results.",
-    cta: "Create campaign",
+    cta: "Create",
     href: "/campaigns",
     implies: ["template"],
   },
@@ -69,7 +70,7 @@ export const STEPS: SetupStep[] = [
     key: "template",
     label: "Design your email",
     desc: "Write it, or let Saella draft it for you.",
-    cta: "Design email",
+    cta: "Design",
     href: "/templates",
   },
   {
@@ -83,15 +84,15 @@ export const STEPS: SetupStep[] = [
     key: "send",
     label: "Send your first 50",
     desc: "Start small, with about 50 companies.",
-    cta: "New batch",
+    cta: "Send",
     href: "/batches/new",
   },
   {
     // No proof in this mock (the social store seeds connected accounts for every workspace): done is a hand tick.
     key: "social",
     label: "Connect your social pages",
-    desc: "Post and reply on your pages from Saella.",
-    cta: "Connect pages",
+    desc: "One post to all your pages, in one click.",
+    cta: "Connect",
     href: "/social/accounts",
     optional: true,
   },

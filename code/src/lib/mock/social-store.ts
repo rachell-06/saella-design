@@ -12,7 +12,7 @@ import {
   type SocialPost,
 } from "./social";
 
-// What changes Social in this session (mock): posts written, scheduled, approved or retried; accounts reconnected or
+// What changes Social in this session (mock): posts written, scheduled, published or retried; accounts reconnected or
 // configured; inbox replies. One store so Posts, New post, Inbox and Accounts see the same data. Module state: it
 // survives moving between screens and resets on reload, so the server and the first client render agree (same as
 // campaign-store.ts).
@@ -64,7 +64,7 @@ export const socialActions = {
     set({ posts: state.posts.map((p) => (p.id === id ? fn(p) : p)) });
   },
   /** A new time for a post (Posts › Schedule › Week drag, PRD-12 AC-SOC-S-03): only the time changes; its pages keep
-   *  their status, a post waiting for review keeps waiting. */
+   *  their status. */
   reschedulePost(id: number, at: string | null) {
     set({ posts: state.posts.map((p) => (p.id === id ? { ...p, scheduledAt: at } : p)) });
   },

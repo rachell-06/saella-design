@@ -85,10 +85,7 @@ export function PagePicker({
                     .map((a) => {
                       const blocked = blockedReason(a);
                       const id = `np-acc-${a.id}`;
-                      const sub =
-                        blocked?.text ??
-                        ([a.handle ? `@${a.handle}` : a.kind === "linkedin_member" ? "Profile" : null, a.approval ? "Needs approval" : null].filter(Boolean).join(" · ") ||
-                          null);
+                      const sub = blocked?.text ?? (a.handle ? `@${a.handle}` : a.kind === "linkedin_member" ? "Profile" : null);
                       return (
                         <li key={a.id} data-account={a.id} className={cn("flex items-center gap-3 rounded-md px-2 py-1.5", !blocked && "hover:bg-accent")}>
                           <Checkbox id={id} checked={!blocked && ids.includes(a.id)} disabled={!!blocked} onCheckedChange={(v) => onToggle(a.id, v === true)} />

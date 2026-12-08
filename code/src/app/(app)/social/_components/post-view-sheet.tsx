@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { CalendarClockIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, RotateCwIcon, SendIcon, Trash2Icon, UndoIcon } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { CalendarClockIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, RotateCwIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,28 +11,25 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
 import { Hint } from "@/components/saella/hint";
 import { StatusBadge } from "@/components/saella/status-badge";
 import { WORKSPACE_TZ_LABEL } from "@/lib/time";
-import { CURRENT_USER } from "@/lib/mock/constants";
 import type { SocialAccount, SocialCollection, SocialPost, SocialTarget } from "@/lib/mock/social";
 import { SCROLL_SHEET_BODY } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
-import { dayKey, dayLabel, failedOf, needsReview, NOW_MS, personName, phaseOf, postStatus, timeOf, whenOf, whenShort } from "./model";
+import { dayKey, dayLabel, failedOf, NOW_MS, phaseOf, postStatus, timeOf, whenOf, whenShort } from "./model";
 import { PageMark } from "./page-marks";
 import { ago, PostPreview } from "./post-preview";
-import { approve, moveToDrafts, postActions, publishNow, retryFailed, sendBack } from "./post-ops";
+import { moveToDrafts, postActions, publishNow, retryFailed } from "./post-ops";
 import { PreviewSwitcher, type SwitchItem } from "./preview-switcher";
 import { brand, issueText, kindLabel, NET_LABEL, postName, TARGET_STATUS } from "./rules";
 import { AccountAvatar, MetricList } from "./shared";
 
 // One post read back (live PostView.tsx, refined 2026-12-04): each page's status with its reason, Retry for the failed
-// pages only, each page's numbers (never added across networks), the live link; Edit, Duplicate; and the review
-// (Approve / Send back with a note) when a page waits for approval; Delete (asks first, DeletePostDialog).
+// pages only, each page's numbers (never added across networks), the live link; Edit, Duplicate; Delete (asks first,
+// DeletePostDialog). No review step (PRD-12 US-SOC-A dropped 2026-12-08).
 export function PostViewSheet({
   post,
   accounts,
@@ -95,37 +91,20 @@ function Body({
   collections: readonly SocialCollection[];
   onDelete: () => void;
 }) {
-  const [backing, setBacking] = useState(false);
-  const [note, setNote] = useState("");
-  const [noteError, setNoteError] = useState(false);
   const st = postStatus(post);
   const at = whenOf(post);
   const phase = phaseOf(post);
-  const waiting = needsReview(post);
-  const mine = post.createdBy === CURRENT_USER;
   const can = postActions(post);
   const failed = failedOf(post);
   const collection = collections.find((c) => c.id === post.collectionId)?.name;
-  const reviewPages = post.targets.filter((t) => t.status === "pending_review");
   const accountOf = (t: SocialTarget) => accounts.find((a) => a.id === t.accountId);
-
-  const submitBack = () => {
-    if (!note.trim()) {
-      setNoteError(true);
-      document.getElementById("ps-note")?.focus();
-      return;
-    }
-    sendBack(post, note);
-    setBacking(false);
-  };
 
   return (
     <>
       <SheetHeader className="gap-2 border-b p-6 pr-12">
         <SheetTitle className="truncate text-lg">{postName(post) || "Untitled post"}</SheetTitle>
         <SheetDescription asChild>
-          {/* Lean (designer 2026-12-04): status, when, collection. The time zone sits in a tooltip; the author shows only
-              while the post waits for review (the reviewer needs to know whose it is). */}
+          {/* Lean (designer 2026-12-04): status, when, collection. The time zone sits in a tooltip. */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             <StatusBadge status={st.status} label={st.label} />
             {st.note && (
@@ -150,68 +129,24 @@ function Body({
                 <span>{collection}</span>
               </>
             )}
-            {waiting && (
-              <>
-                <span aria-hidden>·</span>
-                <span>by {mine ? "you" : personName(post.createdBy)}</span>
-              </>
-            )}
           </div>
         </SheetDescription>
       </SheetHeader>
 
       <div className={cn("flex flex-col gap-5 p-6", SCROLL_SHEET_BODY)}>
-        {waiting && (
-          // The review, in the brand tint (status UI, not grey): who waits, then the note when sending back.
-          <section aria-label="Review" className="flex flex-col gap-3 rounded-lg border border-primary-soft bg-primary-subtle p-4">
-            <div className="flex flex-col gap-0.5">
-              <p className="text-sm font-medium">{mine ? "Waiting for a teammate's review" : "Waiting for your review"}</p>
-              <p className="text-sm text-muted-foreground">
-                {reviewPages.map((t) => `${brand(t.network)}: ${accountOf(t)?.name ?? NET_LABEL[t.network]}`).join(" · ")}
-                {post.targets.length > reviewPages.length && " · The other pages stay scheduled"}
-              </p>
-            </div>
-            {backing && (
-              <Field data-invalid={noteError || undefined}>
-                <FieldLabel htmlFor="ps-note">What should change?</FieldLabel>
-                <Textarea
-                  id="ps-note"
-                  value={note}
-                  autoFocus
-                  aria-invalid={noteError || undefined}
-                  placeholder="e.g. Use the autumn photo, and add the price."
-                  className="min-h-20 bg-card"
-                  onChange={(e) => {
-                    setNote(e.target.value);
-                    setNoteError(false);
-                  }}
-                />
-                {noteError && <FieldError>Write a short note so {personName(post.createdBy)} knows what to fix.</FieldError>}
-              </Field>
-            )}
-          </section>
-        )}
-        {post.review?.state === "sent_back" && (
-          <Alert variant="warning">
-            <UndoIcon />
-            <AlertTitle>Sent back by {post.review.by}</AlertTitle>
-            <AlertDescription>{post.review.note}</AlertDescription>
-          </Alert>
-        )}
-
         <PreviewSwitcher
           key={post.id}
           label="Pages in this post"
           items={items(post, accountOf)}
           groupByNetwork
-          // Open on what needs a look: a failed page, else one waiting for review.
-          initialKey={String((failed[0] ?? reviewPages[0])?.id ?? "") || undefined}
+          // Open on what needs a look: a failed page.
+          initialKey={failed[0] ? String(failed[0].id) : undefined}
         />
       </div>
 
       <SheetFooter className="flex-row items-center justify-end gap-2 border-t p-4">
-        {/* The post's main step stays a button (Edit, Approve / Send back, Retry); the rest sit in ⋯ (designer 2026-12-07:
-            five buttons in a row). Same actions as the row's ⋯ menu for the same role (postActions, L6). */}
+        {/* The post's main step stays a button (Edit, Retry); the rest sit in ⋯ (designer 2026-12-07: five buttons in a
+            row). Same actions as the row's ⋯ menu (postActions, L6). */}
         <DropdownMenu>
           <Hint label="More actions">
             <DropdownMenuTrigger asChild>
@@ -254,26 +189,6 @@ function Body({
             </Link>
           </Button>
         )}
-        {can.review &&
-          (backing ? (
-            <>
-              <Button variant="ghost" size="sm" onClick={() => setBacking(false)}>
-                Cancel
-              </Button>
-              <Button size="sm" onClick={submitBack}>
-                Send back
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="outline" size="sm" onClick={() => setBacking(true)}>
-                Send back
-              </Button>
-              <Button size="sm" onClick={() => approve(post)}>
-                Approve
-              </Button>
-            </>
-          ))}
         {failed.length > 0 && (
           <Button size="sm" onClick={() => retryFailed(post)}>
             <RotateCwIcon data-icon="inline-start" />
