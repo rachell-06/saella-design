@@ -16,6 +16,7 @@ Cách đọc mỗi mục: Flow (luồng nhiều bước) → Màn hình lẻ →
 | 6 | Clay: AI agent (thay Artisan) | 2026-10-29 | 3 đợt: 11/2023, 1/2025, 3–4/2026 |
 | 7 | Hunter.io | 2026-10-29 | **Mobbin không có**, mục để trống |
 | 8 | Buffer | 2026-10-29 | 2 đợt: 8/2025 và 6/2026 |
+| 9 | Onboarding / Get started của sản phẩm agent (chủ đề, nhiều app) | 2026-12-07 | Mobbin + tài liệu công khai của Artisan, 11x |
 
 Mục 3–8 do subagent quét Mobbin rồi viết theo khuôn mục 2; mỗi mục ghi rõ đã tìm gì và Mobbin thiếu gì.
 
@@ -1541,3 +1542,40 @@ Module social chưa có màn trong bản thiết kế mới. Gợi ý cho các m
 | AI tạo bài / panel agent trong composer | B-P17, B-P18, B-P19; ý tưởng 6. Agent đề xuất trong panel riêng, người dùng bấm Insert / duyệt mới vào bài |
 | Analytics social | B-P15, B-P21, B-P22; ý tưởng 7. Không tách app riêng (B-P29) |
 | Team và duyệt bài | B-P23, B-P25, B-P26; ý tưởng 4, 8 |
+
+## 9. Onboarding và Get started của sản phẩm lấy agent làm trung tâm (2026-12-07)
+
+### 9.0 Nguồn và giới hạn
+- Mobbin (web): Intercom Fin, Navan Agent setup, Unify, Base44 Superagent, Gorgias AI Agent, Chatbase, ManyChat AI, Devin, Dropbox Dash, Searchable, Adaline, WRITER, Wix AI Marketing Agent, Perplexity Computer, Emergent.
+- Artisan (Ava) và 11x (Alice) không có trên Mobbin: chỉ đọc tài liệu công khai ([Artisan getting started](https://support.artisan.co/en/articles/9253672-getting-started-with-artisan-sales), [Artisan pre-onboarding form](https://help.artisan.co/articles/6243068911-pre-onboarding-form-what-we-need-and-why), [11x Set up Alice](https://docs.11x.ai/alice/setup), [11x admin getting started](https://docs.11x.ai/help-center/get-started/getting-started-as-an-admin)). Không mô tả màn của họ.
+- Mục 1–8 đã có onboarding của Mailchimp (F5), Apollo (A5), HubSpot (H11), Unify (U8), Clay (S7), Buffer; mục này chỉ thêm phần agent.
+
+### 9.1 Pattern gặp được
+| # | Pattern | Ví dụ | Ghi chú |
+|---|---|---|---|
+| OB-1 | **Agent đưa lộ trình có đếm ngay trong chat**, rồi tự "lái" bước đầu | [Intercom Fin](https://mobbin.com/screens/839dc8c4-fdfd-4ad1-bb0b-1eca0756a772): thẻ "Get Fin answering customers automatically 0/6", bước nhóm theo mục tiêu (See Fin answer → Go live → …), câu "Now I'll drive the first step" | Gần nhất với Getting started của Saella |
+| OB-2 | **Tiến độ luôn thấy trong panel agent** | [Navan](https://mobbin.com/screens/945573f6-834e-411f-a2d3-0e7230db3a4d): chip "1/4 Completed" trên đầu panel agent, mở ra checklist; agent đặt panel cạnh trang đang làm | Khớp hướng "dẫn trong dock" |
+| OB-3 | **Agent làm hộ bước khó nhất từ website** | [Unify](https://mobbin.com/screens/f052ea4e-6160-4ebb-a51a-8cf513b3bd37): "Help me set up my workspace for <domain>. Research my company…", agent nghiên cứu rồi lưu business context; Artisan: Ava đọc website để dựng knowledge base; Chatbase: hỏi website + mô tả ngay màn đầu | Saella đã có "Paste my website" (AC-AG-HOME-02) và draft từ website ở Settings › Company (AC-ORG-W) |
+| OB-4 | **Checklist gọn dưới ô chat ở trang chủ agent** | [Devin](https://mobbin.com/screens/7d6ffb47-80c1-4d42-b269-c0be539d07dc) "Get started with Devin 1 of 6", [Dropbox Dash](https://mobbin.com/screens/824a3c3d-e26f-4916-9df1-963eb0eca8f5) "Get to know Dash 1 of 5", [WRITER](https://mobbin.com/screens/23830a1b-b8eb-4bce-827f-460c7ed0b761) thẻ nổi "Let your Agent do the work 0%" | Ô chat vẫn là chính, checklist phụ, đóng được |
+| OB-5 | **Ít bước, nói rõ người dùng nắm quyền** | [ManyChat AI](https://mobbin.com/screens/1d26ec3a-1315-45e9-b02d-75e76f8a4454): "Let's get your AI working, 3 quick steps · You're in control every step of the way", bước xong gạch ngang | Câu trấn an ngắn đáng học |
+| OB-6 | **Thấy giá trị trước khi làm xong setup** | Gorgias: cột phải là hội thoại mẫu đổi theo từng câu trả lời ("will evolve as you onboard"); Unify: "Start demo" với dữ liệu mẫu; Apollo A5: đếm trực tiếp "240M people match" | Saella có ~3M công ty: lời chào nên khoe số công ty khớp (AC-ORG-GS-03) |
+| OB-7 | **Tiến độ thu nhỏ ở sidebar khi người dùng đi nơi khác** | [Chatbase](https://mobbin.com/flows/e476c604-a53d-4fe3-a171-b6321a436049) "Getting started 1/6 completed" góc trái dưới; [Adaline](https://mobbin.com/screens/8ad4a415-bff7-4350-91af-75519784b729), [Searchable](https://mobbin.com/screens/0f3fa1fa-86f1-48cc-b24b-f7816bc675fc) "1 of 6" trên sidebar; Buffer "1/3 channels connected" | Một lối quay lại guide khi đã đóng |
+| OB-8 | **Không bắt buộc, agent tự học dần** | [Base44 Superagent](https://mobbin.com/flows/f49fea5a-49ef-4b9d-9286-9952494aee53): "Setup is pretty low-key — no required steps", gợi ý 3 việc làm agent hữu ích hơn | Hợp người dùng muốn thử ngay |
+| OB-9 | **Mốc ăn mừng giữa chừng** | Gorgias: modal "You're almost ready" khi xong phần bắt buộc, còn việc tuỳ chọn ở trang Overview | Một lần, không lạm dụng |
+| OB-10 | **Domain / hộp thư là bước nặng, tách riêng** | 11x: xác thực domain + warm-up ~2 tuần trước khi gửi nhiều; Artisan: form trước onboarding hỏi mailbox, domain; có CSM hỗ trợ | Người dùng mới thường cần IT: nên có lối "gửi hướng dẫn cho IT" và không chặn cả luồng |
+
+### 9.2 Không nên học
+- Wizard nhiều màn hỏi vai trò, công cụ, kênh trước khi thấy giá trị (Chatbase, HubSpot H11): Saella đã bỏ hỏi công ty ở onboarding (decisions.md "Onboarding").
+- Coachmark tour từng tính năng: PRD #287 bỏ tour.
+- Ước lượng thời gian ("About 3 minutes", "under 10 minutes") khi chưa đo: không bịa số.
+
+### 9.3 Đề xuất cho Saella (chờ duyệt)
+| # | Đề xuất | Dựa trên | Đụng PRD? |
+|---|---|---|---|
+| G1 | Lời chào nêu đủ lộ trình 6 bước + thứ cần chuẩn bị; tiến độ "Step n of 6" trong dock bên trang đang làm | OB-1, OB-2 | Đang làm (designer duyệt 2026-12-07) |
+| G2 | Bước 1 cho agent làm hộ: "Paste your website" → agent điền Company details nháp, người dùng chỉ xác nhận | OB-3 | Có sẵn: AC-AG-HOME-02, AC-ORG-W |
+| G3 | Lời chào khoe số công ty khớp ("~12,400 companies in Vietnam · Furniture") trước khi bắt làm | OB-6 | AC-ORG-GS-03 (chưa làm ở bản local) |
+| G4 | Bước domain: "Send to my IT" (gửi bản ghi DNS qua email / link) + cho gửi tạm bằng shared sender để không bị chặn | OB-10 | PRD Onboarding có "one-click shared sender" |
+| G5 | Tiến độ thu nhỏ ở sidebar ("Getting started 2/6") khi dock đóng, bấm mở lại guide; ẩn khi xong | OB-7 | Vượt PRD |
+| G6 | Câu trấn an ngắn trong lời chào ("Stop anytime. Nothing is sent without you.") | OB-5 | Không |
+| G7 | Xong 6 bước: một thông điệp mừng + việc tiếp theo (bắt đầu outreach thật) | OB-9 | Không |

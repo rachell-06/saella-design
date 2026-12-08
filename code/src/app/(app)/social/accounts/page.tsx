@@ -1,15 +1,11 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
-import { SocialAccountsScreen } from "../_components/accounts-screen";
+import { AccountMapScreen } from "./_components/account-map-screen";
 
-export const metadata: Metadata = { title: "Social accounts · Saella" };
+export const metadata: Metadata = { title: "Accounts · Saella" };
 
-// Connected pages, profiles and channels (live /dashboard/social/accounts, SocialConnections). Reads ?state= and the
-// connect callback's ?connect=…, so it renders in a Suspense boundary.
+// Connected pages, profiles and channels as an account map (designer 2026-12-03, live SocialConnections): workspace →
+// network → who signed in → the pages posts go to. Each network's sheet holds its writing style, posting slots and
+// approval.
 export default function SocialAccountsPage() {
-  return (
-    <Suspense>
-      <SocialAccountsScreen />
-    </Suspense>
-  );
+  return <AccountMapScreen />;
 }

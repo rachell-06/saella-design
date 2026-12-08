@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { PlayIcon } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -133,15 +134,25 @@ export const USER_BUBBLE =
   "max-w-[85%] *:data-[slot=bubble-content]:rounded-[1.25rem] *:data-[slot=bubble-content]:bg-foreground *:data-[slot=bubble-content]:px-4 *:data-[slot=bubble-content]:py-3 *:data-[slot=bubble-content]:text-background dark:*:data-[slot=bubble-content]:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_15%)] dark:*:data-[slot=bubble-content]:text-foreground";
 
 /**
- * Grok's quick replies (designer 2026-12-02, light mode first): right-aligned pills with a hairline, white, muted words;
- * on hover (or for the recommended one, always) a light grey fill, the words in full ink and a small brand ▶ at the
- * left. They read as things the user could say, so they sit on the user's side.
+ * Quick replies, pills with a hairline, white, muted words; on hover a light grey fill, the words in full ink and a
+ * small brand ▶ at the left. Left-aligned under the agent's words, as Claude lists them (designer 2026-12-07; was on the
+ * right, Grok's, 2026-12-02); the one the agent would pick carries a "Recommended" tag (RecommendedTag).
  */
-export const PILL_LIST = "flex flex-col items-end gap-2";
+export const PILL_LIST = "flex flex-col items-start gap-2";
 export const PILL_ITEM = "group/pill flex max-w-[85%] items-center gap-2";
 export const PILL =
   "h-auto min-h-10 min-w-0 shrink rounded-full border-border bg-background px-4 py-2 text-left text-[15px] font-normal whitespace-normal text-muted-foreground shadow-none hover:bg-muted hover:text-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground dark:bg-transparent dark:hover:bg-muted";
-/** The ▶ at a pill's left: shown on hover, and always on the recommended pill (`on`). */
+/** The ▶ at a pill's left: shown on hover (`on`: always, for a pill that is already the answer, e.g. a lone "Yes"). */
+/** "Recommended" on the option the agent would pick, as Claude marks it: at the pill's right end, centred on its height
+ *  even when the words wrap (designer 2026-12-07). A sibling of the words inside the pill, not part of them. */
+export function RecommendedTag() {
+  return (
+    <Badge variant="brand" className="ml-auto shrink-0 font-medium">
+      Recommended
+    </Badge>
+  );
+}
+
 export function PillCue({ on = false }: { on?: boolean }) {
   return (
     <PlayIcon
@@ -152,8 +163,8 @@ export function PillCue({ on = false }: { on?: boolean }) {
 }
 
 /**
- * The options of the agent's question as Grok's quick-reply pills (PILL, right-aligned under the turn): the title and at
- * most a short muted consequence; the recommended one first, lit (grey fill, brand ▶) instead of a badge. A
+ * The options of the agent's question as quick-reply pills (PILL, left-aligned under the turn): the title and at most a
+ * short muted consequence; the recommended one first, with its "Recommended" tag. A
  * click or its number key answers at once; the composer takes any other answer. A blocked option stays, disabled, with
  * the reason and its way out under it.
  */
@@ -172,25 +183,25 @@ export function ChoiceRows({ label, options, onPick }: { label: string; options:
       {sorted.map((o, i) => {
         const rec = !!o.recommended && !o.blocked;
         return (
-          <li key={o.value} className={cn("flex max-w-[85%] flex-col items-end gap-1", SUGGEST_RISE)} style={{ animationDelay: `${i * 90}ms` }}>
+          <li key={o.value} className={cn("flex max-w-[85%] flex-col items-start gap-1", SUGGEST_RISE)} style={{ animationDelay: `${i * 90}ms` }}>
             <span className={cn(PILL_ITEM, "max-w-full")}>
-              <PillCue on={rec} />
+              <PillCue />
               <Button
                 variant="outline"
                 className={PILL}
-                aria-current={rec || undefined}
                 disabled={!!o.blocked}
                 aria-keyshortcuts={String(i + 1)}
                 onClick={() => onPick(o)}
               >
-                <span className="tabular-nums">
+                <span className="min-w-0 tabular-nums">
                   {o.title}
                   {o.hint && <span className="text-subtle-foreground"> · {o.hint}</span>}
                 </span>
+                {rec && <RecommendedTag />}
               </Button>
             </span>
-            {o.blocked && <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm text-subtle-foreground tabular-nums">{o.blocked}</div>}
-            {o.note && !o.blocked && <p className="max-w-[85%] text-right text-sm text-pretty text-warning-soft-foreground tabular-nums">{o.note}</p>}
+            {o.blocked && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-subtle-foreground tabular-nums">{o.blocked}</div>}
+            {o.note && !o.blocked && <p className="max-w-[85%] text-sm text-pretty text-warning-soft-foreground tabular-nums">{o.note}</p>}
           </li>
         );
       })}

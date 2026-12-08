@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import { useGuideDriver } from "./guide";
 import { type AgentRun, useAgentRunState } from "./use-agent-run";
 
 // The /agent run lives in the app shell, not in the page (Apollo's AI Assistant): "Open in …" goes to the real page and
@@ -11,6 +12,8 @@ const AgentRunContext = createContext<AgentRun | null>(null);
 
 export function AgentRunProvider({ children }: { children: React.ReactNode }) {
   const run = useAgentRunState();
+  // The Getting started chat moves on wherever the user is (guide.ts): a step done on its page brings the next.
+  useGuideDriver();
   return <AgentRunContext.Provider value={run}>{children}</AgentRunContext.Provider>;
 }
 

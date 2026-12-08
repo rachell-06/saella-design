@@ -49,7 +49,7 @@ function forNetwork(n: SocialNetwork, brief: string, tone: Tone) {
     case "facebook":
       return [
         open,
-        detail && `${cap(detail)}, small-batch and made by hand.`,
+        detail && `${cap(detail)}.`,
         !short && offer && `${cap(offer)}.`,
         link && `See the range: ${link}`,
       ]
@@ -64,7 +64,7 @@ function forNetwork(n: SocialNetwork, brief: string, tone: Tone) {
     case "linkedin":
       return [
         `Introducing ${subject}.`,
-        detail && `${cap(detail)}, food-safe and made in small batches for cafés, hotels and shops.`,
+        detail && `${cap(detail)}.`,
         !short && link && `Trade enquiries: ${link}`,
       ]
         .filter(Boolean)

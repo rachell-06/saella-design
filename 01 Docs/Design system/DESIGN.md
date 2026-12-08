@@ -23,8 +23,10 @@ Section numbers in this file are cited by code and docs (`DESIGN.md §2`, `PATTE
 | Slow-loading pages or data blocks | PATTERNS 9.17 |
 | Empty screens | PATTERNS 9.5 |
 | Writing text on screen: titles, descriptions, labels, cell content | PATTERNS 9.15 |
-| Agent | PATTERNS 9.4 |
+| Agent | PATTERNS 9.4, 9.19–9.21, 9.23 (one shape for every task type) |
 | Settings pages: sections and rows | PATTERNS 9.22 |
+| First run after onboarding: Getting started chat (no product tour) | PATTERNS 9.25 |
+| Social: Posts, New post, Inbox, Accounts | PATTERNS 9.24 |
 | Density, page header, pagination, forms, charts: details not recorded elsewhere | PATTERNS 9.16 (following Studio Admin) |
 
 ## 1. Spirit
@@ -47,13 +49,14 @@ Decisions that have been approved. Do not change them unless the change is recor
 **Layout**
 - No shadows on in-page backgrounds, cards, frames or tables; separate layers with hairlines. Shadows only for floating elements: popover, menu, toast, dialog, sheet, floating button.
 - Each page has **one** solid orange button; every other button is `outline` or `ghost`. Dialogs, sheets and the agent panel are separate surfaces and may have their own orange primary button (designer 2026-11-18). Second exception: the "Write with Saella" button in the editor toolbar stays solid orange as in the live app, with an animated ✨ icon (designer 2026-11-18); other AI buttons still use the `ai` variant.
+- **Context links stay ink.** Links in a facts strip under a page title (Template, Sent to, Recipients on a batch report) and small "All … →" links on a card are ink with a faint underline (`decoration-border`, darker on hover), not orange: they are context for the numbers the page is read for. A bar that measures a metric takes that metric's chart colour (Top links = Clicks gold), not the brand (designer 2026-12-07).
 - Content max width 1536px, centered. The header bar and the line below it span the full width (only the inner content is constrained).
 - The top of every page is a `PageHeader`; new screens go in `code/src/app/(app)/<screen>/`.
 - Parent–child data (campaign → template) uses master–detail (`PATTERNS.md` 9.6).
 - Action bars stuck to the bottom of the screen (Save in Settings › Company, the Review footer in New batch) carry `data-sticky-actions`: the floating "Ask the agent" button lifts itself just above the bar when the bar sits below its position, so it does not cover Save / Send (designer 2026-11-18, `components/layout/app-shell.tsx`).
 
 **Tables**
-- **No table spreads its whole list across the page** (user decision 2026-11-14, applies to every table): the table sits in a height-limited area, rows scroll inside, the header row sticks at the top. Default in `components/ui/table.tsx` (max height `max(20rem, 100svh − 14rem)`); a table filling a whole flex column (Leads, New batch) gets the rest of the screen as its area, with pagination/count in the frame footer. Do not hand-write tables outside `Table`/`DataTable`. Recorded exception (designer 2026-11-18): the post list in **Posts** (`social/_components/campaigns-screen.tsx`) keeps a hand-built list in the style of Studio Admin's kanban "List" view (collapsible campaign groups, posts as rows below, expandable per network), not switched to `Table`.
+- **No table spreads its whole list across the page** (user decision 2026-11-14, applies to every table): the table sits in a height-limited area, rows scroll inside, the header row sticks at the top. Default in `components/ui/table.tsx` (max height `max(20rem, 100svh − 14rem)`); a table filling a whole flex column (Leads, New batch) gets the rest of the screen as its area, with pagination/count in the frame footer. Do not hand-write tables outside `Table`/`DataTable`. Recorded exception (designer 2026-11-18, regrouped 2026-12-04): the post list in **Posts** (`social/_components/posts-screen.tsx`) keeps a hand-built list in the style of Studio Admin's kanban "List" view (a header row per day, posts as rows below, `PATTERNS.md` 9.24), not switched to `Table`.
 - **Inner scroll area height by area type** (designer 2026-11-19): keep the browser's native scrollbar (no ScrollArea, no scrollbar restyling); whole-page scrolling stays as is. Take the constants in `code/src/lib/scroll.ts`; do not write custom `max-h-*`/`overflow-*` for a new scroll area:
 
   | Area type | Height | Constant |
@@ -64,6 +67,8 @@ Decisions that have been approved. Do not change them unless the change is recor
   | List or table in a dialog | `clamp(18rem, 40vh, 26rem)` | `SCROLL_DIALOG_LIST`, `SCROLL_DIALOG_TABLE` |
   | List in a popover, dropdown, combobox, multi-select, tree-select | max 320px (`max-h-80`) | `SCROLL_POPOVER_LIST` |
   | Sheet body | header, footer fixed; only the body scrolls | `SCROLL_SHEET_BODY` |
+  | Two-pane screen (Social › Inbox: list \| conversation) | viewport below the page header, min 28rem, ends above the floating "Ask the agent" button; each pane scrolls on its own | `SCROLL_TWO_PANE` (frame), `SCROLL_PANE` (each pane) |
+  | Hour grid (Social › Posts › Schedule › Week) | `max(24rem, 100svh − 22rem)`, sticky day header, only the hours scroll | `SCROLL_TIME_GRID` |
 
   A scroll area inside a page or dialog that is itself scrolling gets `overscroll-contain` (already included in the constant). Does not apply to: the app frame, sidebar, agent message pane, email preview frame and editor canvas.
 - At most 2 lines of text per row. One display style per column: do not mix badges with text.
@@ -88,7 +93,7 @@ Decisions that have been approved. Do not change them unless the change is recor
 
 **Content**
 - Show only text the user **uses to do something**; business logic is expressed through how the UI behaves, not written out as explanatory text. Details: `PATTERNS.md` 9.15.
-- Secondary information goes in ⓘ or a tooltip, at most 1–2 sentences. No methodology footnote paragraph at the end of a page.
+- Secondary information goes in ⓘ or a tooltip. Tooltip: at most 10 words, only what the user needs, never repeating visible text (`PATTERNS.md` 9.13; lint `saella/short-hint`). No methodology footnote paragraph at the end of a page.
 - Call it **agent**, never "assistant". Voice: `PRODUCT.md` §4.
 - The full-body chibi character appears **only** on the sign-in / sign-up screens (standing beside the form in the left column, pointing at the form, animated) and the onboarding welcome screen (waving above the title) (user decision 2026-11-12). Component: `(auth)/_components/saella-character.tsx`. Brand panel on auth screens: dark `deep` background (dark mode `deep-2`) + `WarpBackground` (faint white grid, `brand` beams, each beam with a light-colored envelope at its head, the beam being its trailing streak: prop `beamHead`; reduced motion: grid only), with a welcome card in the middle of the panel (translucent Card). The agent uses Saella mini. Empty screens use icons.
 - Sample data: fictional people and company names, no real customers (FTK, Vinex, VMA, Exquee, Aegis); numbers are illustrative only, not marketing claims; enough to show every state that needs review.
@@ -312,7 +317,7 @@ Applies to every component in `ui/`, including newly added ones:
 | Select | Popover `shadow-card`; selected item has a check mark |
 | Checkbox, Radio, Switch | On = `primary`, off = `input` border. Checkbox has an "indeterminate" state |
 | Badge | 12px pill, weight 500 (user decision 2026-11-13; previously 600). Tones: neutral, `brand`, `success`, `warning`, `info`, `destructive` (`-soft` family) |
-| Table | Following Studio Admin: column header row without background, 14px 500 text in the primary text color; 16px cell padding; hover background `muted/50`; selected row `primary-subtle`, grey badges (tags) in a selected row switch to `card` background (white) so they don't sink; status badges stay unchanged (designer 2026-11-18). A header that sticks on scroll gets a `background` fill |
+| Table | Following Studio Admin: column header row without background, 14px **600** text in the primary text color (designer 2026-12-07, was 500: the header must read apart from the rows; same in the agent's modal and inline tables); 16px cell padding; hover background `muted/50`; selected row `primary-subtle`, grey badges (tags) in a selected row switch to `card` background (white) so they don't sink; status badges stay unchanged (designer 2026-11-18). A header that sticks on scroll gets a `background` fill |
 | Tabs | Default underline in `brand`, unselected tabs `muted-foreground`. View switching (Rates / Counts) uses `TabsList variant="default"` |
 | Toggle, ToggleGroup | Selected item background `primary-soft`. Multi-select chips (chart series, event filters) |
 | Dialog, AlertDialog | 12px radius, `shadow-float`, `deep` overlay at 40%. `DialogContent` has `grid-cols-[minmax(0,1fr)]` so wide content scrolls inside |
@@ -415,4 +420,6 @@ External sources to learn from (settled 2026-11-10). They do not override Saella
 | Only when needed | Shopify Polaris | Empty states, UI copy |
 | Only when needed | IBM Carbon | Dense tables, AI content labels |
 | Only when needed | Credit popovers on Mobbin: [Klaviyo Composer usage](https://mobbin.com/screens/16a19718-2429-4873-b583-0d473e84ce94), [hilos usage](https://mobbin.com/screens/9451f28e-56c1-4401-802c-a20c8eaa0b51), [Manus usage](https://mobbin.com/screens/8e82ac30-f4c1-47eb-b2e3-b26041bf8b15) | Balance first, then renewal, a short spend list and one buy action (top-bar credits popover, 2026-12-01) |
+| Only when needed | Week calendars on Mobbin: [Microsoft Teams week](https://mobbin.com/screens/ab362cc0-67e4-47c5-8acf-4a12c00d9f4c), [ClickUp planner week](https://mobbin.com/screens/f75a39f4-18b8-4991-996e-2dfa83a91ef2), [Klaviyo campaign calendar](https://mobbin.com/screens/6b3dd16e-7760-46c9-9f32-6d6852777fa0), [Superhuman calendar](https://mobbin.com/screens/f658ef08-4ff5-438b-91cf-1f581537efc2), [Trello planner drag](https://mobbin.com/screens/18d7e45e-6346-454c-9006-73dd87072bbf) | Hour gutter + faint half-hour lines, now line with a dot and the time in the gutter, one block per send with a left edge bar, dashed ghost at the drop target (Posts › Schedule › Week, PATTERNS 9.24, 2026-12-07) |
 | Only when needed | Settings rows on Mobbin: [Linear General](https://mobbin.com/screens/fea37c46-ab06-4d46-86c7-333ffb0db455), [Linear Pulse](https://mobbin.com/screens/f5906fed-ff32-4d80-b48d-063c19d2b844), [Sentry Organization Settings](https://mobbin.com/screens/ff570a42-133e-4962-bb21-070219cc5350) | Section title above a bordered card; label + one-line description left, control right; short controls in one column (Settings, PATTERNS 9.22, 2026-12-01) |
+| Only when needed | Chat / shared inbox lists on Mobbin: [Intercom Inbox](https://mobbin.com/screens/453aa6bf-489e-4fce-a987-4c992752c9dd), [WhatsApp Web chats](https://mobbin.com/screens/24a2ff8e-a1b2-428a-94fd-eda8dc54c5ab), [Instagram DMs](https://mobbin.com/screens/b2187306-7e9a-4129-adcf-e5337c6ff402), [Front shared inbox](https://mobbin.com/screens/3258fa83-bf07-454c-aeb7-a0db0261fdd7), [Hootsuite Inbox 2.0](https://mobbin.com/screens/3f475a83-f5c7-449b-9b3c-189d7497ed87) | Two-line rows: name + context left, time right; preview + unread mark right; channel on the avatar; assignee as a small face (Social › Inbox list, PATTERNS 9.24, 2026-12-07) |

@@ -19,10 +19,14 @@ import {
 } from "@/lib/mock/agent-run";
 import type { AgentFilters, CleanFix } from "@/lib/mock/lead-agent";
 import type { Contact } from "@/lib/mock/contacts";
+import type { SetupStepKey } from "@/lib/mock/setup-progress";
 import { type Brief, isTiles } from "./brief";
 import type { LeadsSession } from "./leads-session";
 import type { AnswerDoc, AnswerLink, AnswerTable, PageFollow, PageSession } from "./page-answers";
 import { listCounts, scopeRows } from "./list-edits";
+import { taskDef } from "./tasks";
+import { taskBusy, taskWaits } from "./tasks/engine";
+import type { ExecItem, ItemState, TaskDraft, TaskState } from "./tasks/types";
 
 // The scripted run behind /agent: plain state plus pure helpers, so the screen only renders and the hook only ticks.
 // Five steps (PATTERNS 9.19, storyboard after the 2026-12-02 meeting): 1 the user says what they sell and to whom (one
@@ -43,7 +47,7 @@ export type AltRow = ({ kind: "link" } & Alternative) | { kind: "job"; text: str
 /** The questions: the one follow-up of step 1 when who or where is missing (`brief`); in a Leads session
  *  (leads-session.ts) which task (`leads`) and which companies to look for (`leadsWho`). Options are ↳ rows under the
  *  agent's words (choice-card ChoiceRows); the composer takes any other answer. */
-export type Ask = "brief" | "leads" | "leadsWho";
+export type Ask = "brief" | "leads" | "leadsWho" | "task";
 /** A piece of work between two stops: one line in the thread, live while it runs, one result line once done. */
 export type WorkKey = "find" | "write" | "send";
 /** Where the conversation waits: the plan (step 2), the review (step 3), the agent's updates coming in (step 4), a
@@ -96,10 +100,48 @@ export type Entry =
       originals?: Contact[];
       at?: number;
     }
+  // ---- the Getting started chat (guide.ts, guide-card.tsx) ----
+  /** Its question as a card: the greeting's route and two paths (no `step`), one setup step with its action and Skip
+   *  for now, or step 1 by the website (`kind`: which site, then the draft read from `site`). `outcome` once answered
+   *  (`website`: a step card left for the website path); `live` on the one card still waiting. */
+  | {
+      id: number;
+      t: "guide";
+      step?: SetupStepKey;
+      kind?: "site" | "draft" | "matches" | "email" | "dns" | "batch";
+      site?: string;
+      /** Step 5's path (`dns`, and the step card it answered): the user adds the records, or they went to IT (`to`). */
+      via?: "self" | "it";
+      to?: string;
+      outcome?: "yes" | "checklist" | "done" | "skipped" | "open" | "website" | "saved" | "edit" | "answered" | "written";
+      live?: boolean;
+      at?: number;
+    }
   // ---- a page answer's card (page-answers.ts): a small table and/or the way to the page ----
   | { id: number; t: "pageCard"; table?: AnswerTable; doc?: AnswerDoc; link?: AnswerLink; at?: number }
   /** The answer's follow-ups (Gemini): shown on the latest answer only; a proposal's question stays once answered. */
-  | ({ id: number; t: "pageFollow"; at?: number } & PageFollow);
+  | ({ id: number; t: "pageFollow"; at?: number } & PageFollow)
+  // ---- a task of another type (social, inbox, leads; tasks/engine.ts), drawn by the shared thread parts ----
+  /** Reading the ask before the Plan: a row per step. */
+  | { id: number; t: "tthink"; steps: string[]; result: string; step: number; doneAt?: number; stopped?: boolean; at?: number }
+  /** The Plan as proposed (its own copy of the draft: a typed change makes a new Plan). */
+  | { id: number; t: "tplan"; snap: TaskDraft; outcome?: "ok" | "changed"; at?: number }
+  /** The steps after Start; `snap` freezes them once the task went out. */
+  | { id: number; t: "tsteps"; step: number; doneAt?: number; stopped?: boolean; snap?: TaskDraft; at?: number }
+  /** The Review, the only gate; `snap` is the draft as it was sent (or as it was before a typed change). */
+  | { id: number; t: "treview"; snap?: TaskDraft; outcome?: "sent" | "changed"; at?: number }
+  /** Carrying it out item by item; `when` once scheduled instead; `fail` is the item that fails once (mock). */
+  | {
+      id: number;
+      t: "texec";
+      snap: TaskDraft;
+      items: ExecItem[];
+      states: Record<string, ItemState>;
+      retrying: string[];
+      when?: string;
+      fail?: string;
+      at?: number;
+    };
 
 export type RunState = {
   mode: "start" | "run";
@@ -152,6 +194,8 @@ export type RunState = {
   leads: LeadsSession | null;
   /** A question about the page beside the dock (page-answers.ts), not the outreach job. */
   page: PageSession | null;
+  /** A task of another type (social, inbox, leads), run by tasks/engine.ts. */
+  task: TaskState | null;
 };
 
 export const FIRST_BATCH = 50;
@@ -189,16 +233,26 @@ export const freshRun = (): RunState => ({
   deferred: 0,
   leads: null,
   page: null,
+  task: null,
 });
 
 export const n = (v: number) => v.toLocaleString("en-US");
 const upper = (t: string) => t[0].toUpperCase() + t.slice(1);
 const lower = (t: string) => t[0].toLowerCase() + t.slice(1);
 
-/** The chat's name in the dock, on /agent and in the sidebar: the outreach job's, the Leads session's first ask, or
- *  the page question asked. */
+/** The chat's name in the dock, on /agent and in the sidebar: the task's, the outreach job's, the Leads session's first
+ *  ask, or the page question asked. */
 export const threadTitle = (s: RunState): string | undefined =>
-  s.job ? (s.brief && s.brief.target && !isTiles(s.brief) ? `Sell ${lower(s.brief.product)} to ${s.brief.target}` : TASK_TITLE) : (s.leads?.title ?? s.page?.title ?? undefined);
+  s.task
+    ? taskDef(s.task.kind).title(s.task.draft)
+    : s.job
+      ? s.brief && s.brief.target && !isTiles(s.brief)
+        ? `Sell ${lower(s.brief.product)} to ${s.brief.target}`
+        : TASK_TITLE
+      : (s.leads?.title ?? s.page?.title ?? undefined);
+
+/** The kind of task this chat runs, for its icon in Recents. */
+export const threadKind = (s: RunState) => (s.task ? s.task.kind : s.job ? ("outreach" as const) : ("chat" as const));
 
 export const scopeOf = (s: RunState): Scope => SCOPES[s.scope];
 /** Who the user sells to, plural ("hotels"). */
@@ -310,9 +364,19 @@ const ROWS = LEAD_ROWS.length;
 /** Finding first, then checking each email. */
 export const checking = (s: RunState) => s.found >= ROWS;
 
-export const running = (s: RunState) => s.mode === "run" && s.work !== null && !s.stopped && !s.halt;
-/** Waiting at a card that needs the user's OK: the plan, the review, the next batch. */
-export const waitingOk = (s: RunState) => s.mode === "run" && !s.work && (s.step === "plan" || s.step === "review" || s.step === "wrap");
+export const running = (s: RunState) => s.mode === "run" && ((s.work !== null && !s.stopped && !s.halt) || taskBusy(s.task));
+/** Waiting at a card that needs the user's OK: the plan, the review, the next batch (a task's Plan or Review). */
+export const waitingOk = (s: RunState) =>
+  s.mode === "run" && (s.task ? taskWaits(s.task) : !s.work && (s.step === "plan" || s.step === "review" || s.step === "wrap"));
+
+/** The composer's hint at each stop: what can be typed to change the card waiting, or any answer. */
+export function composerHint(s: RunState) {
+  if (s.task && !s.task.ask && s.task.phase === "plan") return taskDef(s.task.kind).planHint;
+  if (s.task && s.task.phase === "review") return taskDef(s.task.kind).reviewHint;
+  if (!s.task && s.step === "plan" && !s.work) return PLAN_HINT;
+  if (s.ask || waitingOk(s)) return "Or tell me what you want…";
+  return s.leads?.awaiting ? "Type your answer" : "Ask anything";
+}
 export const needsYou = (s: RunState) => s.mode === "run" && (s.ask !== null || s.halt !== null || waitingOk(s) || s.step === "reply");
 
 /** Sends left today on the sender's domain (limit demo, first batch only); unlimited otherwise. */

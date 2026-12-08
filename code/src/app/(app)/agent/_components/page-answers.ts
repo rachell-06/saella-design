@@ -47,7 +47,8 @@ export type AnswerLink = { label: string; href: string };
  * needs no context), or an action Saella can do (`reply`, decided when offered: one line and the link that opens the
  * real screen, prefilled where it reads the URL). Never a promise the app can't keep.
  */
-export type FollowItem = { key: string; text: string; reply?: { say: string; link: AnswerLink } };
+/** `recommended`: the one the agent would pick, tagged "Recommended" (designer 2026-12-07). */
+export type FollowItem = { key: string; text: string; reply?: { say: string; link: AnswerLink }; recommended?: boolean };
 /** confirm: one proposal as a question and a "Yes" chip; actions: 2–3 rows; explore: 2 related questions as cards. */
 export type PageFollow = { form: "confirm" | "actions" | "explore"; lead: string; items: FollowItem[] };
 
@@ -57,7 +58,13 @@ type Question = { key: string; text: string };
 const ask = (key: string, text: string): FollowItem => ({ key, text });
 const go = (key: string, text: string, say: string, link: AnswerLink): FollowItem => ({ key, text, reply: { say, link } });
 const confirm = (lead: string, item: FollowItem): PageFollow => ({ form: "confirm", lead, items: [{ ...item, text: "Yes" }] });
-const actions = (lead: string, ...items: FollowItem[]): PageFollow => ({ form: "actions", lead, items });
+// Actions come most useful first (the biggest problem, the best campaign), so the first is the agent's pick when there is a
+// choice. Questions to explore carry no pick.
+const actions = (lead: string, ...items: FollowItem[]): PageFollow => ({
+  form: "actions",
+  lead,
+  items: items.map((x, i) => (i === 0 && items.length > 1 ? { ...x, recommended: true } : x)),
+});
 const explore = (lead: string, ...items: FollowItem[]): PageFollow => ({ form: "explore", lead, items });
 
 /** New batch with a template picked (the wizard starts at Recipients, batch-wizard.tsx `?template=`). */

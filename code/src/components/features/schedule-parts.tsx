@@ -299,7 +299,7 @@ export function EmailsPerRun({
       {/* The domain's daily limit sits in a tip by the label; the bar's top shows it too. */}
       <div className="flex items-center gap-1.5">
         <FieldLabel htmlFor="sch-per-run">How many companies should this schedule reach?</FieldLabel>
-        <Hint label={`${domain} sends up to ${n(cap)} a day. More goes out over several days.`}>
+        <Hint label={`${n(cap)} a day from ${domain}; more spreads over days`}>
           <span tabIndex={0} className="inline-flex rounded-sm text-muted-foreground" aria-label={`Daily limit: ${n(cap)} from ${domain}`}>
             <InfoIcon aria-hidden className="size-3.5" />
           </span>
@@ -441,7 +441,7 @@ export function RunPlan({
       <div className={row}>
         <span className="flex items-center gap-1.5 font-medium">
           Credits
-          <Hint label="1 credit per locked company, charged when its run goes out. Nothing is charged now.">
+          <Hint label="1 credit per locked company, charged per run, not now">
             <span tabIndex={0} className="inline-flex rounded-sm text-muted-foreground" aria-label="How credits are charged">
               <InfoIcon aria-hidden className="size-3.5" />
             </span>

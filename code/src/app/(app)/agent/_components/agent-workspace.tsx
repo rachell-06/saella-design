@@ -1,14 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PanelLeftOpenIcon, SquarePenIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import { closeAgentDetail } from "@/lib/mock/agent-status";
+import { readSetupProgress, setupActions } from "@/lib/mock/setup-progress";
 import { useAgentRun } from "./agent-run-provider";
-import { PLAN_HINT, running, waitingOk } from "./run-model";
+import { composerHint, running } from "./run-model";
 import { ChatSwitcher } from "./chat-switcher";
+import { GUIDE_CHAT } from "./guide";
+import { GuideThread } from "./guide-thread";
 import { PastThread } from "./history-menu";
 import { pastChat } from "./past-chats";
 import { StartView } from "./start-view";
@@ -16,7 +20,7 @@ import { TaskList } from "./task-list";
 import { AGENT_MENUS } from "./prompt-menus";
 import { COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
 
-// /agent: the agent runs the whole outreach job from one prompt (agent-first, approach 1; decisions.md). The chat is
+// /agent: the agent runs a whole task from one prompt, for any Saella feature (agent-first, approach 1; decisions.md). The chat is
 // the page (boss feedback 2026-11-26): the task list on the left, grouped by campaign, and one readable thread in the
 // middle (Claude, Unify) with the one composer docked under it. What the agent makes comes in as part of its message;
 // "Open … →" and the work line show it in full in the result modal over the whole app (result-modal.tsx, boss
@@ -31,6 +35,48 @@ export function AgentWorkspace() {
   const [tasksOpen, setTasksOpen] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
+  // A task handed in from another page (`?ask=`: Posts' "New post with agent", the dock's page task): its words wait in
+  // the start composer, not sent. Kept here once read, then the URL is cleaned so a reload or New task starts empty.
+  const router = useRouter();
+  const params = useSearchParams();
+  const ask = params.get("ask");
+  const [handed, setHanded] = useState({ text: ask ?? "", n: 0 });
+  const [seen, setSeen] = useState(ask);
+  if (ask && ask !== seen) {
+    setSeen(ask);
+    setHanded((h) => ({ text: ask, n: h.n + 1 }));
+  }
+  useEffect(() => {
+    if (ask) router.replace("/agent", { scroll: false });
+  }, [ask, router]);
+  // First landing after onboarding (`?start=1`, welcome screen's "Open my workspace"): Getting started is offered once
+  // per workspace and opens here (AC-AG-HOME-06); the URL is cleaned so a reload doesn't ask again.
+  const start = params.get("start");
+  useEffect(() => {
+    if (!start) return;
+    // Preview helper: ?start=fresh wipes the mock setup (progress, guide chat, saved Company details) and reloads as a
+    // brand-new workspace, so the designer can replay Getting started from step 1 without the console.
+    if (start === "fresh") {
+      try {
+        sessionStorage.removeItem("saella.setupProgress");
+        sessionStorage.removeItem("saella.companyProfile");
+      } catch {
+        // No storage: the reload below still starts the guide if it was never offered.
+      }
+      // Getting started starts in /setup now (company, market, campaign), which hands over to this chat.
+      window.location.replace("/setup");
+      return;
+    }
+    setupActions.offer();
+    if (readSetupProgress().guide !== "unseen") run.view(GUIDE_CHAT);
+    router.replace("/agent", { scroll: false });
+    // Once per `start` in the URL; run.view is a new function each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start]);
+  const startRun = (t: string) => {
+    setHanded((h) => ({ text: "", n: h.n }));
+    run.start(t);
+  };
   // "Edit" on a message of the user's puts its words back here to change and send again.
   useComposeInChat((text) => {
     setDraft(text);
@@ -38,6 +84,8 @@ export function AgentWorkspace() {
   });
   // A past chat picked in the task list: read-only in place of the live run, which goes on (PastChatBar leads back).
   const past = run.viewing ? pastChat(run.viewing) : undefined;
+  // The Getting started chat (guide.ts), open in place of the live run the same way.
+  const guide = run.viewing === GUIDE_CHAT;
 
   const showTasks = !tasksOpen && (
     <Hint label="Show tasks">
@@ -71,10 +119,10 @@ export function AgentWorkspace() {
           onCollapse={() => setTasksOpen(false)}
         />
       </div>
-      {s.mode === "start" && !past ? (
+      {s.mode === "start" && !past && !guide ? (
         <div className="relative flex min-w-0 flex-1 flex-col">
           {showTasks && <div className="absolute top-2 left-2 z-10">{showTasks}</div>}
-          <StartView onStart={run.start} />
+          <StartView key={handed.n} initialText={handed.text} onStart={startRun} />
         </div>
       ) : (
         <>
@@ -100,7 +148,7 @@ export function AgentWorkspace() {
               </h1>
               <div className="flex items-center justify-end">
               {/* No Working / Stopped badge here (designer 2026-12-02): the work line in the thread already says it. */}
-              {(s.job || past) && (
+              {(s.job || past || guide) && (
                 <Hint label="New task">
                   <Button
                     variant="ghost"
@@ -119,6 +167,8 @@ export function AgentWorkspace() {
             </header>
             {past ? (
               <PastThread key={run.viewing} run={run} column={COLUMN} />
+            ) : guide ? (
+              <GuideThread run={run} column={COLUMN} />
             ) : (
               <ThreadView
                 run={run}
@@ -134,15 +184,7 @@ export function AgentWorkspace() {
                     stoppable={running(s)}
                     onStop={run.stop}
                     // While the agent asks or waits at a send, the composer takes any other answer (Grok, 2026-12-02).
-                    placeholder={
-                      s.step === "plan" && !s.work
-                        ? PLAN_HINT
-                        : s.ask || waitingOk(s)
-                        ? "Or tell me what you want…"
-                        : s.leads?.awaiting
-                          ? "Type your answer"
-                          : "Ask anything"
-                    }
+                    placeholder={composerHint(s)}
                     textareaRef={composerRef}
                     inline
                     surfaceClassName={FLOAT_COMPOSER}

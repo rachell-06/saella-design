@@ -1,24 +1,22 @@
 import { Suspense } from "react";
-import type { Metadata } from "next";
-import { socialCampaigns } from "@/lib/mock/social";
-import { PostBuilder } from "../../../_components/post-builder";
-
-export const metadata: Metadata = { title: "New post · Saella" };
+import { notFound, redirect } from "next/navigation";
+import { socialCollections } from "@/lib/mock/social";
 
 export function generateStaticParams() {
-  return socialCampaigns.map((c) => ({ id: String(c.id) }));
+  return socialCollections.map((c) => ({ id: String(c.id) }));
 }
 
-// Write → Preview → Send, for one campaign (live /dashboard/social/campaigns/[id]/new, SocialPostBuilder).
-export default function SocialNewPostPage({ params }: { params: Promise<{ id: string }> }) {
+// The old per-campaign builder: a post is now written in New post, the collection set as its tag.
+export default function SocialNewPostRedirect({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense>
-      <Screen params={params} />
+      <Go params={params} />
     </Suspense>
   );
 }
 
-async function Screen({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  return <PostBuilder campaignId={Number(id)} />;
+async function Go({ params }: { params: Promise<{ id: string }> }): Promise<React.ReactNode> {
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id <= 0) notFound();
+  redirect(`/social/new?collection=${id}`);
 }

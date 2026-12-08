@@ -432,7 +432,7 @@ function Composer({
           className="max-h-48 min-h-24"
         />
         <InputGroupAddon align="block-end">
-          <Hint label="Add a style reference: Saella matches its look. Or paste or drop an image here.">
+          <Hint label="Saella matches its look. Paste or drop works too.">
             <InputGroupButton size="icon-sm" aria-label="Add a style reference image" disabled={disabled} onClick={() => fileRef.current?.click()}>
               <ImageIcon />
             </InputGroupButton>

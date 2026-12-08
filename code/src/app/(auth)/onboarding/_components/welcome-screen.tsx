@@ -2,15 +2,13 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Building2Icon } from "lucide-react";
+import { ArrowRightIcon } from "lucide-react";
 import type { Locale } from "@/components/saella/language-picker";
 import { Button } from "@/components/ui/button";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
 import {
   type MockSession,
   clearSession,
-  isPublicDomain,
   parseSession,
   readSession,
   readSessionRaw,
@@ -27,8 +25,10 @@ import { SaellaCharacter } from "../../_components/saella-character";
 //   name, logo and targeting; all of it lives in Settings › Company, so asking twice is dropped. Language is the
 //   header picker (the live welcome screen's flag pick). What is left: a welcome naming the workspace, one pointer
 //   to Company, and one button into the app.
-// - Either button marks the workspace onboarded. "Open my workspace" lands on the Overview with the first-run tour
-//   (AC-ONB-W-02, live ?tour=1). No skip or bypass is needed because nothing is asked (AC-ONB-G-03 holds).
+// - A short welcome, no step list (designer 2026-12-07: removed); "Let's start" marks the workspace onboarded and goes to /setup (company,
+//   market, campaign, one question per screen), which hands over to the agent's Getting started chat for steps 4–6
+//   (designer 2026-12-07; was "Open my workspace" → /agent?start=1 plus an "Add details" pointer to Settings). The
+//   product tour is gone (#287). /setup has "Exit setup" at every step, so nothing blocks the way in.
 // - The character waves above the title (DESIGN.md §2); the panel card says "You're in".
 // Preview with ?state= welcome | welcome-personal (gmail sign-up) | opening (otherwise the real mock session decides)
 
@@ -49,7 +49,7 @@ export function WelcomeScreen() {
   const raw = useSyncExternalStore(noSubscribe, readSessionRaw, () => null);
   const stored = useMemo(() => parseSession(raw), [raw]);
   const session = isPreview ? (preview === "welcome-personal" ? PREVIEW_PERSONAL : PREVIEW) : stored && !stored.onboarded ? stored : null;
-  const [leaving, setLeaving] = useState<"open" | "company" | null>(preview === "opening" ? "open" : null);
+  const [leaving, setLeaving] = useState<"open" | null>(preview === "opening" ? "open" : null);
 
   // Gate, run after mount once storage is readable.
   useEffect(() => {
@@ -59,11 +59,13 @@ export function WelcomeScreen() {
     else if (s.onboarded) router.replace("/agent");
   }, [isPreview, router]);
 
-  function leave(to: "open" | "company") {
+  function leave(to: "open") {
     if (!session) return;
     setLeaving(to);
     if (!isPreview) saveSession({ ...session, onboarded: true });
-    setTimeout(() => router.push(to === "open" ? "/overview?tour=1" : "/settings/workspace"), 700);
+    // "Open my workspace" goes through /setup (one question per screen, the agent drafts it), which hands over to the
+    // agent's Getting started chat (designer 2026-12-07).
+    setTimeout(() => router.push("/setup"), 700);
   }
 
   function signOut() {
@@ -73,7 +75,6 @@ export function WelcomeScreen() {
 
   if (!session) return null;
 
-  const domain = session.email.split("@")[1];
   const busy = leaving !== null;
 
   return (
@@ -85,50 +86,38 @@ export function WelcomeScreen() {
         body: "Your agent is ready to find buyers.",
       }}
     >
-      <div className="flex w-full max-w-md flex-col gap-8">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <SaellaCharacter pose="wave" className="mb-2 w-24" />
-          <h1 className="font-heading text-3xl font-medium tracking-title">Welcome to Saella</h1>
-          <p className="text-muted-foreground">
-            {isPublicDomain(domain) ? "Your workspace is ready." : `Your workspace for ${domain} is ready.`}
-          </p>
+      {/* One focused moment (designer 2026-12-07: "much better"): Saella waving, a big welcome, what happens next in one
+          line, one button sized to its words (not a full-width bar), and who is signed in, quiet, at the foot. */}
+      <div className="flex w-full max-w-sm flex-col items-center gap-10 text-center">
+        <div className="flex flex-col items-center gap-5">
+          <SaellaCharacter pose="wave" className="w-28" />
+          <div className="flex flex-col gap-3">
+            <h1 className="font-heading text-4xl font-medium tracking-title text-balance">Welcome to Saella</h1>
+            <p className="text-base text-balance text-muted-foreground">
+              {/* Short, the promise not the chore, the same for everyone (designer 2026-12-07: general, no domain). */}
+              Your workspace is ready. Let&apos;s find your first buyers.
+            </p>
+          </div>
         </div>
 
-        <Item variant="outline" className="gap-x-3 rounded-card px-4 py-3 text-[length:inherit]">
-          <ItemMedia variant="icon" className="text-muted-foreground">
-            <Building2Icon />
-          </ItemMedia>
-          <ItemContent>
-            <ItemTitle>Company details</ItemTitle>
-            <ItemDescription>Name, logo and who you sell to. The agent writes your emails from them.</ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              aria-busy={leaving === "company" || undefined}
-              onClick={() => leave("company")}
-            >
-              {leaving === "company" && <Spinner data-icon="inline-start" />}
-              Add details
-            </Button>
-          </ItemActions>
-        </Item>
+        <Button size="lg" className="h-11 px-6 text-[15px]" disabled={busy} aria-busy={leaving === "open" || undefined} onClick={() => leave("open")}>
+          {leaving === "open" && <Spinner data-icon="inline-start" />}
+          Let&apos;s start
+          {leaving !== "open" && <ArrowRightIcon data-icon="inline-end" />}
+        </Button>
 
-        <div className="flex flex-col items-center gap-4">
-          <Button className="w-full" disabled={busy} aria-busy={leaving === "open" || undefined} onClick={() => leave("open")}>
-            {leaving === "open" && <Spinner data-icon="inline-start" />}
-            Open my workspace
+        <p className="text-sm text-muted-foreground">
+          Signed in as <span className="text-foreground">{session.email}</span>
+          {" · "}
+          <Button
+            variant="link"
+            className="h-auto border-0 p-0 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            disabled={busy}
+            onClick={signOut}
+          >
+            Sign out
           </Button>
-          <p className="text-sm text-muted-foreground">
-            Signed in as <span className="font-medium text-foreground">{session.email}</span>
-            {" · "}
-            <Button variant="link" className="h-auto border-0 p-0 text-sm" disabled={busy} onClick={signOut}>
-              Sign out
-            </Button>
-          </p>
-        </div>
+        </p>
       </div>
     </AuthFrame>
   );

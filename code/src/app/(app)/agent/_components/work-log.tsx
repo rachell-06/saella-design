@@ -1,16 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { CheckIcon, ChevronRightIcon, type LucideIcon, PenLineIcon, PlayIcon, SearchIcon, SendIcon, UnplugIcon } from "lucide-react";
-import { Hint } from "@/components/saella/hint";
-import { Button } from "@/components/ui/button";
+import { CheckIcon, type LucideIcon, PenLineIcon, SearchIcon, SendIcon, UnplugIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { type Entry, type RunState, WORK_VERB, type WorkKey, batchSize, liveLabel, n, sentBefore, workPhases, workTime, workTools } from "./run-model";
+import { type Entry, type RunState, WORK_VERB, type WorkKey, batchSize, liveLabel, sentBefore, workPhases, workTime, workTools } from "./run-model";
+import { FoldedLog, LiveHeader, ProgressLine, SPIN, StepList, useElapsed } from "./thread-parts";
 
 // The agent's work in the thread, as Grok Bot shows its thinking (designer 2026-12-02): while it runs, a muted header
 // "Working for 4s" and the live steps under it, one row each; once done it folds to one muted line "Worked for 14s ›"
 // with a hairline under it, then the answer. The line opens the steps in place (and closes them again). Pieces of work
-// that run back to back without the user speaking share one line (one per agent turn).
+// that run back to back without the user speaking share one line (one per agent turn). The log's atoms are the ones
+// every task type shares (thread-parts.tsx).
 
 type Work = Extract<Entry, { t: "work" }>;
 
@@ -26,17 +25,6 @@ const groupLabel = (es: Work[]) => {
   return `Worked for ${workTime((last.doneAt ?? last.at ?? 0) - (es[0].at ?? 0))}`;
 };
 
-/** How long since `at`, ticking every second while `on`. */
-function useElapsed(at: number | undefined, on: boolean) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [on]);
-  return workTime(Math.max(0, now - (at ?? now)));
-}
-
 /** Minutes the real send would take per email (paced sending; the mock runs it in seconds). */
 const MIN_PER_EMAIL = 0.6;
 
@@ -45,28 +33,17 @@ const MIN_PER_EMAIL = 0.6;
 function SendProgress({ s }: { s: RunState }) {
   const total = batchSize(s);
   const done = Math.min(total, Math.max(0, s.sent - sentBefore(s)));
-  const pct = total ? Math.round((done / total) * 100) : 0;
   const left = Math.max(1, Math.round((total - done) * MIN_PER_EMAIL));
   const paused = s.stopped || !!s.halt;
   return (
-    <Hint label="Paced to protect your sender reputation. You can leave this page; I'll tell you when it's done.">
-    <div role="status" aria-live="polite" tabIndex={0} className="flex min-h-7 w-fit items-center gap-3 rounded-sm text-sm text-subtle-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <span className={cn(!paused && "shimmer motion-reduce:shimmer-none")}>
-        {paused ? "Paused" : "Sending"} · {n(done)} of {n(total)}
-        {!paused && ` · ~${left} min`}
-      </span>
-      <div
-        role="progressbar"
-        aria-label="Emails sent"
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={done}
-        className="h-1 w-24 overflow-hidden rounded-full bg-muted"
-      >
-        <div className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-    </Hint>
+    <ProgressLine
+      verb={paused ? "Paused" : "Sending"}
+      done={done}
+      total={total}
+      eta={paused ? undefined : `~${left} min`}
+      hint="Paced to protect your sending. You can leave this page."
+      label="Emails sent"
+    />
   );
 }
 
@@ -76,7 +53,6 @@ function SendProgress({ s }: { s: RunState }) {
  * header says what broke, in the error tone. Done: the folded line; a click opens the steps under it.
  */
 export function WorkLog({ es, s, onResume }: { es: Work[]; s: RunState; onResume: () => void }) {
-  const [open, setOpen] = useState(false);
   const shown = es.filter((x) => x.result || workIsLive(x, s));
   const e = shown.at(-1);
   const live = !!e && workIsLive(e, s);
@@ -99,7 +75,7 @@ export function WorkLog({ es, s, onResume }: { es: Work[]; s: RunState; onResume
   if (live)
     return (
       <div className="flex flex-col gap-1" aria-live="off">
-        <div className="flex min-h-7 items-center gap-2 text-sm text-subtle-foreground tabular-nums">
+        <LiveHeader onResume={s.stopped ? onResume : undefined}>
           {broke ? (
             <span className="flex items-center gap-1.5 text-destructive-soft-foreground">
               <UnplugIcon aria-hidden className="size-3.5" />
@@ -108,31 +84,12 @@ export function WorkLog({ es, s, onResume }: { es: Work[]; s: RunState; onResume
           ) : (
             <span>{working ? `Working for ${elapsed}` : s.halt ? "Paused" : "Stopped"}</span>
           )}
-          {s.stopped && (
-            <Button variant="outline" size="xs" onClick={onResume}>
-              <PlayIcon data-icon="inline-start" />
-              Continue
-            </Button>
-          )}
-        </div>
+        </LiveHeader>
         {steps}
       </div>
     );
 
-  return (
-    <div className="flex flex-col gap-1 border-b border-border/70 pb-2">
-      <Button
-        variant="ghost"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="-mx-1.5 h-auto min-w-0 gap-1 self-start rounded-md px-1.5 py-1 text-sm font-normal text-subtle-foreground tabular-nums hover:bg-foreground/5 hover:text-foreground dark:hover:bg-foreground/5"
-      >
-        <span className="truncate">{groupLabel(shown)}</span>
-        <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
-      </Button>
-      {open && <div className="animate-in fade-in duration-200 motion-reduce:animate-none">{steps}</div>}
-    </div>
-  );
+  return <FoldedLog label={groupLabel(shown)}>{steps}</FoldedLog>;
 }
 
 /**
@@ -161,7 +118,7 @@ function WorkSteps({ e, s }: { e: Work; s: RunState }) {
     rows.push(
       <>
         {working ? (
-          <span aria-hidden className="mt-0.5 size-3.5 shrink-0 animate-spin rounded-full border-[1.5px] border-border border-t-foreground [animation-duration:700ms] motion-reduce:animate-none" />
+          <span aria-hidden className={cn(SPIN, "mt-0.5")} />
         ) : (
           <span aria-hidden className="mt-0.5 size-3.5 shrink-0 rounded-full border-[1.5px] border-border" />
         )}
@@ -187,13 +144,5 @@ function WorkSteps({ e, s }: { e: Work; s: RunState }) {
         <span>{e.result}</span>
       </>
     );
-  return (
-    <ol className="flex flex-col text-sm text-subtle-foreground tabular-nums">
-      {rows.map((r, i) => (
-        <li key={i} className="flex min-h-7 items-start gap-2 py-1">
-          {r}
-        </li>
-      ))}
-    </ol>
-  );
+  return <StepList rows={rows} />;
 }

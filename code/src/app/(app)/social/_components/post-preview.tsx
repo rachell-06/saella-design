@@ -1,27 +1,36 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   BookmarkIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  EarthIcon,
   EllipsisIcon,
+  ForwardIcon,
   HeartIcon,
+  ImageIcon,
   MessageCircleIcon,
+  MessageSquareIcon,
+  MusicIcon,
   Repeat2Icon,
   SendIcon,
   Share2Icon,
+  ThumbsDownIcon,
   ThumbsUpIcon,
+  XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { SocialMedia, SocialNetwork } from "@/lib/mock/social";
-import { NetworkIcon } from "./network-icon";
-import { AccountAvatar, MediaTile } from "./shared";
+import { FILL } from "./network-icon";
+import { AccountAvatar, MediaTile, SQUARE_AVATAR } from "./shared";
 
 export type PreviewMedia = SocialMedia & { preview?: string };
 
-// The post roughly as it sits in each network's feed: header, text folded where the network folds it, media laid
-// out the network's way, and the action bar people know, with real counts once it is live (live PostPreview.tsx).
-// Drawn with Saella tokens so it follows the app theme; only the network mark keeps its brand colour.
+// The post as it sits in each network's feed today (Mobbin refs 2026-12-03: TikTok/Instagram/Threads iOS, LinkedIn
+// web): each network's header, where it folds the text, how it lays out media, and its own action row. Drawn with
+// Saella tokens so it follows the app theme; the video networks are always dark, as the apps are (a `dark` scope).
 const FOLD: Record<SocialNetwork, { chars: number; lines: number }> = {
   facebook: { chars: 480, lines: 5 },
   instagram: { chars: 125, lines: 2 },
@@ -49,7 +58,7 @@ function fold(text: string, chars: number, lines: number) {
 function Rich({ text }: { text: string }) {
   return (
     <>
-      {text.split(/(#[\p{L}\p{N}_]+|https?:\/\/\S+|\b[\w-]+\.com\/\S*)/u).map((part, i) =>
+      {text.split(/(#[\p{L}\p{N}_]+|https?:\/\/\S+|\b[\w-]+(?:\.[a-z]{2,})+\/\S*)/u).map((part, i) =>
         i % 2 ? (
           <span key={i} className="text-info-soft-foreground">
             {part}
@@ -82,7 +91,104 @@ function Collage({ media, ratio }: { media: PreviewMedia[]; ratio: string }) {
   );
 }
 
+/** Instagram's carousel (designer 2026-12-07: the preview showed only the first of several photos): one photo at a
+ *  time at 4:5, "1/3" in the top right corner, round arrows over the sides, and the dots on their own line right under
+ *  the photo, above the action icons (Mobbin, Instagram iOS: dwellmagazine, samleefin18). */
+function useCarousel(count: number) {
+  const [i, setI] = useState(0);
+  // Photos removed in the composer: never point past the last one.
+  const at = Math.min(i, Math.max(count - 1, 0));
+  return { at, prev: () => setI(Math.max(at - 1, 0)), next: () => setI(Math.min(at + 1, count - 1)) };
+}
+
+function CarouselSlides({ media, at, prev, next, className }: { media: PreviewMedia[]; at: number; prev: () => void; next: () => void; className: string }) {
+  const many = media.length > 1;
+  // Solid with a border and shadow, so the arrow shows on a white photo too (designer 2026-12-07: it was lost on a
+  // screenshot).
+  const arrow = "absolute top-1/2 z-10 size-8 -translate-y-1/2 rounded-full border bg-background text-foreground shadow-md hover:bg-background";
+  // Drag or swipe the photo sideways, as in the app.
+  const startX = useRef<number | null>(null);
+  return (
+    <div
+      className={cn("relative touch-pan-y overflow-hidden select-none", many && "cursor-grab active:cursor-grabbing", className)}
+      role={many ? "group" : undefined}
+      aria-roledescription={many ? "carousel" : undefined}
+      onPointerDown={(e) => {
+        if (many && !(e.target as HTMLElement).closest("button")) startX.current = e.clientX;
+      }}
+      onPointerUp={(e) => {
+        if (startX.current === null) return;
+        const dx = e.clientX - startX.current;
+        startX.current = null;
+        if (dx < -40) next();
+        else if (dx > 40) prev();
+      }}
+      onPointerLeave={() => (startX.current = null)}
+      onDragStart={(e) => e.preventDefault()}
+    >
+      <div className="flex h-full transition-transform duration-300 motion-reduce:transition-none" style={{ transform: `translateX(-${at * 100}%)` }}>
+        {media.map((m, k) => (
+          <MediaTile key={k} media={m} className="h-full w-full shrink-0" />
+        ))}
+      </div>
+      {many && (
+        <>
+          <span className="absolute top-3 right-3 rounded-full bg-foreground/70 px-2 py-0.5 text-xs font-medium text-background tabular-nums">
+            {at + 1}/{media.length}
+          </span>
+          {at > 0 && (
+            <Button variant="ghost" size="icon-sm" className={cn(arrow, "left-2")} aria-label="Previous photo" onClick={prev}>
+              <ChevronLeftIcon />
+            </Button>
+          )}
+          {at < media.length - 1 && (
+            <Button variant="ghost" size="icon-sm" className={cn(arrow, "right-2")} aria-label="Next photo" onClick={next}>
+              <ChevronRightIcon />
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The carousel's dots: the shown photo in the network's blue, at most five as Instagram keeps it short. */
+function CarouselDots({ count, at }: { count: number; at: number }) {
+  if (count < 2) return null;
+  const start = Math.min(Math.max(at - 2, 0), Math.max(count - 5, 0));
+  return (
+    <span aria-hidden className="flex justify-center gap-1 pt-2.5">
+      {Array.from({ length: Math.min(count, 5) }, (_, k) => start + k).map((k) => (
+        <span key={k} className={cn("size-1.5 rounded-full", k === at ? "bg-info" : "bg-muted-foreground/40")} />
+      ))}
+    </span>
+  );
+}
+
+/** Where the network would show a photo but the post has none yet. */
+function EmptyMedia({ className }: { className?: string }) {
+  return (
+    <div className={cn("flex items-center justify-center bg-muted text-subtle-foreground", className)}>
+      <ImageIcon className="size-6" aria-hidden />
+    </div>
+  );
+}
+
 const n = (v?: number) => (typeof v === "number" ? v.toLocaleString("en-US") : undefined);
+
+/** A labelled action, as Facebook and LinkedIn print them. */
+function LabelBar({ items, divider }: { items: [typeof HeartIcon, string][]; divider: boolean }) {
+  return (
+    <div className={cn("mx-3 flex items-center justify-around py-1 text-sm font-medium text-muted-foreground", divider && "border-t")}>
+      {items.map(([Icon, label]) => (
+        <span key={label} className="flex items-center gap-1.5 px-2 py-2">
+          <Icon className="size-[18px]" aria-hidden />
+          {label}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export function PostPreview({
   network,
@@ -92,6 +198,7 @@ export function PostPreview({
   media,
   metrics,
   ago,
+  kind,
 }: {
   network: SocialNetwork;
   name: string;
@@ -102,113 +209,253 @@ export function PostPreview({
   metrics?: Record<string, number> | null;
   /** "2h", "Just now". */
   ago?: string;
+  /** The page's account kind: a LinkedIn member profile is round, a company page (default) square. */
+  kind?: string | null;
 }) {
   const [open, setOpen] = useState(false);
+  const slides = useCarousel(media.length);
   const { chars, lines } = FOLD[network];
   const { shown, cut } = open ? { shown: text, cut: false } : fold(text, chars, lines);
-  const vertical = VERTICAL.includes(network);
   const m = metrics ?? {};
+  const when = ago ?? "Just now";
+  const user = handle ?? name;
 
-  const body = (
-    <p className="text-sm whitespace-pre-wrap break-words">
-      {network === "instagram" && <span className="mr-1 font-medium">{handle ?? name}</span>}
-      <Rich text={shown} />
-      {cut && (
-        <>
-          {"… "}
-          <Button variant="link" className="h-auto border-0 p-0 text-muted-foreground" onClick={() => setOpen(true)}>
-            {network === "linkedin" ? "see more" : network === "instagram" ? "more" : "See more"}
-          </Button>
-        </>
-      )}
-    </p>
-  );
+  const more = (label: string, className?: string) =>
+    cut && (
+      <>
+        {"… "}
+        <Button variant="link" className={cn("h-auto border-0 p-0 align-baseline text-muted-foreground", className)} onClick={() => setOpen(true)}>
+          {label}
+        </Button>
+      </>
+    );
 
-  const header = (
-    <div className="flex items-center gap-2.5 px-4 pt-3">
-      <AccountAvatar name={name} size="default" className={network === "linkedin" ? "after:rounded-md *:rounded-md" : undefined} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium">{name}</span>
-        <span className="truncate text-xs text-muted-foreground">{[handle ? `@${handle}` : null, ago ?? "Just now"].filter(Boolean).join(" · ")}</span>
-      </div>
-      <NetworkIcon network={network} size={18} />
-      <EllipsisIcon className="size-4 text-muted-foreground" aria-hidden />
-    </div>
-  );
-
-  const bar = (items: [typeof HeartIcon, string, string | undefined][]) => (
-    <div className="flex items-center justify-around border-t px-2 py-1.5 text-sm text-muted-foreground">
-      {items.map(([Icon, label, count]) => (
-        <span key={label} className="flex items-center gap-1.5 py-1">
-          <Icon className="size-4" aria-hidden />
-          {count ?? label}
-        </span>
-      ))}
-    </div>
-  );
-
-  if (vertical) {
-    // Video networks: the vertical video, the caption under it, then the counts (kept off the video so they read in
-    // both themes).
+  // TikTok, Shorts, Douyin: full-height video, caption over its foot, the action rail on the right. Always dark.
+  if (VERTICAL.includes(network)) {
+    const rail: [typeof HeartIcon, string | undefined, string][] =
+      network === "youtube"
+        ? [
+            [ThumbsUpIcon, n(m.likes), "Like"],
+            [ThumbsDownIcon, undefined, "Dislike"],
+            [MessageSquareIcon, n(m.comments), "Comments"],
+            [ForwardIcon, n(m.shares), "Share"],
+          ]
+        : [
+            [HeartIcon, n(m.likes), "Like"],
+            [MessageCircleIcon, n(m.comments), "Comments"],
+            [BookmarkIcon, n(m.saves), "Save"],
+            [ForwardIcon, n(m.shares), "Share"],
+          ];
     return (
-      <div className="mx-auto flex w-full max-w-72 flex-col overflow-hidden rounded-lg border bg-card">
-        {media[0] ? <MediaTile media={media[0]} className="aspect-[9/16] w-full" /> : <div className="aspect-[9/16] w-full bg-muted" />}
-        <div className="flex flex-col gap-1 px-3 pt-2.5">
-          <span className="text-sm font-medium">@{handle ?? name}</span>
-          <p className="text-sm whitespace-pre-wrap break-words">
-            <Rich text={shown} />
-            {cut && "…"}
-          </p>
+      <div className="dark mx-auto w-full max-w-72">
+        <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-background text-foreground">
+          {media[0] ? <MediaTile media={media[0]} className="absolute inset-0" /> : <div className="absolute inset-0 bg-muted" />}
+          <div aria-hidden className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-background/85 to-transparent" />
+          <div className="absolute right-2 bottom-4 flex flex-col items-center gap-4">
+            {network !== "youtube" && <AccountAvatar name={name} size="default" className="size-10" />}
+            {rail.map(([Icon, count, label]) => (
+              <span key={label} className="flex flex-col items-center gap-0.5 text-xs font-semibold drop-shadow">
+                <Icon className={cn("size-7", Icon !== ForwardIcon && "fill-current")} strokeWidth={Icon === ForwardIcon ? 2.25 : 1.5} aria-label={label} />
+                {count}
+              </span>
+            ))}
+          </div>
+          <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 py-3 pr-14 pl-3 drop-shadow">
+            <span className="text-[15px] font-semibold">{network === "youtube" ? `@${user}` : user}</span>
+            <p className="text-sm leading-snug whitespace-pre-wrap break-words">
+              <Rich text={shown} />
+              {more("more", "font-semibold text-foreground")}
+            </p>
+            {network !== "youtube" && (
+              <span className="flex min-w-0 items-center gap-1.5 text-xs">
+                <MusicIcon className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">Original sound · {user}</span>
+              </span>
+            )}
+          </div>
         </div>
-        {bar([
-          [HeartIcon, "Like", n(m.likes)],
-          [MessageCircleIcon, "Comment", n(m.comments)],
-          [Share2Icon, "Share", n(m.shares)],
-        ])}
       </div>
     );
   }
 
+  // Instagram: photo first (4:5), icon-only actions, likes, then the caption led by the handle; time last.
+  if (network === "instagram") {
+    return (
+      <div className="mx-auto flex w-full max-w-[468px] flex-col overflow-hidden rounded-lg border bg-card">
+        <div className="flex items-center gap-2.5 px-3 py-2.5">
+          <span className="rounded-full p-0.5 ring-2 ring-primary/70">
+            <AccountAvatar name={name} size="default" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{user}</span>
+          <EllipsisIcon className="size-5" aria-hidden />
+        </div>
+        {media.length ? (
+          <CarouselSlides media={media} {...slides} className="aspect-[4/5] w-full" />
+        ) : (
+          <EmptyMedia className="aspect-[4/5] w-full" />
+        )}
+        <CarouselDots count={media.length} at={slides.at} />
+        <div className={cn("flex items-center gap-4 px-3 pb-2", media.length > 1 ? "pt-1" : "pt-3")}>
+          <HeartIcon className="size-6" aria-label="Like" />
+          <MessageCircleIcon className="size-6 -scale-x-100" aria-label="Comment" />
+          <Repeat2Icon className="size-6" aria-label="Repost" />
+          <SendIcon className="size-6" aria-label="Share" />
+          <BookmarkIcon className="ml-auto size-6" aria-label="Save" />
+        </div>
+        <div className="flex flex-col gap-1 px-3 pb-3">
+          {m.likes !== undefined && <span className="text-sm font-semibold">{n(m.likes)} likes</span>}
+          <p className="text-sm whitespace-pre-wrap break-words">
+            <span className="mr-1 font-semibold">{user}</span>
+            <Rich text={shown} />
+            {more("more")}
+          </p>
+          <span className="text-xs text-muted-foreground">{when}</span>
+        </div>
+      </div>
+    );
+  }
+
+  // Threads: avatar, then name · time, text, media as a row of separately rounded tiles (a carousel past two), and
+  // icon actions with counts beside. No thread line: that only joins replies in a chain.
+  if (network === "threads") {
+    return (
+      <div className="mx-auto flex w-full max-w-[520px] gap-3 rounded-lg border bg-card px-4 pt-4 pb-3">
+        <AccountAvatar name={name} size="default" className="size-9" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-[15px] font-semibold">{user}</span>
+            <span className="text-[15px] text-muted-foreground">{when}</span>
+            <EllipsisIcon className="ml-auto size-5 text-muted-foreground" aria-hidden />
+          </div>
+          <p className="text-[15px] leading-snug whitespace-pre-wrap break-words">
+            <Rich text={shown} />
+            {more("more")}
+          </p>
+          {media.length > 0 && (
+            // Every photo, side by side; past two the row scrolls sideways, as in the app (designer 2026-12-07).
+            <div className="mt-1.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+              {media.map((x, i) => (
+                <MediaTile
+                  key={i}
+                  media={x}
+                  className={cn(
+                    "shrink-0 rounded-lg",
+                    media.length === 1 ? "aspect-[4/5] w-3/4" : media.length === 2 ? "aspect-[3/4] w-[calc(50%-3px)]" : "aspect-[3/4] w-[44%]"
+                  )}
+                />
+              ))}
+            </div>
+          )}
+          <div className="mt-1.5 -ml-1.5 flex items-center gap-4 text-sm text-muted-foreground">
+            {(
+              [
+                [HeartIcon, n(m.likes), "Like"],
+                [MessageCircleIcon, n(m.comments), "Reply"],
+                [Repeat2Icon, n(m.shares), "Repost"],
+                [SendIcon, undefined, "Share"],
+              ] as const
+            ).map(([Icon, count, label]) => (
+              <span key={label} className="flex items-center gap-1 p-1.5">
+                <Icon className="size-5 text-foreground" aria-label={label} />
+                {count}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Pinterest: the pin opened, as people meet it from the grid: tall rounded image, the action row with the red Save,
+  // who posted it, the title, then the description (the grid alone would hide what Saella wrote).
+  if (network === "pinterest") {
+    const [title = "", ...rest] = text.split("\n");
+    const desc = rest.join("\n").trim();
+    return (
+      <div className="mx-auto flex w-full max-w-[360px] flex-col gap-3">
+        {media[0] ? <MediaTile media={media[0]} className="aspect-[2/3] w-full rounded-3xl" /> : <EmptyMedia className="aspect-[2/3] w-full rounded-3xl" />}
+        <div className="flex items-center gap-4 px-1">
+          <HeartIcon className="size-6" aria-label="React" />
+          <MessageCircleIcon className="size-6" aria-label="Comment" />
+          <Share2Icon className="size-6" aria-label="Share" />
+          <EllipsisIcon className="size-6" aria-hidden />
+          {/* Pinterest's own red, like the network marks: this is their button, not a Saella action. */}
+          <span className="ml-auto rounded-full px-4 py-2.5 text-sm font-semibold text-primary-foreground dark:text-foreground" style={{ backgroundColor: FILL.pinterest }}>
+            Save
+          </span>
+        </div>
+        <div className="flex items-center gap-2 px-1">
+          <AccountAvatar name={name} size="default" />
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</span>
+          {m.saves !== undefined && <span className="text-xs text-muted-foreground">{n(m.saves)} saves</span>}
+        </div>
+        <div className="flex flex-col gap-1.5 px-1">
+          {title && <span className="text-xl leading-tight font-semibold break-words">{title}</span>}
+          {desc && (
+            <p className="text-sm whitespace-pre-wrap break-words">
+              <Rich text={open ? desc : fold(desc, 160, 3).shown} />
+              {!open && fold(desc, 160, 3).cut && (
+                <>
+                  {"… "}
+                  <Button variant="link" className="h-auto border-0 p-0 align-baseline text-muted-foreground" onClick={() => setOpen(true)}>
+                    more
+                  </Button>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Facebook and LinkedIn: header, text, full-width media, counts, then the labelled action bar.
+  const linkedin = network === "linkedin";
+  const counts = [
+    m.likes !== undefined ? `${n(m.likes)} ${linkedin ? "reactions" : "likes"}` : null,
+    m.comments !== undefined ? `${n(m.comments)} comments` : null,
+    m.shares !== undefined ? `${n(m.shares)} ${linkedin ? "reposts" : "shares"}` : null,
+  ].filter(Boolean);
   return (
-    <div className={cn("mx-auto flex w-full flex-col gap-3 overflow-hidden rounded-lg border bg-card", network === "instagram" || network === "pinterest" ? "max-w-[420px]" : "max-w-[520px]")}>
-      {header}
-      {network !== "instagram" && network !== "pinterest" && <div className="px-4">{body}</div>}
-      {network === "instagram" ? (
-        media[0] && <MediaTile media={media[0]} className="aspect-[4/5] w-full" />
-      ) : network === "pinterest" ? (
-        media[0] && <MediaTile media={media[0]} className="mx-4 aspect-[2/3] rounded-lg" />
-      ) : (
-        <Collage media={media} ratio={network === "threads" ? "aspect-[4/5] rounded-lg" : "aspect-[4/5]"} />
-      )}
-      {(network === "instagram" || network === "pinterest") && <div className="px-4">{body}</div>}
-      {network === "facebook" &&
-        bar([
-          [ThumbsUpIcon, "Like", n(m.likes)],
-          [MessageCircleIcon, "Comment", n(m.comments)],
-          [Share2Icon, "Share", n(m.shares)],
-        ])}
-      {network === "instagram" &&
-        bar([
-          [HeartIcon, "Like", n(m.likes)],
-          [MessageCircleIcon, "Comment", n(m.comments)],
-          [SendIcon, "Send", undefined],
-          [BookmarkIcon, "Save", n(m.saves)],
-        ])}
-      {network === "threads" &&
-        bar([
-          [HeartIcon, "Like", n(m.likes)],
-          [MessageCircleIcon, "Reply", n(m.comments)],
-          [Repeat2Icon, "Repost", n(m.shares)],
-          [SendIcon, "Share", undefined],
-        ])}
-      {network === "linkedin" &&
-        bar([
-          [ThumbsUpIcon, "Like", n(m.likes)],
-          [MessageCircleIcon, "Comment", n(m.comments)],
-          [Repeat2Icon, "Repost", n(m.shares)],
-          [SendIcon, "Send", undefined],
-        ])}
-      {network === "pinterest" && bar([[BookmarkIcon, "Save", n(m.saves)], [Share2Icon, "Share", undefined]])}
+    <div className={cn("mx-auto flex w-full flex-col overflow-hidden rounded-lg border bg-card", linkedin ? "max-w-[555px]" : "max-w-[500px]")}>
+      <div className="flex items-start gap-2.5 px-4 pt-3 pb-2">
+        <AccountAvatar name={name} size="default" className={linkedin ? cn("size-12", kind !== "linkedin_member" && SQUARE_AVATAR) : "size-10"} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[15px] font-semibold">{name}</span>
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            {when} · <EarthIcon className="size-3" aria-label="Public" />
+          </span>
+        </div>
+        <EllipsisIcon className="size-5 text-muted-foreground" aria-hidden />
+        {!linkedin && <XIcon className="size-5 text-muted-foreground" aria-hidden />}
+      </div>
+      <p className={cn("px-4 pb-3 whitespace-pre-wrap break-words", linkedin ? "text-sm" : "text-[15px]")}>
+        <Rich text={shown} />
+        {more(linkedin ? "see more" : "See more")}
+      </p>
+      <Collage media={media} ratio={linkedin ? "aspect-[4/3]" : "aspect-[4/5]"} />
+      {counts.length > 0 && <div className="px-4 pt-2 text-xs text-muted-foreground">{counts.join(" · ")}</div>}
+      <div className="pt-1">
+        {/* Facebook keeps the hairline over its buttons even with no reactions yet; LinkedIn draws it only under the
+            counts (Mobbin, LinkedIn web 2026-12-03). */}
+        <LabelBar
+          divider={!linkedin || counts.length > 0}
+          items={
+            linkedin
+              ? [
+                  [ThumbsUpIcon, "Like"],
+                  [MessageSquareIcon, "Comment"],
+                  [Repeat2Icon, "Repost"],
+                  [SendIcon, "Send"],
+                ]
+              : [
+                  [ThumbsUpIcon, "Like"],
+                  [MessageCircleIcon, "Comment"],
+                  [Share2Icon, "Share"],
+                ]
+          }
+        />
+      </div>
     </div>
   );
 }

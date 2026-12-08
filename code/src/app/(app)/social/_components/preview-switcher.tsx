@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { SOCIAL_NETWORKS, type SocialNetwork } from "@/lib/mock/social";
+import { SUPPORTED_NETWORKS, type SocialNetwork } from "@/lib/mock/social";
 import { cn } from "@/lib/utils";
 import { ListRow } from "@/components/saella/list-row";
 import { NetworkIcon } from "./network-icon";
@@ -28,16 +28,19 @@ export function PreviewSwitcher({
   label,
   className,
   groupByNetwork,
+  initialKey,
 }: {
   items: SwitchItem[];
   label: string;
   className?: string;
+  /** The item shown first (a failed page), instead of the first in the rail. */
+  initialKey?: string;
   /** Rail grouped under a header per network (icon + name + count); rows then show the account's avatar. */
   groupByNetwork?: boolean;
 }) {
   // Grouped: rows in network order, so ← → walk the rail as it reads.
-  const items = groupByNetwork ? SOCIAL_NETWORKS.flatMap((n) => given.filter((i) => i.network === n)) : given;
-  const [active, setActive] = useState(items[0]?.key);
+  const items = groupByNetwork ? SUPPORTED_NETWORKS.flatMap((n) => given.filter((i) => i.network === n)) : given;
+  const [active, setActive] = useState(initialKey ?? items[0]?.key);
   const cur = items.find((i) => i.key === active) ?? items[0];
 
   useEffect(() => {
@@ -66,14 +69,16 @@ export function PreviewSwitcher({
   );
   return (
     // Standing on a page it takes rounded-card (pass className); inside a sheet it stays rounded-lg (DESIGN.md §6).
-    <div className={cn("grid min-h-0 grid-cols-[minmax(0,1fr)_256px] divide-x overflow-hidden rounded-lg border", className)}>
+    // shrink-0: in the post sheet's scrolling body it keeps its full height, so the body scrolls to the end of the
+    // preview (it used to shrink to the sheet and clip the image and actions, designer 2026-12-07).
+    <div className={cn("grid shrink-0 grid-cols-[minmax(0,1fr)_256px] divide-x overflow-hidden rounded-lg border", className)}>
       <div className="flex min-w-0 flex-col gap-4 bg-muted/40 p-6">
         {cur.head}
         <div key={cur.key}>{cur.body}</div>
       </div>
       <nav aria-label={label} className="flex flex-col py-2">
         {groupByNetwork
-          ? SOCIAL_NETWORKS.filter((n) => items.some((i) => i.network === n)).map((n) => {
+          ? SUPPORTED_NETWORKS.filter((n) => items.some((i) => i.network === n)).map((n) => {
               const rows = items.filter((i) => i.network === n);
               return (
                 <section key={n} aria-label={brand(n)} className="flex flex-col pb-1 [&+&]:border-t [&+&]:pt-1">

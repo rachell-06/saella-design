@@ -1,11 +1,18 @@
 // Social posting (live app origin/development 2026-11-05: src/lib/social/*, src/components/social/*; PRD-12
-// https://pgg-prd-lib.vercel.app/docs/saella-prd-social). Fictional Northwind Ceramics accounts, campaigns and posts,
-// enough to show every state the live screens have. Times are UTC ISO strings, shown in workspace time (GMT+7).
-import { CURRENT_USER } from "./constants";
+// https://pgg-prd-lib.vercel.app/docs/saella-prd-social). Fictional Northwind Ceramics accounts, posts and inbox: one
+// realistic week around the mock clock (constants.ts: Tue Oct 27, 10:00 AM GMT+7), with every state the screens show:
+// one post published on 2 of 3 pages, one that failed on its only page (the Instagram that needs reconnecting), two
+// posts waiting for review (LinkedIn page with approval on: one yours, one a teammate's), drafts with and without a time,
+// published posts with numbers, one disconnected account (a second Instagram). Times are UTC ISO strings, shown in GMT+7.
+import { CURRENT_USER, NOW } from "./constants";
 
 /** Every network the live app knows (lib/social/types.ts SOCIAL_NETWORKS), in its display order. */
 export const SOCIAL_NETWORKS = ["facebook", "instagram", "threads", "linkedin", "tiktok", "youtube", "pinterest", "douyin"] as const;
 export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
+/** The networks Saella supports now, in display order: the only ones the UI shows or the agent reads (designer
+ *  2026-12-07). Threads, Pinterest, YouTube and Douyin are hidden; their icons, rules and previews stay, so one of them
+ *  comes back by adding it here. */
+export const SUPPORTED_NETWORKS: readonly SocialNetwork[] = ["facebook", "instagram", "linkedin", "tiktok"];
 
 export type AccountKind =
   | "page"
@@ -18,6 +25,9 @@ export type AccountKind =
   | "pinterest_user"
   | "douyin_user";
 
+/** Weekly posting slots of one account (PRD-12 AC-SOC-S-02): days 1 = Mon … 7 = Sun, times "HH:mm" in its zone. */
+export type QueueSlots = { days: number[]; times: string[] };
+
 /** live = posts go here; paused = switched off in the network settings; lost = the login no longer covers it. */
 export type SocialAccount = {
   id: number;
@@ -29,7 +39,13 @@ export type SocialAccount = {
   status: "active" | "disabled" | "lost";
   canPublish: boolean;
   login: { displayName: string | null; status: "active" | "expired" };
+  /** Posts to this account wait for a teammate's approval (PRD-12 approval_required). */
+  approval?: boolean;
+  slots?: QueueSlots;
 };
+
+/** Every account schedules in the workspace zone for now (PRD-12 keeps a zone per account; the mock has one). */
+export const ACCOUNT_TZ = "Ho Chi Minh City (GMT+7)";
 
 /** Per network: which implementation serves it (null = not available on this deployment) and how many accounts one login brings. */
 export type NetworkInfo = { network: SocialNetwork; route: "direct" | "mock" | null; fanout: "one" | "many"; error: string | null };
@@ -39,24 +55,35 @@ export const NETWORK_INFO: NetworkInfo[] = [
   { network: "instagram", route: "direct", fanout: "one", error: null },
   { network: "threads", route: "direct", fanout: "one", error: null },
   { network: "linkedin", route: "direct", fanout: "many", error: null },
-  // Demo route: the whole flow runs, nothing reaches TikTok (live providers/mock.ts).
-  { network: "tiktok", route: "mock", fanout: "one", error: null },
+  // A supported network (designer 2026-12-07): no "Demo" tag, though the live app still routes it through providers/mock.ts.
+  { network: "tiktok", route: "direct", fanout: "one", error: null },
   // No direct provider yet (live providers/index.ts: "YouTube / Douyin direct: next").
   { network: "youtube", route: null, fanout: "one", error: null },
   { network: "pinterest", route: "direct", fanout: "one", error: null },
-  { network: "douyin", route: null, fanout: "one", error: null },
+  { network: "douyin", route: null, fanout: "one", error: "Douyin only allows sharing, not company posting" },
 ];
 
+/** Networks whose API lets Saella read and answer comments and messages (PRD-12 SOC-FLOW-002). */
+export const INBOX_NETWORKS: SocialNetwork[] = ["facebook", "instagram", "threads", "linkedin"];
+/** Networks that publish at once only: no scheduled posts (PRD-12 EC-SOC-13). */
+export const NO_SCHEDULE: SocialNetwork[] = ["douyin"];
+
+const WEEKDAYS = [1, 2, 3, 4, 5];
+const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
+
 export const socialAccounts: SocialAccount[] = [
-  { id: 11, loginId: 1, network: "facebook", kind: "page", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" } },
-  { id: 12, loginId: 1, network: "facebook", kind: "page", name: "Northwind Studio Café", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" } },
+  { id: 11, loginId: 1, network: "facebook", kind: "page", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: [...WEEKDAYS, 6], times: ["09:00", "19:00"] } },
+  { id: 12, loginId: 1, network: "facebook", kind: "page", name: "Northwind Studio Café", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: EVERY_DAY, times: ["08:00", "15:00"] } },
   { id: 13, loginId: 1, network: "facebook", kind: "page", name: "Northwind Outlet", handle: null, status: "disabled", canPublish: true, login: { displayName: "Linh Tran", status: "active" } },
-  { id: 21, loginId: 2, network: "instagram", kind: "ig_business", name: "Northwind Ceramics", handle: "northwindceramics", status: "active", canPublish: true, login: { displayName: "northwindceramics", status: "active" } },
-  { id: 41, loginId: 4, network: "linkedin", kind: "linkedin_org", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" } },
+  { id: 21, loginId: 2, network: "instagram", kind: "ig_business", name: "Northwind Ceramics", handle: "northwindceramics", status: "active", canPublish: true, login: { displayName: "northwindceramics", status: "active" }, slots: { days: EVERY_DAY, times: ["12:00", "19:00"] } },
+  // Sign-in expired: the one disconnected account, until someone connects this Instagram again.
+  { id: 22, loginId: 3, network: "instagram", kind: "ig_business", name: "Northwind Studio Café", handle: "northwind.cafe", status: "active", canPublish: true, login: { displayName: "northwind.cafe", status: "expired" }, slots: { days: [6], times: ["09:00"] } },
+  // Brand voice matters on LinkedIn: a teammate approves every post first.
+  { id: 41, loginId: 4, network: "linkedin", kind: "linkedin_org", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, approval: true, slots: { days: [2, 3, 4], times: ["09:00"] } },
   { id: 42, loginId: 4, network: "linkedin", kind: "linkedin_member", name: "Linh Tran", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" } },
-  { id: 51, loginId: 5, network: "tiktok", kind: "tiktok_user", name: "Northwind Clay", handle: "northwind.clay", status: "active", canPublish: true, login: { displayName: "Northwind Clay", status: "active" } },
-  // Sign-in expired: the account shows Lost until someone connects Pinterest again.
-  { id: 71, loginId: 7, network: "pinterest", kind: "pinterest_user", name: "Northwind Ceramics", handle: "northwindceramics", status: "active", canPublish: true, login: { displayName: "northwindceramics", status: "expired" } },
+  { id: 43, loginId: 8, network: "linkedin", kind: "linkedin_org", name: "Northwind Careers", handle: null, status: "active", canPublish: true, login: { displayName: "An Vo", status: "active" }, slots: { days: [3], times: ["10:00"] } },
+  { id: 51, loginId: 5, network: "tiktok", kind: "tiktok_user", name: "Northwind Clay", handle: "northwind.clay", status: "active", canPublish: true, login: { displayName: "Northwind Clay", status: "active" }, slots: { days: [1, 4, 6], times: ["18:00"] } },
+  { id: 52, loginId: 9, network: "tiktok", kind: "tiktok_user", name: "Northwind Studio", handle: "northwind.studio", status: "disabled", canPublish: true, login: { displayName: "Northwind Studio", status: "active" } },
 ];
 
 /** How Saella should write for each network (live /api/social/settings). Empty = its usual style. */
@@ -67,8 +94,11 @@ export const networkPrompts: Partial<Record<SocialNetwork, string>> = {
 
 export type SocialMedia = { kind: "image" | "video"; url: string; width?: number; height?: number; durationS?: number };
 
-export type TargetStatus = "queued" | "publishing" | "published" | "failed" | "cancelled";
-export type PostStatus = "draft" | "pending_approval" | "scheduled" | "publishing" | "published" | "partial" | "failed" | "cancelled";
+/** PRD-12 target statuses (draft, queued, publishing, published, failed, removed), plus pending_review for a page whose
+ *  account needs approval, and cancelled. A post's status is derived from its targets (BR-RULE-SOC-03). */
+export type TargetStatus = "draft" | "pending_review" | "queued" | "publishing" | "published" | "failed" | "removed" | "cancelled";
+/** Why a page is not simply live or queued, worded on screen by `issueText` (social/_components/rules.ts). */
+export type TargetIssue = "reconnect" | "no_permission" | "rate_limited" | "pending_network" | "timeout";
 
 /** One account a post goes to, with its own result and newest numbers. */
 export type SocialTarget = {
@@ -76,55 +106,51 @@ export type SocialTarget = {
   accountId: number;
   network: SocialNetwork;
   status: TargetStatus;
+  issue?: TargetIssue | null;
+  /** Sent to the creator's TikTok drafts instead of posted (PRD-12 AC-SOC-P-09/10, BR-RULE-SOC-27): the video only, no
+   *  caption, finished in the TikTok app; never sent again, no numbers. Once there it reads Published · "In TikTok drafts". */
+  tiktokDraft?: boolean;
   bodyOverride?: string | null;
-  deletedAt?: string | null;
-  editedAt?: string | null;
   publishedAt?: string | null;
   permalink: string | null;
-  lastError: string | null;
+  /** null = the network has not reported numbers yet (never shown as 0). A missing key = it doesn't report that one. */
   metrics: Record<string, number> | null;
   metricsAt?: string | null;
 };
 
+/** Approval of the pages that need it (PRD-12 AC-SOC-A-02..04): waiting, or sent back to draft with a note. */
+export type PostReview = { state: "pending" } | { state: "sent_back"; by: string; note: string; at: string };
+
 export type SocialPost = {
   id: number;
-  campaignId: number;
+  /** Optional tag that groups posts (launch, promo, season); designer 2026-12-04, not in PRD-12. */
+  collectionId: number | null;
   title: string | null;
   createdBy: string;
   createdAt: string;
+  /** When it goes or went out; null on a draft without a time. */
   scheduledAt: string | null;
-  archivedAt: string | null;
-  status: PostStatus;
   body: string;
   media: SocialMedia[];
   targets: SocialTarget[];
+  review?: PostReview | null;
 };
 
-export type SocialCampaign = { id: number; name: string; brief: string; updatedAt: string };
+export type SocialCollection = { id: number; name: string };
 
-export const socialCampaigns: SocialCampaign[] = [
-  {
-    id: 1,
-    name: "Autumn glaze collection",
-    brief:
-      "Launch of the hand-glazed autumn range: 12 pieces in rust, moss and oat. For home cooks and café owners in Ho Chi Minh City and Singapore. Key message: small-batch, food-safe, dishwasher-safe. Offer: 15% off the first order until Nov 30 with code AUTUMN15. Link: northwind-ceramics.com/autumn",
-    updatedAt: "2026-10-24T08:10:00Z",
-  },
-  {
-    id: 2,
-    name: "Café partner program",
-    brief: "Wholesale tableware for cafés and boutique hotels: volume pricing from 50 pieces, custom glaze colours, 3-week lead time. Goal: partner enquiries through the contact form.",
-    updatedAt: "2026-10-26T02:30:00Z",
-  },
-  { id: 3, name: "Holiday gift sets", brief: "", updatedAt: "2026-10-26T09:00:00Z" },
+export const socialCollections: SocialCollection[] = [
+  { id: 1, name: "Autumn glaze collection" },
+  { id: 2, name: "Café partner program" },
+  { id: 3, name: "Holiday gift sets" },
 ];
 
-const LINK = (n: SocialNetwork, id: string) => `https://www.${n === "tiktok" ? "tiktok" : n}.com/northwind/${id}`;
-const PHOTO = (k: number): SocialMedia => ({ kind: "image", url: `mock:photo-${k}`, width: 1080, height: 1350 });
-const VIDEO: SocialMedia = { kind: "video", url: "mock:video-1", width: 1080, height: 1920, durationS: 42 };
+/** A local day and time in workspace time (GMT+7) as a UTC ISO string. */
+export const localIso = (day: string, hm: string) => new Date(`${day}T${hm}:00+07:00`).toISOString();
 
-const AUTUMN_BODY =
-  "Our autumn glazes are here 🍂 Rust, moss and oat, each piece dipped by hand in our Thu Duc studio.\n\nFood-safe, dishwasher-safe, made in small batches. Take 15% off your first order with AUTUMN15 until Nov 30.\n\nnorthwind-ceramics.com/autumn #handmade #ceramics #tableware";
+const LINK = (n: SocialNetwork, id: number) => `https://www.${n}.com/northwind/${id}`;
+const PHOTO = (k: number): SocialMedia => ({ kind: "image", url: `mock:photo-${k}`, width: 1080, height: 1350 });
+const VIDEO = (k: number): SocialMedia => ({ kind: "video", url: `mock:video-${k}`, width: 1080, height: 1920, durationS: 42 });
+const NUMBERS_AT = "2026-10-27T02:40:00Z";
 
 const live = (id: number, accountId: number, network: SocialNetwork, at: string, metrics: Record<string, number> | null, extra: Partial<SocialTarget> = {}): SocialTarget => ({
   id,
@@ -132,202 +158,413 @@ const live = (id: number, accountId: number, network: SocialNetwork, at: string,
   network,
   status: "published",
   publishedAt: at,
-  permalink: LINK(network, String(id)),
-  lastError: null,
+  permalink: LINK(network, id),
   metrics,
-  metricsAt: "2026-10-27T02:40:00Z",
+  metricsAt: metrics ? NUMBERS_AT : null,
   ...extra,
 });
-const queued = (id: number, accountId: number, network: SocialNetwork): SocialTarget => ({ id, accountId, network, status: "queued", permalink: null, lastError: null, metrics: null });
+const queued = (id: number, accountId: number, network: SocialNetwork, extra: Partial<SocialTarget> = {}): SocialTarget => ({
+  id,
+  accountId,
+  network,
+  status: "queued",
+  permalink: null,
+  metrics: null,
+  ...extra,
+});
+const draft = (id: number, accountId: number, network: SocialNetwork): SocialTarget => ({ id, accountId, network, status: "draft", permalink: null, metrics: null });
+
+const MINH = "minh@northwind-ceramics.com";
 
 export const socialPosts: SocialPost[] = [
+  // ── Published, last week
   {
-    id: 101,
-    campaignId: 1,
-    title: "Autumn range launch",
+    id: 100,
+    collectionId: 2,
+    title: "Partner pricing announcement",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-21T08:00:00Z",
+    scheduledAt: localIso("2026-10-22", "09:00"),
+    body: "Opening a café or refreshing a hotel breakfast room? Northwind now offers partner pricing from 50 pieces, custom glaze colours and a 3-week lead time.",
+    media: [PHOTO(8)],
+    targets: [
+      live(1001, 41, "linkedin", localIso("2026-10-22", "09:01"), { impressions: 2210, likes: 57, comments: 6, shares: 4 }),
+      live(1002, 43, "linkedin", localIso("2026-10-22", "09:01"), { impressions: 640, likes: 18, comments: 1, shares: 0 }),
+    ],
+  },
+  {
+    id: 190,
+    collectionId: 1,
+    title: "Kiln teaser",
     createdBy: CURRENT_USER,
     createdAt: "2026-10-20T02:00:00Z",
-    scheduledAt: null,
-    archivedAt: null,
-    status: "published",
-    body: AUTUMN_BODY,
+    scheduledAt: localIso("2026-10-21", "19:00"),
+    body: "Something warm is coming out of the kiln next week.",
+    media: [PHOTO(7)],
+    targets: [
+      // Taken down by Facebook after it went out.
+      { ...live(1901, 11, "facebook", localIso("2026-10-21", "19:01"), null), status: "removed", permalink: null },
+      live(1902, 21, "instagram", localIso("2026-10-21", "19:01"), { views: 3120, likes: 244, comments: 9, saves: 31 }),
+    ],
+  },
+  // ── Published, this week
+  {
+    id: 101,
+    collectionId: 1,
+    title: "Autumn range launch",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-23T02:00:00Z",
+    scheduledAt: localIso("2026-10-26", "09:00"),
+    body: "Our autumn glazes are here 🍂 Rust, moss and oat, each piece dipped by hand in our Thu Duc studio.\n\nFood-safe, dishwasher-safe, made in small batches. Take 15% off your first order with AUTUMN15 until Nov 30.\n\nnorthwind-ceramics.com/autumn #handmade #ceramics #tableware",
     media: [PHOTO(1), PHOTO(2), PHOTO(3)],
     targets: [
-      live(1011, 11, "facebook", "2026-10-20T02:01:00Z", { impressions: 4820, likes: 212, comments: 18, shares: 27 }),
-      live(1012, 12, "facebook", "2026-10-20T02:02:00Z", { impressions: 1310, likes: 64, comments: 5, shares: 3 }),
-      live(1013, 21, "instagram", "2026-10-20T02:01:00Z", { views: 6930, likes: 488, comments: 41, saves: 96 }),
-      live(1014, 41, "linkedin", "2026-10-20T02:01:00Z", { impressions: 2210, likes: 57, comments: 6, shares: 4 }, {
+      live(1011, 11, "facebook", localIso("2026-10-26", "09:01"), { impressions: 4820, likes: 212, comments: 18, shares: 27 }),
+      live(1012, 12, "facebook", localIso("2026-10-26", "09:02"), { impressions: 1310, likes: 64, comments: 5, shares: 3 }),
+      live(1013, 21, "instagram", localIso("2026-10-26", "09:01"), { views: 6930, likes: 488, comments: 41, saves: 96 }),
+      live(1014, 41, "linkedin", localIso("2026-10-26", "09:01"), { impressions: 2210, likes: 57, comments: 6, shares: 4 }, {
         bodyOverride:
           "Our autumn range is out: 12 hand-glazed pieces in rust, moss and oat, food-safe and dishwasher-safe.\n\nCafé and hotel buyers: ask about volume pricing from 50 pieces.\n\nnorthwind-ceramics.com/autumn",
-        editedAt: "2026-10-21T03:00:00Z",
       }),
     ],
   },
   {
-    id: 102,
-    campaignId: 1,
-    title: "Moss glaze close-up",
-    createdBy: "minh@northwind-ceramics.com",
-    createdAt: "2026-10-26T07:20:00Z",
-    scheduledAt: "2026-10-29T02:00:00Z",
-    archivedAt: null,
-    status: "scheduled",
-    body: "Moss, up close. Every bowl takes its own green where the glaze pools. Which one would you pick? #handmade #ceramics",
-    media: [PHOTO(4)],
-    targets: [queued(1021, 11, "facebook"), queued(1022, 21, "instagram"), queued(1023, 41, "linkedin")],
-  },
-  {
-    id: 103,
-    campaignId: 1,
-    title: null,
-    createdBy: CURRENT_USER,
-    createdAt: "2026-10-23T04:00:00Z",
-    scheduledAt: null,
-    archivedAt: null,
-    status: "partial",
-    body: "Oat glaze plates, stacked and ready for your table. Shop the set: northwind-ceramics.com/autumn",
-    media: [PHOTO(5)],
-    targets: [
-      live(1031, 11, "facebook", "2026-10-23T04:01:00Z", { impressions: 2140, likes: 96, comments: 7, shares: 9 }),
-      live(1032, 21, "instagram", "2026-10-23T04:01:00Z", { views: 3410, likes: 251, comments: 12, saves: 40 }),
-      { id: 1033, accountId: 71, network: "pinterest", status: "failed", permalink: null, lastError: "Pinterest API: PINNER_DATA_ACCESS required for business accounts", metrics: null },
-    ],
-  },
-  {
     id: 104,
-    campaignId: 1,
+    collectionId: 1,
     title: "Studio tour reel",
     createdBy: CURRENT_USER,
-    createdAt: "2026-10-22T10:00:00Z",
-    scheduledAt: null,
-    archivedAt: null,
-    status: "published",
+    createdAt: "2026-10-24T10:00:00Z",
+    scheduledAt: localIso("2026-10-26", "18:00"),
     body: "From wet clay to your table: 40 seconds inside the Northwind studio. #pottery #behindthescenes",
-    media: [VIDEO],
+    media: [VIDEO(1)],
     targets: [
-      live(1041, 51, "tiktok", "2026-10-22T10:03:00Z", { views: 12840, likes: 1033, comments: 58, shares: 71 }),
-      live(1042, 21, "instagram", "2026-10-22T10:02:00Z", { views: 5120, likes: 402, comments: 22, saves: 61 }),
+      live(1041, 51, "tiktok", localIso("2026-10-26", "18:03"), { views: 12840, likes: 1033, comments: 58, shares: 71 }),
+      live(1042, 21, "instagram", localIso("2026-10-26", "18:02"), { views: 5120, likes: 402, comments: 22, saves: 61 }),
     ],
   },
   {
     id: 105,
-    campaignId: 1,
+    collectionId: 1,
     title: "Rust mugs restock",
-    createdBy: "minh@northwind-ceramics.com",
-    createdAt: "2026-10-21T01:30:00Z",
-    scheduledAt: null,
-    archivedAt: null,
-    status: "published",
+    createdBy: MINH,
+    createdAt: "2026-10-26T09:30:00Z",
+    scheduledAt: localIso("2026-10-27", "08:00"),
     body: "Rust mugs are back in stock. 350 ml, fits a flat white with room for latte art.",
     media: [PHOTO(6)],
-    targets: [live(1051, 11, "facebook", "2026-10-21T01:31:00Z", { impressions: 980, likes: 41, comments: 3, shares: 1 })],
+    targets: [live(1051, 11, "facebook", localIso("2026-10-27", "08:01"), { impressions: 980, likes: 41, comments: 3, shares: 1 })],
   },
   {
-    id: 106,
-    campaignId: 1,
-    title: "Glaze colour poll",
+    id: 103,
+    collectionId: 1,
+    title: null,
     createdBy: CURRENT_USER,
-    createdAt: "2026-10-18T09:00:00Z",
-    scheduledAt: null,
-    archivedAt: null,
-    status: "published",
-    body: "Rust, moss or oat? Tell us your favourite and we'll glaze an extra batch of the winner.",
-    media: [],
-    targets: [live(1061, 41, "linkedin", "2026-10-18T09:01:00Z", { impressions: 1540, likes: 38, comments: 21, shares: 2 })],
-  },
-  {
-    id: 190,
-    campaignId: 1,
-    title: "Teaser (old)",
-    createdBy: CURRENT_USER,
-    createdAt: "2026-10-12T02:00:00Z",
-    scheduledAt: null,
-    archivedAt: "2026-10-19T02:00:00Z",
-    status: "published",
-    body: "Something warm is coming out of the kiln next week.",
-    media: [PHOTO(7)],
-    targets: [live(1901, 11, "facebook", "2026-10-12T02:01:00Z", { impressions: 760, likes: 30, comments: 2, shares: 0 })],
-  },
-  {
-    id: 201,
-    campaignId: 2,
-    title: "Partner pricing announcement",
-    createdBy: CURRENT_USER,
-    createdAt: "2026-10-26T02:00:00Z",
-    scheduledAt: null,
-    archivedAt: null,
-    status: "failed",
-    body: "Opening a café or refreshing a hotel breakfast room? Northwind now offers partner pricing from 50 pieces, custom glaze colours and a 3-week lead time.",
-    media: [PHOTO(8)],
-    targets: [{ id: 2011, accountId: 41, network: "linkedin", status: "failed", permalink: null, lastError: "LinkedIn sign-in expired. Reconnect LinkedIn and retry.", metrics: null }],
-  },
-  {
-    id: 202,
-    campaignId: 2,
-    title: "Partner spotlight: Lantern Café",
-    createdBy: "minh@northwind-ceramics.com",
-    createdAt: "2026-10-27T02:58:00Z",
-    scheduledAt: null,
-    archivedAt: null,
-    status: "publishing",
-    body: "Lantern Café in District 3 serves every flat white in a Northwind moss cup. Thank you for building with us ☕",
-    media: [PHOTO(9)],
+    createdAt: "2026-10-26T04:00:00Z",
+    scheduledAt: localIso("2026-10-27", "09:00"),
+    body: "Oat glaze plates, stacked and ready for your table. Shop the set: northwind-ceramics.com/autumn",
+    media: [PHOTO(5)],
     targets: [
-      { id: 2021, accountId: 11, network: "facebook", status: "publishing", permalink: null, lastError: null, metrics: null },
-      queued(2022, 12, "facebook"),
-      queued(2023, 21, "instagram"),
+      live(1031, 12, "facebook", localIso("2026-10-27", "09:01"), { impressions: 640, likes: 38, comments: 2, shares: 1 }),
+      live(1032, 21, "instagram", localIso("2026-10-27", "09:01"), null),
+      // The one failed page this week: LinkedIn timed out, nothing was posted. Retry sends only this page.
+      { id: 1033, accountId: 42, network: "linkedin", status: "failed", issue: "timeout", permalink: null, metrics: null },
     ],
   },
   {
-    id: 203,
-    campaignId: 2,
-    title: "Trade fair invite",
+    id: 106,
+    collectionId: null,
+    title: "Glaze colour poll",
     createdBy: CURRENT_USER,
-    createdAt: "2026-10-15T03:00:00Z",
-    scheduledAt: "2026-10-20T02:00:00Z",
-    archivedAt: null,
-    status: "cancelled",
-    body: "Meet us at the HCMC Hospitality Expo, booth C14.",
+    createdAt: "2026-10-26T11:00:00Z",
+    scheduledAt: localIso("2026-10-27", "09:30"),
+    body: "Rust, moss or oat? Tell us your favourite and we'll glaze an extra batch of the winner.",
     media: [],
-    targets: [{ id: 2031, accountId: 41, network: "linkedin", status: "cancelled", permalink: null, lastError: null, metrics: null }],
+    targets: [
+      // Accepted by the network, not confirmed yet: no link, no numbers.
+      { ...live(1061, 42, "linkedin", localIso("2026-10-27", "09:31"), null), issue: "pending_network", permalink: null },
+      live(1062, 11, "facebook", localIso("2026-10-27", "09:31"), { impressions: 410, likes: 22, comments: 14 }),
+    ],
+  },
+  {
+    // Failed on its only page: the café's Instagram login expired before it went (PRD-12 EC-SOC-02). Post status
+    // Failed, noted "Instagram needs reconnecting" (BR-RULE-SOC-28).
+    id: 116,
+    collectionId: null,
+    title: "Latte art Sunday",
+    createdBy: MINH,
+    createdAt: "2026-10-25T09:00:00Z",
+    scheduledAt: localIso("2026-10-26", "12:00"),
+    body: "Sunday latte art practice at the studio café: bring a friend, we'll bring the moss cups.",
+    media: [PHOTO(18)],
+    targets: [{ id: 1161, accountId: 22, network: "instagram", status: "failed", issue: "reconnect", permalink: null, metrics: null }],
+  },
+  {
+    // Sent to TikTok drafts, not posted (PRD-12 AC-SOC-P-10): Published, noted "In TikTok drafts"; no link, no numbers.
+    id: 117,
+    collectionId: 1,
+    title: "Trimming a moss bowl",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-24T11:00:00Z",
+    scheduledAt: localIso("2026-10-25", "18:00"),
+    body: "Trimming a moss bowl, start to finish. #pottery #handmade",
+    media: [VIDEO(3)],
+    targets: [{ ...live(1171, 51, "tiktok", localIso("2026-10-25", "18:01"), null), permalink: null, tiktokDraft: true }],
+  },
+  // ── Going out now
+  {
+    // Still going out, but one page already failed (PRD-12 BR-RULE-SOC-28): Failed, noted "1 page failed"; it also sits
+    // under Status Scheduled while its last page waits (held by Facebook's posting limit, so it stays in this state).
+    // Retry sends only the failed page (AC-SOC-P-04).
+    id: 203,
+    collectionId: 2,
+    title: "Café partner open day",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-26T03:00:00Z",
+    scheduledAt: localIso("2026-10-27", "10:00"),
+    body: "Café owners: come by the studio on Saturday, try every glaze on your own espresso, and take a sample cup home.",
+    media: [PHOTO(19)],
+    targets: [
+      live(2031, 11, "facebook", localIso("2026-10-27", "10:00"), null),
+      { id: 2032, accountId: 22, network: "instagram", status: "failed", issue: "reconnect", permalink: null, metrics: null },
+      queued(2033, 12, "facebook", { issue: "rate_limited" }),
+    ],
+  },
+  {
+    id: 202,
+    collectionId: 2,
+    title: "Partner spotlight: Lantern Café",
+    createdBy: MINH,
+    createdAt: "2026-10-26T02:58:00Z",
+    scheduledAt: localIso("2026-10-27", "10:00"),
+    body: "Lantern Café in District 3 serves every flat white in a Northwind moss cup. Thank you for building with us ☕",
+    media: [PHOTO(9)],
+    targets: [
+      { id: 2021, accountId: 11, network: "facebook", status: "publishing", permalink: null, metrics: null },
+      queued(2022, 12, "facebook"),
+      // Instagram's hourly posting limit: it goes on the next try.
+      queued(2023, 21, "instagram", { issue: "rate_limited" }),
+    ],
+  },
+  // ── Scheduled, this week
+  {
+    id: 107,
+    collectionId: null,
+    title: "Afternoon tea set",
+    createdBy: MINH,
+    createdAt: "2026-10-26T07:00:00Z",
+    scheduledAt: localIso("2026-10-27", "15:00"),
+    body: "3 PM and the tea set is warm from the shelf. Four cups, one pot, all in oat glaze.",
+    media: [PHOTO(10)],
+    targets: [queued(1071, 12, "facebook")],
+  },
+  {
+    // Yours, and the LinkedIn page needs approval: Facebook and Instagram go on time, LinkedIn waits for a teammate.
+    id: 102,
+    collectionId: 1,
+    title: "Moss glaze close-up",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-26T07:20:00Z",
+    scheduledAt: localIso("2026-10-28", "09:00"),
+    body: "Moss, up close. Every bowl takes its own green where the glaze pools. Which one would you pick? #handmade #ceramics",
+    media: [PHOTO(4)],
+    targets: [
+      queued(1021, 11, "facebook"),
+      queued(1022, 21, "instagram"),
+      { id: 1023, accountId: 41, network: "linkedin", status: "pending_review", permalink: null, metrics: null },
+    ],
+    review: { state: "pending" },
+  },
+  {
+    // Facebook goes on time; the LinkedIn page needs a teammate's approval first.
+    id: 115,
+    collectionId: 2,
+    title: "Wholesale samples",
+    createdBy: MINH,
+    createdAt: "2026-10-27T01:40:00Z",
+    scheduledAt: localIso("2026-10-28", "14:00"),
+    body: "Running a café or hotel kitchen? Ask for a sample box: one cup, one plate and one bowl in each glaze, sent free to your door.",
+    media: [PHOTO(11)],
+    targets: [queued(1151, 11, "facebook"), { id: 1152, accountId: 41, network: "linkedin", status: "pending_review", permalink: null, metrics: null }],
+    review: { state: "pending" },
+  },
+  {
+    id: 108,
+    collectionId: 2,
+    title: "Become a café partner",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-26T08:00:00Z",
+    scheduledAt: localIso("2026-10-28", "19:00"),
+    body: "Pour into cups made two streets away. Café partners get volume pricing, custom glazes and a 3-week lead time.",
+    media: [PHOTO(12)],
+    targets: [queued(1081, 11, "facebook"), queued(1082, 21, "instagram")],
+  },
+  {
+    id: 109,
+    collectionId: 1,
+    title: "Behind the kiln",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-26T08:10:00Z",
+    scheduledAt: localIso("2026-10-29", "09:00"),
+    body: "1,240 °C for eleven hours. This is where rust turns into rust.",
+    media: [PHOTO(13)],
+    targets: [queued(1091, 21, "instagram"), queued(1092, 11, "facebook")],
+  },
+  {
+    id: 110,
+    collectionId: 1,
+    title: "Glazing in 30 seconds",
+    createdBy: MINH,
+    createdAt: "2026-10-26T08:20:00Z",
+    scheduledAt: localIso("2026-10-29", "18:00"),
+    body: "Dip, wait, lift. Glazing a moss bowl in 30 seconds #ceramics #handmade #pottery",
+    media: [VIDEO(2)],
+    targets: [queued(1101, 51, "tiktok")],
+  },
+  {
+    id: 111,
+    collectionId: null,
+    title: "Saturday wheel workshop",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-26T08:30:00Z",
+    scheduledAt: localIso("2026-10-30", "09:00"),
+    body: "Two seats left for Saturday's wheel workshop. Clay, glaze and tea included. Book at northwind-ceramics.com/workshop",
+    media: [PHOTO(14)],
+    targets: [queued(1111, 11, "facebook"), queued(1112, 12, "facebook"), queued(1113, 21, "instagram")],
+  },
+  {
+    id: 112,
+    collectionId: 3,
+    title: "Halloween mugs",
+    createdBy: MINH,
+    createdAt: "2026-10-26T08:40:00Z",
+    scheduledAt: localIso("2026-10-31", "10:00"),
+    body: "A little spooky, a lot handmade: our pumpkin-glaze mugs are out for Halloween only. 🎃",
+    media: [PHOTO(15)],
+    targets: [queued(1121, 11, "facebook"), queued(1122, 21, "instagram"), queued(1123, 12, "facebook")],
+  },
+  {
+    id: 113,
+    collectionId: 3,
+    title: "Hello November",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-26T08:50:00Z",
+    scheduledAt: localIso("2026-11-01", "09:00"),
+    body: "New month, new gift sets. A first look at what's coming for the holidays.",
+    media: [PHOTO(16)],
+    targets: [queued(1131, 11, "facebook")],
+  },
+  // ── Drafts
+  {
+    id: 120,
+    collectionId: 3,
+    title: "Gift set teaser",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-26T10:00:00Z",
+    scheduledAt: null,
+    body: "Three mugs, one tray, wrapped by hand. Our holiday gift sets land next week.",
+    media: [PHOTO(17)],
+    targets: [draft(1201, 11, "facebook"), draft(1202, 21, "instagram")],
+  },
+  {
+    // Sent back by the reviewer: back to draft with a note for the author.
+    id: 121,
+    collectionId: 2,
+    title: "Partner pricing FAQ",
+    createdBy: CURRENT_USER,
+    createdAt: "2026-10-26T06:00:00Z",
+    scheduledAt: localIso("2026-10-29", "09:00"),
+    body: "Questions we hear from cafés every week: how many pieces, how long, which glazes. Short answers inside.",
+    media: [],
+    targets: [draft(1211, 41, "linkedin")],
+    review: { state: "sent_back", by: "An Vo", note: "Add the minimum order (50 pieces) and the 3-week lead time.", at: "2026-10-27T01:15:00Z" },
+  },
+  {
+    id: 122,
+    collectionId: null,
+    title: null,
+    createdBy: MINH,
+    createdAt: "2026-10-27T02:20:00Z",
+    scheduledAt: null,
+    body: "How to care for handmade glaze: warm water, soft sponge, and never straight from the freezer to the oven.",
+    media: [],
+    targets: [draft(1221, 11, "facebook"), draft(1222, 42, "linkedin")],
   },
 ];
 
-/** Pictures "Write with Saella" can make (live lib/social/image-models.ts). Credits = twice the cost at $0.10 a credit. */
-export const IMAGE_MODELS = [
-  { id: "google/gemini-nano-banana-2.1", name: "Nano Banana 2.1", maker: "Google", speed: "fast", credits: 1 },
-  { id: "google/gemini-3-pro-image", name: "Nano Banana Pro", maker: "Google", speed: "slow", credits: 3 },
-  { id: "openai/gpt-image-2", name: "GPT Image 2", maker: "OpenAI", speed: "slow", credits: 1 },
-  { id: "bytedance/seedream-5.0-lite", name: "Seedream 5 Lite", maker: "ByteDance", speed: "slow", credits: 1 },
-  { id: "bfl/flux-3-image", name: "Flux 3", maker: "Black Forest Labs", speed: "fast", credits: 1 },
-] as const;
-
-export type TikTokPrivacy = "PUBLIC_TO_EVERYONE" | "MUTUAL_FOLLOW_FRIENDS" | "FOLLOWER_OF_CREATOR" | "SELF_ONLY";
-/** What TikTok's creator_info says about an account right now (live lib/social/tiktok-options.ts). */
-export type TikTokCreator = {
-  nickname: string;
-  username: string;
-  privacyOptions: TikTokPrivacy[];
-  commentDisabled: boolean;
-  duetDisabled: boolean;
-  stitchDisabled: boolean;
-  maxVideoSeconds: number | null;
-  /** Until TikTok's audit passes, posts can only be "Only me". */
-  audited: boolean;
-};
-export const tiktokCreators: Record<number, TikTokCreator> = {
-  51: {
-    nickname: "Northwind Clay",
-    username: "northwind.clay",
-    privacyOptions: ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"],
-    commentDisabled: false,
-    duetDisabled: true,
-    stitchDisabled: false,
-    maxVideoSeconds: 600,
-    audited: false,
-  },
+/** A comment or message on one of the workspace's pages (PRD-12 inbox: kind, account, author, text, received_at;
+ *  live social_inbox_items status open | replied | archived). `fresh`: new since the agent last looked, the set the
+ *  agent's inbox task reads. `asks`: it asks something, so Saella drafts a reply; `spam`: never answered. */
+export type InboxItem = {
+  id: string;
+  kind: "Comment" | "Message";
+  network: SocialNetwork;
+  accountId: number;
+  /** The page as people see it: its name, or @handle on Instagram. */
+  page: string;
+  who: string;
+  /** Relative time as of the mock clock. */
+  ago: string;
+  at: string;
+  text: string;
+  /** The post a comment sits under. */
+  postId?: number;
+  asks: boolean;
+  spam?: boolean;
+  draft?: string;
+  short?: string;
+  fresh?: boolean;
+  status: "open" | "replied" | "done";
+  /** Hidden on the network (Facebook / Instagram comments, Threads replies; PRD-12 AC-SOC-I-11). */
+  hidden?: boolean;
+  assignee?: string | null;
+  /** Every reply sent from Saella, oldest first: the conversation keeps all of them (designer 2026-12-04). */
+  /** `seenAt`: when the customer read it — direct messages only (Messenger/Instagram send read receipts; comments
+   *  have none). */
+  replies?: { text: string; by: string; at: string; seenAt?: string }[];
 };
 
-export const findSocialCampaign = (id: number) => socialCampaigns.find((c) => c.id === id);
-export const findSocialPost = (id: number) => socialPosts.find((p) => p.id === id);
+const NOW_MS = Date.parse(NOW);
+const minutesAgo = (m: number) => new Date(NOW_MS - m * 60_000).toISOString();
+const WINDOW_MS = 86_400_000;
+
+/** A direct message can be answered from Saella only within 24 hours of the customer's last message (PRD-12
+ *  BR-RULE-SOC-09/20). Counted from the customer's message only: our replies, Mark done or Reopen never reopen it. */
+export const replyWindowClosed = (m: Pick<InboxItem, "kind" | "at">, nowMs = NOW_MS) => m.kind === "Message" && nowMs - Date.parse(m.at) > WINDOW_MS;
+/** Waits for an answer from the team: open and not spam. The one definition behind the sidebar badge, the Unanswered
+ *  and Mine tabs (PATTERNS.md 9.7: one number, one source). A message past its window still counts: it is answered in
+ *  the network's app, then marked done. */
+export const needsReply = (m: Pick<InboxItem, "status" | "spam">) => m.status === "open" && !m.spam;
+/** Comments Saella can hide or delete on the network (PRD-12 AC-SOC-I-11): Facebook and Instagram hide and delete;
+ *  Threads hides replies only, no delete; messages and other networks neither. */
+export const moderation = (m: Pick<InboxItem, "kind" | "network">) =>
+  m.kind !== "Comment" ? null : m.network === "facebook" || m.network === "instagram" ? { hide: true, del: true } : m.network === "threads" ? { hide: true, del: false } : null;
+
+export const socialInbox: InboxItem[] = [
+  { id: "i1", kind: "Comment", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Mai Pham", ago: "2 min ago", at: minutesAgo(2), postId: 105, text: "Do the mugs come in a set of 4? Looking for a gift.", asks: true, draft: "Hi Mai, yes: the mugs come as a set of 4 in a gift box. You can order them from our shop page, and we wrap for free.", fresh: true, status: "open" },
+  { id: "i2", kind: "Message", network: "instagram", accountId: 21, page: "@northwindceramics", who: "an.cafe.studio", ago: "5 min ago", at: minutesAgo(5), text: "Hi! We run a small café. Do you do wholesale prices for 50+ cups?", asks: true, draft: "Hi! Yes, we have trade prices from 50 pieces. Could you share your email? We'll send the price list today.", fresh: true, status: "open", assignee: MINH },
+  { id: "i3", kind: "Comment", network: "linkedin", accountId: 41, page: "Northwind Ceramics", who: "Daniel Ho", ago: "12 min ago", at: minutesAgo(12), postId: 101, text: "Are these dishwasher safe? Asking for a hotel restaurant.", asks: true, draft: "Thanks Daniel. Yes, every piece is dishwasher and microwave safe. Happy to send samples for your restaurant.", fresh: true, status: "open" },
+  { id: "i4", kind: "Comment", network: "facebook", accountId: 12, page: "Northwind Studio Café", who: "Thu Nguyen", ago: "18 min ago", at: minutesAgo(18), postId: 103, text: "Love the glaze colour! Will you have it in the shop this weekend?", asks: true, draft: "Thank you, Thu! Yes, the new glaze will be in the studio shop from Saturday morning.", fresh: true, status: "open" },
+  { id: "i5", kind: "Comment", network: "instagram", accountId: 21, page: "@northwindceramics", who: "lan.home.saigon", ago: "25 min ago", at: minutesAgo(25), postId: 101, text: "How long does shipping to Hanoi take?", asks: true, draft: "Hi Lan! Orders to Hanoi arrive in 2 to 3 days, and shipping is free over 500,000 VND.", short: "Hi Lan! 2 to 3 days to Hanoi.", fresh: true, status: "open" },
+  { id: "i6", kind: "Comment", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Quang Le", ago: "40 min ago", at: minutesAgo(40), postId: 101, text: "Is the 15% code good for the bowls too?", asks: true, draft: "Hi Quang, yes: AUTUMN15 takes 15% off your whole first order, bowls included, until Nov 30.", short: "Hi Quang, yes, bowls included.", fresh: true, status: "open" },
+  { id: "i7", kind: "Comment", network: "facebook", accountId: 12, page: "Northwind Studio Café", who: "Hana Vu", ago: "1 h ago", at: minutesAgo(62), postId: 103, text: "Can I book the Saturday workshop for two?", asks: true, draft: "Hi Hana, yes! Book two seats at northwind.vn/workshop, and we'll have your wheels ready.", short: "Hi Hana, yes: northwind.vn/workshop.", fresh: true, status: "open" },
+  { id: "i8", kind: "Message", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Paolo Reyes", ago: "2 h ago", at: minutesAgo(125), text: "Do you ship to the Philippines?", asks: true, draft: "Hi Paolo, yes, we ship to the Philippines in about a week. Share your city and we'll send the shipping cost.", short: "Hi Paolo, yes, in about a week.", fresh: true, status: "open", assignee: CURRENT_USER },
+  // A direct message past the network's 24-hour reply window (PRD-12 BR-RULE-SOC-09, AC-SOC-I-05).
+  { id: "i9", kind: "Message", network: "instagram", accountId: 21, page: "@northwindceramics", who: "minh.interiors", ago: "Yesterday", at: minutesAgo(27 * 60), text: "Could you quote 200 plates for a restaurant opening?", asks: true, draft: "Hi Minh, thanks for asking. We'll send a quote for 200 plates by tomorrow.", fresh: true, status: "open" },
+  { id: "i10", kind: "Comment", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Thao Dang", ago: "3 h ago", at: minutesAgo(180), postId: 101, text: "So pretty!", asks: false, fresh: true, status: "open" },
+  { id: "i11", kind: "Comment", network: "instagram", accountId: 21, page: "@northwindceramics", who: "duc.makes", ago: "3 h ago", at: minutesAgo(190), postId: 104, text: "Love this glaze.", asks: false, fresh: true, status: "open" },
+  { id: "i12", kind: "Comment", network: "linkedin", accountId: 41, page: "Northwind Ceramics", who: "Siti Rahman", ago: "4 h ago", at: minutesAgo(240), postId: 101, text: "Great work, team.", asks: false, fresh: true, status: "open" },
+  { id: "i13", kind: "Comment", network: "facebook", accountId: 12, page: "Northwind Studio Café", who: "Arif Tan", ago: "5 h ago", at: minutesAgo(300), postId: 103, text: "Best latte cups in town.", asks: false, fresh: true, status: "open" },
+  { id: "i14", kind: "Comment", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Win Big Now", ago: "5 h ago", at: minutesAgo(310), postId: 101, text: "Earn $500 a day from home, DM me!!!", asks: false, spam: true, fresh: true, status: "open" },
+  { id: "i15", kind: "Comment", network: "instagram", accountId: 21, page: "@northwindceramics", who: "followers.boost.24", ago: "6 h ago", at: minutesAgo(360), postId: 104, text: "Get 10k followers today, link in bio", asks: false, spam: true, fresh: true, status: "open" },
+  // Older, already handled: the Inbox shows them under the open ones.
+  { id: "i16", kind: "Comment", network: "facebook", accountId: 11, page: "Northwind Ceramics", who: "Grace Lim", ago: "Yesterday", at: minutesAgo(20 * 60), postId: 101, text: "What's the lead time for 60 mugs?", asks: true, status: "replied", replies: [{ text: "Hi Grace, about 3 weeks for 60 mugs. We'll message you the details.", by: MINH, at: minutesAgo(19 * 60) }] },
+  { id: "i17", kind: "Comment", network: "linkedin", accountId: 43, page: "Northwind Careers", who: "Rahul Mehta", ago: "Yesterday", at: minutesAgo(22 * 60), text: "Are you hiring glaze technicians this year?", asks: true, draft: "Hi Rahul, not right now, but we post every opening on this page first. Thanks for asking!", status: "open", assignee: CURRENT_USER },
+  { id: "i18", kind: "Comment", network: "instagram", accountId: 21, page: "@northwindceramics", who: "kiln.and.co", ago: "2 d ago", at: minutesAgo(48 * 60), text: "Love the oat plates. Do you do custom logos?", asks: true, status: "done" },
+];
+
+/** Answers the team reuses (Buffer "Saved replies", Competitor.md B9). */
+export const savedReplies = [
+  { id: "s1", title: "Shipping times", text: "Orders in Vietnam arrive in 2 to 3 days, and shipping is free over 500,000 VND." },
+  { id: "s2", title: "Wholesale prices", text: "Thanks for asking! Trade prices start at 50 pieces. Share your email and we'll send the price list today." },
+  { id: "s3", title: "Thank you", text: "Thank you so much! That means a lot to the studio." },
+];
+
 export const findSocialAccount = (id: number) => socialAccounts.find((a) => a.id === id);

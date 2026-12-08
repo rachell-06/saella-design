@@ -695,7 +695,7 @@ function Editor({ id }: { id: string }) {
                   {viewToggle}
                     {/* A dropdown, not two buttons: the kind is set once. Switching still asks first (the AlertDialog below). */}
                     <Select value={doc.kind} onValueChange={(v) => v !== doc.kind && setPendingKind(v as TemplateKind)} disabled={readOnly}>
-                      <Hint label="Letter: an email you write. Design: a poster built from blocks.">
+                      <Hint label="Letter: you write it. Design: built from blocks.">
                         <SelectTrigger size="sm" aria-label="Template kind" className="min-w-28">
                           <SelectValue />
                         </SelectTrigger>

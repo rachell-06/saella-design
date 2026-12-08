@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 
-// Posts are written inside a campaign (Social → campaign → New post), as in the live app, where /social/compose is
-// kept only so an old bookmark lands somewhere useful.
+// An old bookmark (live /dashboard/social/compose) lands on New post.
 export default function SocialComposeRedirect() {
-  redirect("/social");
+  redirect("/social/new");
 }

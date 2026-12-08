@@ -10,11 +10,13 @@ import { closeAgentDetail, closeAgentDock, useDockPrefill } from "@/lib/mock/age
 import { cn } from "@/lib/utils";
 import { useAgentRun } from "./agent-run-provider";
 import { ChatSwitcher } from "./chat-switcher";
+import { GUIDE_CHAT } from "./guide";
+import { GuideThread } from "./guide-thread";
 import { HistoryMenu, PastThread } from "./history-menu";
 import { pastChat } from "./past-chats";
 import { StartView } from "./start-view";
 import { AGENT_MENUS } from "./prompt-menus";
-import { PLAN_HINT, running, waitingOk } from "./run-model";
+import { composerHint, running } from "./run-model";
 import { COLUMN, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
 
 // The /agent agent minimised, docked on the right of every other page (Apollo's AI Assistant). It is the app's one
@@ -90,6 +92,8 @@ export function AgentDock({
       </header>
       {past ? (
         <PastThread key={run.viewing} run={run} column={expanded ? COLUMN : DOCK_COLUMN} />
+      ) : run.viewing === GUIDE_CHAT ? (
+        <GuideThread run={run} column={expanded ? COLUMN : DOCK_COLUMN} footerClassName="pb-2" />
       ) : hasRun ? (
         // The composer floats over the thread's bottom, as on /agent (ThreadView `footer`).
         <ThreadView
@@ -103,7 +107,7 @@ export function AgentDock({
               onSend={(t) => run.handleText(t)}
               stoppable={running(run.s)}
               onStop={run.stop}
-              placeholder={run.s.step === "plan" && !run.s.work ? PLAN_HINT : run.s.ask || waitingOk(run.s) ? "Or tell me what you want…" : run.s.leads?.awaiting ? "Type your answer" : "Ask anything"}
+              placeholder={composerHint(run.s)}
             />
           }
         />

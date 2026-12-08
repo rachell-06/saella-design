@@ -25,14 +25,14 @@
 // Send volume fail and the boards pass 15s on the first try, Retry then works.
 // Saella over the live app: the paused alert, Template view rates pooled over all templates.
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDownIcon, ChevronUpIcon, CircleAlertIcon, CirclePauseIcon, InboxIcon, PlusIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
 import { type Campaign, TODAY } from "@/lib/mock/campaigns";
 import { isArchived } from "@/lib/mock/campaign-store";
 import { addCampaign, useCampaignStore, useCurrentCampaigns } from "@/lib/mock/created-campaigns";
-import { WORKSPACE, senders } from "@/lib/mock/workspace";
+import { senders } from "@/lib/mock/workspace";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { NewCampaignDialog, starterHref } from "@/components/features/new-campaign-dialog";
@@ -77,8 +77,8 @@ import {
 import { BOARD_COLUMNS, BoardSkeleton } from "./overview-skeletons";
 import { PeriodPicker } from "@/components/saella/period-picker";
 import { DEFAULT_SERIES, SERIES, SendTrend, SeriesPicker, type SeriesKey } from "./send-trend";
-import { STEPS, SetupGuide, type SetupStepKey } from "./setup-guide";
-import { setupActions, useSetupDone } from "@/lib/mock/setup-progress";
+import { SetupGuide, type SetupStepKey } from "./setup-guide";
+import { REQUIRED_STEPS, setupActions, useSetupDone } from "@/lib/mock/setup-progress";
 
 const VIEWS = [
   { value: "campaign", label: "Campaign" },
@@ -115,10 +115,10 @@ function withBouncePreview(rows: DomainRow[]): DomainRow[] {
   });
 }
 
-// Which Get started steps the workspace already has, per preview state; none for ?state=new and for the first load
-// after onboarding (?tour=1). Undefined: the shared progress decides (all six, unless the workspace is fresh).
-function baseSteps(state: string | null, tour: boolean): Set<SetupStepKey> | undefined {
-  if (state === "new" || tour) return new Set();
+// Which Get started steps the workspace already has, per preview state; none for ?state=new. Undefined: the shared
+// progress decides (all six, unless the workspace is fresh after onboarding).
+function baseSteps(state: string | null): Set<SetupStepKey> | undefined {
+  if (state === "new") return new Set();
   if (state === "empty") return new Set(["company", "data", "campaign", "template", "domain"]);
   return undefined;
 }
@@ -164,21 +164,12 @@ export function OverviewScreen() {
 
   // Gate (live app metrics/page.tsx): done by data or ticked by hand. Progress and ticks are shared with the agent's
   // guided start (lib/mock/setup-progress.ts), so a tick here moves the guide on.
-  const tour = params.get("tour") === "1";
-  const base = useMemo(() => baseSteps(state, tour), [state, tour]);
+  const base = useMemo(() => baseSteps(state), [state]);
   const { proven, marked, done } = useSetupDone(base);
   const [creating, setCreating] = useState(false);
-  const gated = STEPS.some((s) => !done.has(s.key));
+  // The optional Social step never holds the numbers back.
+  const gated = REQUIRED_STEPS.some((s) => !done.has(s.key));
   const neverSent = state === "new" || state === "empty";
-
-  // First load after onboarding (live AgentTourProvider ?tour=1, AC-ONB-W-02): offer the guided start once, in the
-  // agent window (guided-start.tsx), and drop the flag from the URL so a reload does not count as a new start.
-  useEffect(() => {
-    if (!tour) return;
-    setupActions.offer();
-    setParam({ tour: null });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the flag is in the URL
-  }, [tour]);
 
   const span = useMemo(() => resolveSpan(windowKey, from, to), [windowKey, from, to]);
   // The Sender view is always the whole workspace (designer 2026-12-01): a sender's health is counted over every
@@ -243,7 +234,6 @@ export function OverviewScreen() {
       <>
         <PageHeader title="Overview" description="Your email performance at a glance." />
         <SetupGuide
-          workspace={WORKSPACE.company}
           proven={proven}
           marked={marked}
           onMark={setupActions.mark}

@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { PastTask } from "@/lib/mock/agent-run";
+import { useSetupProgress } from "@/lib/mock/setup-progress";
 import { TODAY } from "@/lib/mock/constants";
 import { cn } from "@/lib/utils";
+import { GUIDE_CHAT, GUIDE_TITLE } from "./guide";
 import { RECENT_CHATS, pastChat, pastTask } from "./past-chats";
 import { type RunState, needsYou, threadTitle } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
@@ -52,6 +54,7 @@ const pastRow = (t: PastTask, open: boolean): Row => {
 
 /** The open chat's title: the past chat being read, else the live run's. */
 export function chatTitle(run: AgentRun): string | undefined {
+  if (run.viewing === GUIDE_CHAT) return GUIDE_TITLE;
   if (run.viewing) return pastTask(run.viewing)?.title;
   return threadTitle(run.s) ?? (run.s.mode === "run" ? "New task" : undefined);
 }
@@ -79,7 +82,7 @@ export function ChatSwitcher({
   const pick = (id: string) => {
     setOpen(false);
     if (!id) return run.back();
-    if (pastChat(id)) return run.view(id);
+    if (id === GUIDE_CHAT || pastChat(id)) return run.view(id);
     toast("Not in this preview.");
   };
   return (
@@ -114,9 +117,25 @@ function ChatList({ run, onPick, onAllChats }: { run: AgentRun; onPick: (id: str
   // When the list opened: the live chat's time if its run hasn't stamped a start yet.
   const [openedAt] = useState(() => Date.now());
   const [query, setQuery] = useState("");
+  // Getting started (guide.ts), once offered: a chat of today's.
+  const guide = useSetupProgress().log;
+  const guideSaid = guide.findLast((l) => l.t === "say");
   const all: Row[] = [
     ...(s.mode === "run"
       ? [{ id: "", title: threadTitle(s) ?? "New task", preview: lastSay(s), time: timeLabel(s.startedAt || openedAt), age: 0, dot: needsYou(s), open: !run.viewing }]
+      : []),
+    ...(guide.length
+      ? [
+          {
+            id: GUIDE_CHAT,
+            title: GUIDE_TITLE,
+            preview: guideSaid?.t === "say" ? guideSaid.text : undefined,
+            time: timeLabel(guide[0].at),
+            age: 0,
+            dot: false,
+            open: run.viewing === GUIDE_CHAT,
+          },
+        ]
       : []),
     ...RECENT_CHATS.map((t) => pastRow(t, run.viewing === t.id)).sort((a, b) => a.age - b.age),
   ];

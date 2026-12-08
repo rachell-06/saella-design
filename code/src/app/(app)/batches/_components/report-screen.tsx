@@ -197,10 +197,14 @@ export function ReportScreen({ id }: { id: string }) {
   const unsent = draft || batch.sent === 0;
   const fileBase = `batch-${batchCode(batch).slice(1)}`;
   // Batches only send now (decisions.md "Gửi batch": Save draft + Send now); timing lives on schedules.
+  // The time is one of the facts in the strip (designer 2026-12-07: it sat alone under the title, the rest in the cards).
   const when = batch.sentAt
-    ? // Still going out (or held by a pause): it started then, it isn't "sent" yet.
-      `${batch.status === "sending" || batch.status === "paused" ? "Started" : "Sent"} ${formatDateTime(batch.sentAt)} ${WORKSPACE_TZ_LABEL}`
-    : `Created ${formatDate(batch.createdOn, true)}`;
+    ? {
+        // Still going out (or held by a pause): it started then, it isn't "sent" yet.
+        label: batch.status === "sending" || batch.status === "paused" ? "Started" : "Sent",
+        value: `${formatDateTime(batch.sentAt)} ${WORKSPACE_TZ_LABEL}`,
+      }
+    : { label: "Created", value: formatDate(batch.createdOn, true) };
 
   return (
     <>
@@ -236,14 +240,14 @@ without them (seed data, or after a reload) starts at Recipients. */}
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           {/* Only the workspace auto-pause stops a batch (BR-RULE-EC-18/19), so a paused batch says so. */}
           <StatusBadge status={batch.status} label={batch.status === "paused" ? "Auto-paused" : undefined} />
-          <span>{when}</span>
         </div>
       </PageHeader>
 
       {/* What was sent, to whom and from whom. Columns sized to their content; when the row is full, short items keep
           their width and only the long ones truncate (grid shares the rest equally up to each item's max-content). The
           row never wraps, so no divider can start a row: long values truncate with a tooltip instead. */}
-      <dl className="grid grid-cols-[repeat(6,minmax(0,max-content))] divide-x divide-border rounded-card border bg-card px-4 py-3 text-sm">
+      <dl className="grid grid-cols-[repeat(7,minmax(0,max-content))] divide-x divide-border rounded-card border bg-card px-4 py-3 text-sm">
+        <Meta label={when.label} value={when.value} />
         <Meta label="Template" value={tpl?.template.name ?? "Deleted template"} href={tpl ? `/templates/${tpl.template.id}` : undefined} />
         <Meta label="Subject" value={SUBJECTS[batch.templateId] ?? "–"}>
           <SubjectText subject={SUBJECTS[batch.templateId] ?? "–"} />
@@ -309,6 +313,11 @@ without them (seed data, or after a reload) starts at Recipients. */}
 }
 
 // The full value in a tooltip, since long ones truncate (shadcn Tooltip, not a native title).
+// The strip is context for the numbers below, which are what the user reads this tab for (the rates, the reply rate
+// first). Its links stay ink with a faint underline, so the orange is left to the active tab (designer 2026-12-07:
+// Template, Sent to and Recipients were three orange words in one row).
+const QUIET_LINK = "underline decoration-border underline-offset-4 hover:decoration-foreground";
+
 function Meta({ label, value, href, children }: { label: string; value: string; href?: string; children?: React.ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5 px-6 first:pl-0 last:pr-0">
@@ -317,7 +326,7 @@ function Meta({ label, value, href, children }: { label: string; value: string; 
         <TooltipTrigger asChild>
           <dd className="truncate font-medium">
             {href ? (
-              <Link href={href} className="text-primary underline-offset-4 hover:underline">
+              <Link href={href} className={QUIET_LINK}>
                 {value}
               </Link>
             ) : (
@@ -505,7 +514,8 @@ function OverviewTab({
             <CardTitle>Top links</CardTitle>
             <CardDescription>By total clicks</CardDescription>
             <CardAction>
-              <Button variant="link" size="sm" className="px-0" onClick={onOpenClicks}>
+              {/* Quiet like the rate cards' "… delivered →" links beside it. */}
+              <Button variant="link" size="sm" className="px-0 text-muted-foreground hover:text-foreground" onClick={onOpenClicks}>
                 All links
                 <ArrowRightIcon data-icon="inline-end" />
               </Button>
@@ -531,7 +541,8 @@ function OverviewTab({
                       <Progress
                         value={share * 100}
                         aria-label={`${Math.round(share * 100)}% of clicks`}
-                        className="h-1.5 *:data-[slot=progress-indicator]:bg-brand"
+                        // Clicks in the chart's colour for clicks (Opens teal, Clicks gold), not the brand orange.
+                        className="h-1.5 *:data-[slot=progress-indicator]:bg-(--chart-5)"
                       />
                     </li>
                   );
@@ -551,7 +562,7 @@ function OverviewTab({
             More details
           </h2>
           {/* Machine traffic (AC-EC-K-07) is a footnote to every number, not a number to act on. */}
-          <Hint label={`${n(met.botOpens + met.botClicks)} machine opens and clicks are left out of every number.`}>
+          <Hint label={`${n(met.botOpens + met.botClicks)} bot opens and clicks are excluded.`}>
             <Button variant="ghost" size="icon-xs" aria-label="About these numbers" className="text-muted-foreground">
               <InfoIcon />
             </Button>

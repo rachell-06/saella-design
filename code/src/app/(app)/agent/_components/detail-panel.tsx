@@ -24,6 +24,7 @@ import { EmailCell, SequenceSteps, campaignStatus, emailList, headOf } from "./r
 import { SequenceFlow, day1State, followState } from "./sequence-flow";
 import { saveEmailEdit, useEmailEdits } from "./email-edits";
 import { AnswerDetail } from "./page-cards";
+import { TaskDetail } from "./task-detail";
 import { SelectionActions } from "./selection-actions";
 import { type Entry, type RunState, batchRows, n, resultsIn, scopeOf, stats } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
@@ -42,7 +43,8 @@ export function DetailView({ card, run }: { card: AgentDetail; run: AgentRun }) 
     const e = s.feed.find((x): x is Extract<Entry, { t: "pageCard" }> => x.id === id && x.t === "pageCard");
     return e ? <AnswerDetail e={e} /> : null;
   }
-  const pill = headOf(card as Exclude<AgentDetail, `answer:${number}`>, s).title;
+  if (card.startsWith("task:")) return <TaskDetail card={card as `task:${string}`} run={run} />;
+  const pill = headOf(card as Exclude<AgentDetail, `answer:${number}` | `task:${string}`>, s).title;
   if (card === "list") return <ListDetail s={s} pill={pill} />;
   if (card === "emails") return <EmailsDetail s={s} pill={pill} />;
   if (card === "campaign") return <CampaignDetail s={s} pill={pill} />;

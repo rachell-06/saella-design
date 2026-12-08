@@ -1,25 +1,22 @@
 import { Suspense } from "react";
-import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
 import { socialPosts } from "@/lib/mock/social";
-import { PostBuilder } from "../../../../../_components/post-builder";
-
-export const metadata: Metadata = { title: "Edit post · Saella" };
 
 export function generateStaticParams() {
-  return socialPosts.map((p) => ({ id: String(p.campaignId), postId: String(p.id) }));
+  return socialPosts.map((p) => ({ id: String(p.collectionId ?? 0), postId: String(p.id) }));
 }
 
-// Rewrite a post that hasn't gone out, or change the text of a live one where the network allows it
-// (live /dashboard/social/campaigns/[id]/posts/[postId]/edit).
-export default function SocialEditPostPage({ params }: { params: Promise<{ id: string; postId: string }> }) {
+// The old edit route: posts are edited in New post (?edit=).
+export default function SocialEditPostRedirect({ params }: { params: Promise<{ id: string; postId: string }> }) {
   return (
     <Suspense>
-      <Screen params={params} />
+      <Go params={params} />
     </Suspense>
   );
 }
 
-async function Screen({ params }: { params: Promise<{ id: string; postId: string }> }) {
-  const { id, postId } = await params;
-  return <PostBuilder campaignId={Number(id)} postId={Number(postId)} />;
+async function Go({ params }: { params: Promise<{ id: string; postId: string }> }): Promise<React.ReactNode> {
+  const postId = Number((await params).postId);
+  if (!Number.isInteger(postId) || postId <= 0) notFound();
+  redirect(`/social/new?edit=${postId}`);
 }

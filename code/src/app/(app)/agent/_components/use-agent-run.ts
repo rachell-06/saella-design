@@ -8,9 +8,31 @@ import { type CleanFix, applyCleanFixes, rememberUpload } from "@/lib/mock/lead-
 import { quoteUnlock, readUnlocked, unlockCompanies } from "@/lib/mock/unlocks";
 import { AGENT_USER, DEMOS, type Demo, FIRST_REPLY } from "@/lib/mock/agent-run";
 import { closeAgentDetail, openAgentDetail, openAgentDock, setAgentDockAvailable, setAgentStatus, useDockPrefill } from "@/lib/mock/agent-status";
+import { setupActions } from "@/lib/mock/setup-progress";
 import { type Brief, briefGap, briefQuestion, fillFromOption, fillFromText, readBrief, scopeFor } from "./brief";
+import { dataAnswer } from "./guide";
 import { type LeadsContext, type LeadsTask, leadsDescribe, leadsText, runLeadsTask, startLeads as leadsStart } from "./leads-session";
 import { type FollowItem, type PageRef, pageFollow, pageText, startPage } from "./page-answers";
+import type { ChoiceOption } from "./choice-card";
+import { routeTask } from "./tasks";
+import { syncSocialPost } from "./tasks/social";
+import type { SocialDraft } from "./tasks/social-flow";
+import {
+  answerTask as taskAnswer,
+  beginTask,
+  changeTask,
+  goTask,
+  resumeTask,
+  retryItem,
+  startTask,
+  stopTask,
+  taskBusy,
+  taskKey,
+  taskTick,
+  taskTickMs,
+  updateDraft,
+} from "./tasks/engine";
+import type { TaskDraft } from "./tasks/types";
 import {
   type Ask,
   BEAT_MS,
@@ -79,6 +101,26 @@ export function useAgentRunState() {
     // tickKey stands for every counter that moves the timer on.
   }, [tickKey, isRunning, delay]);
 
+  // A task of another type (social, inbox, leads) moves on its own timer: the next step, or the next item.
+  const taskOn = taskBusy(s.task);
+  const tKey = taskKey(s);
+  const tDelay = taskTickMs(s);
+  useEffect(() => {
+    if (!taskOn) return;
+    const t = window.setTimeout(() => setS((cur) => taskTick(cur)), tDelay);
+    return () => window.clearTimeout(t);
+  }, [tKey, taskOn, tDelay]);
+
+  // A social post the agent scheduled or published lands in Posts at once, and follows each page as it goes out.
+  const exec = s.feed.findLast((e) => e.t === "texec");
+  const socialExec = exec?.t === "texec" && exec.snap.kind === "social" ? exec : null;
+  const execKey = socialExec ? `${socialExec.id}:${socialExec.items.map((x) => socialExec.states[x.id]).join()}` : "";
+  useEffect(() => {
+    if (socialExec) syncSocialPost(socialExec.snap as SocialDraft, socialExec.items, socialExec.states);
+    // execKey stands for the entry and each page's state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [execKey]);
+
   // Step 4: the agent's updates come in one after another (the days between them played fast), until one needs the
   // user (a reply) or the batch is wrapped up.
   const reporting = s.mode === "run" && s.step === "report";
@@ -97,6 +139,12 @@ export function useAgentRunState() {
   // A conversation to dock beside other pages.
   const hasRun = s.mode === "run";
   useEffect(() => setAgentDockAvailable(hasRun), [hasRun]);
+  // Companies shown in a chat prove the setup step "Saella shows your data" (AC-ORG-GS-08: a real search, not the chat
+  // opening), on the Overview checklist and in Getting started alike.
+  const showedCompanies = s.feed.some((e) => e.t === "companies");
+  useEffect(() => {
+    if (showedCompanies) setupActions.dataShown();
+  }, [showedCompanies]);
 
   /** Step 1 is read: the search runs (step 2). */
   const find = (st: RunState, brief: Brief): RunState => startWork({ ...st, brief, scope: scopeFor(brief), found: 0, checked: 0 }, "find");
@@ -119,12 +167,39 @@ export function useAgentRunState() {
     return push({ ...st, mode: "run" }, { t: "user", text }, { t: "oos", ...outOfScopeReply(st, rule) });
   };
 
+  /** A new chat from the start page: the task type the sentence asks for (social, inbox, leads), else the outreach job. */
   const start = (text: string) => {
     const cmd = text.trim();
     if (!cmd) return;
     const fresh = freshRun();
     setViewed(null);
-    setS(declined(fresh, cmd) ?? beginJob(fresh, cmd));
+    const kind = routeTask(cmd);
+    setS(declined(fresh, cmd) ?? dataAnswer(fresh, cmd) ?? (kind ? beginTask(fresh, kind, cmd) : beginJob(fresh, cmd)));
+  };
+
+  // ---------- a task of another type (tasks/engine.ts) ----------
+
+  /** The clarifying question's pill, or typed words. */
+  const answerTask = (o: ChoiceOption) => update((cur) => (cur.ask === "task" ? taskAnswer(cur, o) : cur));
+  /** "Start" on the Plan. */
+  const startTaskRun = () => update((cur) => startTask(cur));
+  /** The Review's one button. */
+  const goTaskRun = () => update((cur) => goTask(cur));
+  const retryTask = (entry: number, item: string) => update((cur) => retryItem(cur, entry, item));
+  /** A change made in the Preview modal or by a fix on a step (Add photo). */
+  const updateTask = (f: (d: TaskDraft) => TaskDraft) => update((cur) => updateDraft(cur, f));
+
+  /** Words typed while a task is open: an answer, a change to the card waiting, its OK, or a word while it works. */
+  const taskText = (st: RunState, v: string): RunState => {
+    const t = st.task!;
+    const low = v.toLowerCase();
+    if (st.ask === "task") return taskAnswer(st, v);
+    if (/^(stop|dừng)\b/.test(low) && taskBusy(t)) return stopTask(push(st, { t: "user", text: v }));
+    if (taskBusy(t)) return say(push(st, { t: "user", text: v }), "Give me a moment to finish. Press Stop to stop me.");
+    if (t.phase === "plan") return /^(ok|okay|yes|go|start|looks good|sounds good|do it)\b/.test(low) ? startTask(st, v) : changeTask(st, v);
+    if (t.phase === "review")
+      return /^(publish|schedule|send|merge|go|yes|ok|okay|looks good)\b/.test(low) ? goTask(st, v) : changeTask(st, v);
+    return say(push(st, { t: "user", text: v }), "This one is done. Start a new task with ✎ and tell me what's next.");
   };
 
   /** A row under an out-of-scope answer that starts the sample job. */
@@ -203,6 +278,7 @@ export function useAgentRunState() {
 
   const stop = () =>
     update((cur) => {
+      if (cur.task) return stopTask(cur);
       if (!running(cur)) return cur;
       const text =
         cur.work === "send"
@@ -214,6 +290,7 @@ export function useAgentRunState() {
   /** Continue after a Stop: the live line moves under the "Stopped" message, so it stays at the end of the thread. */
   const resume = () =>
     update((cur) => {
+      if (cur.task) return resumeTask(cur);
       if (!cur.stopped) return cur;
       const i = cur.feed.findLastIndex((e) => e.t === "work");
       const line = cur.feed[i];
@@ -314,6 +391,7 @@ export function useAgentRunState() {
     const v = text.trim();
     if (!v) return;
     if (s.mode === "start") return start(v);
+    if (s.task) return setS(taskText(s, v));
     // The follow-up of step 1: the typed words fill who or where.
     if (s.ask === "brief") return setS(find(answered(s, v, "bubble"), fillFromText(s.brief!, v)));
     // Out of scope at any stop: say so with what Saella can do instead (an open question stays open).
@@ -371,6 +449,11 @@ export function useAgentRunState() {
     newTask,
     handleText,
     startLeads,
+    answerTask,
+    startTask: startTaskRun,
+    goTask: goTaskRun,
+    retryTask,
+    updateTask,
     askPage,
     followPage,
     decideLeadsUnlock,

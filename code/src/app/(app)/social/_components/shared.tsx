@@ -1,13 +1,15 @@
 "use client";
 
-import { EyeIcon, HeartIcon, ImageIcon, MessageCircleIcon, PlayIcon, Repeat2Icon } from "lucide-react";
+import { BookmarkIcon, EyeIcon, HeartIcon, ImageIcon, MessageCircleIcon, MousePointerClickIcon, PlayIcon, Repeat2Icon } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Hint } from "@/components/saella/hint";
+import { KpiStrip, KpiStripItem } from "@/components/saella/kpi-strip";
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/mock/campaigns";
 import { WORKSPACE_TZ_LABEL } from "@/lib/time";
 import { NOW } from "@/lib/mock/constants";
-import type { SocialMedia } from "@/lib/mock/social";
+import type { SocialMedia, SocialNetwork } from "@/lib/mock/social";
+import { NetworkIcon } from "./network-icon";
 
 /** "Oct 20, 9:01 AM GMT+7": every time tied to an action carries the zone (PATTERNS.md §9.8). */
 export const when = (iso: string) => `${formatDateTime(iso)} ${WORKSPACE_TZ_LABEL}`;
@@ -28,9 +30,26 @@ const initials = (name: string) =>
     .join("");
 
 /** Account picture: the page/profile image when there is one, else its initials on a tint derived from the name. */
-export function AccountAvatar({ name, src, size = "sm", className }: { name: string; src?: string | null; size?: "sm" | "default"; className?: string }) {
+/** Square for a LinkedIn company page, like LinkedIn draws company logos (designer 2026-12-04); round for people. */
+export const SQUARE_AVATAR = "rounded-md after:rounded-md *:rounded-md";
+export const isCompanyPage = (kind?: string | null) => kind === "linkedin_org";
+
+export function AccountAvatar({
+  name,
+  src,
+  size = "sm",
+  kind,
+  className,
+}: {
+  name: string;
+  src?: string | null;
+  size?: "sm" | "default";
+  /** The account kind; a LinkedIn company page ("linkedin_org") gets the square shape. */
+  kind?: string | null;
+  className?: string;
+}) {
   return (
-    <Avatar size={size} className={className}>
+    <Avatar size={size} className={cn(isCompanyPage(kind) && SQUARE_AVATAR, className)}>
       {src && <AvatarImage src={src} alt="" />}
       <AvatarFallback className={cn("font-medium text-foreground", tintOf(name))}>{initials(name)}</AvatarFallback>
     </Avatar>
@@ -63,28 +82,91 @@ export function MediaTile({ media, className }: { media: SocialMedia & { preview
   );
 }
 
-/** A post's numbers on one account or one network, as the network reports them. Never added across networks (BR-SOC-04). */
-export function Metrics({ m, className }: { m: Record<string, number> | null | undefined; className?: string }) {
-  if (!m) return null;
-  const parts: [typeof EyeIcon, number | undefined, string][] = [
-    [EyeIcon, m.views ?? m.impressions, m.views !== undefined ? "Views" : "Impressions"],
-    [HeartIcon, m.likes, "Likes"],
-    [MessageCircleIcon, m.comments, "Comments"],
-    [Repeat2Icon, m.shares ?? m.saves, m.shares !== undefined ? "Shares" : "Saves"],
-  ];
+/** The numbers each network reports for a post, in the order Saella shows them (PRD-12 metrics). */
+export const METRIC_KEYS: Record<SocialNetwork, string[]> = {
+  facebook: ["impressions", "likes", "comments", "shares"],
+  instagram: ["views", "likes", "comments", "saves"],
+  threads: ["views", "likes", "comments", "reposts"],
+  linkedin: ["impressions", "likes", "comments", "shares"],
+  tiktok: ["views", "likes", "comments", "shares"],
+  youtube: ["views", "likes", "comments"],
+  pinterest: ["impressions", "saves", "clicks"],
+  douyin: ["views", "likes", "comments", "shares"],
+};
+export const METRIC_LABEL: Record<string, string> = {
+  impressions: "Impressions",
+  views: "Views",
+  likes: "Likes",
+  comments: "Comments",
+  shares: "Shares",
+  saves: "Saves",
+  reposts: "Reposts",
+  clicks: "Clicks",
+};
+const METRIC_ICON: Record<string, typeof EyeIcon> = {
+  impressions: EyeIcon,
+  views: EyeIcon,
+  likes: HeartIcon,
+  comments: MessageCircleIcon,
+  shares: Repeat2Icon,
+  reposts: Repeat2Icon,
+  saves: BookmarkIcon,
+  clicks: MousePointerClickIcon,
+};
+
+/** One number across the pages of one network: their sum only when every page reported it, else null ("—"). Never
+ *  added across networks (PRD-12 AC-SOC-M-03). */
+export function networkValue(targets: { metrics: Record<string, number> | null }[], key: string): number | null {
+  let sum = 0;
+  for (const t of targets) {
+    const v = t.metrics?.[key];
+    if (typeof v !== "number") return null;
+    sum += v;
+  }
+  return targets.length ? sum : null;
+}
+
+const num = (v: number | null) => (v === null ? "—" : v.toLocaleString("en-US"));
+
+/** A network's two key numbers on a list row (reach, likes): icon + number, the name on hover; "—" when not reported.
+ *  Two, not more, so three networks still fit one line beside the post. */
+export function NetworkNumbers({
+  network,
+  targets,
+  className,
+}: {
+  network: SocialNetwork;
+  targets: { metrics: Record<string, number> | null }[];
+  className?: string;
+}) {
   return (
-    <span className={cn("flex items-center gap-3 text-sm text-muted-foreground tabular-nums", className)}>
-      {parts
-        .filter(([, v]) => typeof v === "number")
-        .map(([Icon, v, label]) => (
-          <Hint key={label} label={label}>
-            <span tabIndex={0} className="inline-flex items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <span className={cn("inline-flex items-center gap-2.5 text-sm text-muted-foreground tabular-nums", className)}>
+      <NetworkIcon network={network} size={16} />
+      {METRIC_KEYS[network].slice(0, 2).map((k) => {
+        const Icon = METRIC_ICON[k];
+        const v = networkValue(targets, k);
+        return (
+          <Hint key={k} label={METRIC_LABEL[k]}>
+            <span className="inline-flex items-center gap-1">
               <Icon className="size-3.5" aria-hidden />
-              {(v as number).toLocaleString("en-US")}
-              <span className="sr-only">{label}</span>
+              {num(v)}
+              <span className="sr-only">{METRIC_LABEL[k]}</span>
             </span>
           </Hint>
-        ))}
+        );
+      })}
     </span>
+  );
+}
+
+/** One page's numbers for the post sheet, as the DS KPI strip (one framed strip, hairline dividers): the first thing
+ *  read on a published page (designer 2026-12-04). "—" until the network reports it; never summed across networks. */
+export function MetricList({ network, metrics, className }: { network: SocialNetwork; metrics: Record<string, number> | null; className?: string }) {
+  return (
+    <KpiStrip className={className}>
+      {METRIC_KEYS[network].map((k) => (
+        <KpiStripItem key={k} label={METRIC_LABEL[k]} value={typeof metrics?.[k] === "number" ? num(metrics[k]) : undefined} />
+      ))}
+    </KpiStrip>
   );
 }

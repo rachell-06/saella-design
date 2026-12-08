@@ -185,7 +185,7 @@ export function DecidedBox({
  * `meta` at its right, then `children` (rows, a preview), the actions (the main button solid and first, one outline)
  * and `notes` under them (short of credits). `data-wide` widens the bubble.
  */
-function OkCard({
+export function OkCard({
   label,
   title,
   meta,
@@ -198,7 +198,7 @@ function OkCard({
   meta?: React.ReactNode;
   actions: React.ReactNode;
   notes?: React.ReactNode;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     <section role="group" aria-label={label} data-wide className={BUBBLE_SECTION}>

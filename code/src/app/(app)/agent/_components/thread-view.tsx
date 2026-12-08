@@ -24,10 +24,12 @@ import { cn } from "@/lib/utils";
 import { AGENT_MSG, ChoiceRows, PILL, PILL_ITEM, PILL_LIST, PillCue, SUGGEST_RISE, SystemRow, USER_BUBBLE } from "./choice-card";
 import { briefQuestion } from "./brief";
 import { NextCard, PlanCard, ReviewCard } from "./gate-card";
+import { GuideCard } from "./guide-card";
 import { MailboxCard } from "./issue-cards";
 import { BatchCard, CleanCard, CompaniesCard, LeadsAsk, LeadsUnlockCard, LeadsWhoAsk } from "./leads-cards";
 import { PageCard, PageFollowView } from "./page-cards";
 import { PointsLine, UpdateView } from "./result-cards";
+import { TaskPlanCard, TaskProgress, TaskReviewCard, TaskSteps, TaskThink } from "./thread-parts";
 import { Inline, Rich } from "./rich-text";
 import { AGENT_MENUS } from "./prompt-menus";
 import { type AltRow, type Entry } from "./run-model";
@@ -64,14 +66,14 @@ export const FLOAT_COMPOSER =
 // rhythm: 8px between the blocks of a turn, 24px between turns.
 type Work = Extract<Entry, { t: "work" }>;
 /** The stops that need the user's word, drawn in the bubble of the agent's words that ask for them. */
-const DECISIONS: ReadonlySet<Entry["t"]> = new Set(["plan", "review", "next", "halt"]);
+const DECISIONS: ReadonlySet<Entry["t"]> = new Set(["plan", "review", "next", "halt", "tplan", "treview", "guide"]);
 /** A stop decided and drawn as a system row under the bubble (the mailbox back). A decided Plan, review or next batch
  *  stays in the bubble, collapsed to its box (gate-card DecidedBox). */
 const isRow = (x: Entry) => x.t === "halt" && !!x.fixed;
 /** A stop still waiting for the user's click. */
 const isPending = (x: Entry) => DECISIONS.has(x.t) && !("outcome" in x && x.outcome) && !(x.t === "halt" && x.fixed);
 /** The entries drawn as an agent bubble (the avatar goes under the last one of a group). */
-const hasBubble = (e: Entry) => e.t === "say" || e.t === "oos" || (e.t === "update" && e.tone !== "success");
+const hasBubble = (e: Entry) => e.t === "say" || e.t === "oos" || (e.t === "update" && e.tone !== "success") || (e.t === "guide" && !!e.step);
 
 /**
  * How the feed is drawn, so each agent turn reads words first (designer 2026-12-02): the work line, the agent's bubble,
@@ -150,7 +152,7 @@ export function ThreadView({
           <MessageScrollerContent className={`${column} @container gap-2 [--foreground:var(--foreground-strong)] pt-6 pb-[calc(var(--stack-h)+2rem)]`}>
             {/* A time row opens the conversation, as each later gap of an hour or more has one (Grok Bot, iMessage;
                 designer 2026-12-02): reading back, the start of the chat has a time too. */}
-            {s.job && shown.length > 0 && <SystemRow>{CHAT_START}</SystemRow>}
+            {(s.job || s.task) && shown.length > 0 && <SystemRow>{CHAT_START}</SystemRow>}
             {shown.map((e, i) => {
               const prev = shown[i - 1];
               const mine = e.t === "user" || e.t === "picked";
@@ -206,7 +208,7 @@ export function ThreadView({
  * room, the fade, the ↓ button's place). The scroller only follows its content box, not that padding, so when the
  * thread was at its end (and not held on a just-sent message) it is taken to the new end here.
  */
-function FloatingStack({ className, children }: { className?: string; children: React.ReactNode }) {
+export function FloatingStack({ className, children }: { className?: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const { scrollToEnd } = useMessageScroller();
   useEffect(() => {
@@ -560,7 +562,13 @@ function StopView({ e, run }: { e: Entry; run: AgentRun }) {
   if (e.t === "plan") return <PlanCard s={s} outcome={e.outcome} edit={e.edit} onApprove={() => run.approvePlan()} />;
   if (e.t === "review") return <ReviewCard s={s} batch={e.batch} outcome={e.outcome} onSend={() => run.sendBatch()} onEdit={run.editEmail} />;
   if (e.t === "next") return <NextCard s={s} outcome={e.outcome} onAnswer={(yes) => run.nextBatch(yes)} />;
+  // The Getting started chat's questions (guide-card.tsx).
+  if (e.t === "guide") return <GuideCard e={e} />;
   if (e.t === "halt") return <MailboxCard s={s} fixed={e.fixed} onReconnect={run.reconnect} />;
+  // A task of another type: the shared Plan and Review (thread-parts.tsx).
+  if (e.t === "tplan") return <TaskPlanCard e={e} open={s.task?.phase === "plan"} onStart={run.startTask} />;
+  if (e.t === "treview" && s.task)
+    return <TaskReviewCard e={e} d={e.outcome ? (e.snap ?? s.task.draft) : s.task.draft} open={s.task.phase === "review"} onGo={run.goTask} />;
   return null;
 }
 
@@ -616,11 +624,16 @@ function EntryView({
   if (e.t === "work") body = <WorkLog es={works ?? [e]} s={s} onResume={run.resume} />;
   if (e.t === "update") body = <UpdateView e={e} s={s} onReview={run.reviewReply} onSendReply={() => run.sendReply()} />;
   if (DECISIONS.has(e.t)) body = <StopView e={e} run={run} />;
+  // A Getting started step on its own is the agent's turn: its card in the agent's bubble.
+  if (e.t === "guide" && e.step) body = <div className={AGENT_MSG}>{body}</div>;
   if (e.t === "companies") body = <CompaniesCard e={e} />;
   if (e.t === "batch") body = <BatchCard e={e} />;
   if (e.t === "leadsUnlock") body = <LeadsUnlockCard e={e} onDecide={(yes) => run.decideLeadsUnlock(e.id, yes)} />;
   if (e.t === "clean") body = <CleanCard e={e} onDecide={(kept) => run.decideClean(e.id, kept)} onUndo={() => run.undoClean(e.id)} />;
   if (e.t === "pageCard") body = <PageCard e={e} />;
+  if (e.t === "tthink") body = <TaskThink e={e} onResume={run.resume} />;
+  if (e.t === "tsteps" && s.task) body = <TaskSteps e={e} d={e.snap ?? s.task.draft} onResume={run.resume} update={run.updateTask} />;
+  if (e.t === "texec") body = <TaskProgress e={e} onRetry={(item) => run.retryTask(e.id, item)} />;
   // What comes right after the agent's words (a send stop's buttons, a page answer's follow-ups) is held back until the
   // words have streamed in (useStream: about 4ms a character).
   const said = s.feed.findLast((x) => x.t === "say" && x.id < e.id);
@@ -656,6 +669,8 @@ function AskOptions({ run }: { run: AgentRun }) {
   // A Leads session asks which task, then who to look for (leads-cards.tsx).
   if (s.ask === "leads") return <LeadsAsk run={run} />;
   if (s.ask === "leadsWho") return <LeadsWhoAsk run={run} />;
+  // A task's one clarifying question (a thin ask, tasks/engine.ts).
+  if (s.ask === "task" && s.task?.ask) return <ChoiceRows label="Answers" options={s.task.ask} onPick={run.answerTask} />;
   if (s.ask !== "brief" || !s.brief) return null;
   // Step 1's one follow-up: who or where (brief.ts).
   const q = briefQuestion(s.brief);

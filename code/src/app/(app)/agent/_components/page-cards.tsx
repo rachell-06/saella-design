@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { closeAgentDetail, openAgentDetail } from "@/lib/mock/agent-status";
 import { cn } from "@/lib/utils";
 import { INLINE_TABLE } from "./agent-tables";
-import { AGENT_BUBBLE, PILL, PILL_ITEM, PILL_LIST, PillCue } from "./choice-card";
+import { AGENT_BUBBLE, PILL, PILL_ITEM, PILL_LIST, PillCue, RecommendedTag } from "./choice-card";
 import { DecidedBox, TEXT_LINK } from "./gate-card";
 import { PageLink } from "./leads-cards";
 import { DOC_TABLE, DOC_TABLE_FRAME, DocSection, DocSub, ModalPage, type TocItem } from "./modal-page";
@@ -222,7 +222,8 @@ export function PageFollowView({
             <li key={x.key} className={PILL_ITEM}>
               <PillCue on={e.form === "confirm"} />
               <Button variant="outline" className={PILL} aria-current={e.form === "confirm" || undefined} onClick={() => onPick(x)}>
-                {x.text}
+                <span className="min-w-0">{x.text}</span>
+                {x.recommended && <RecommendedTag />}
               </Button>
             </li>
           ))}

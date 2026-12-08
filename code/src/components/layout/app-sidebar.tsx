@@ -10,6 +10,7 @@ import {
   ChevronsUpDownIcon,
   CreditCardIcon,
   GlobeIcon,
+  InboxIcon,
   LanguagesIcon,
   LockOpenIcon,
   PanelLeftCloseIcon,
@@ -33,7 +34,9 @@ import {
 import { useTheme } from "next-themes";
 import { SaellaMini } from "@/components/saella/saella-mini";
 import { Spinner } from "@/components/ui/spinner";
-import { type LiveAgent, openAgentDock, useAgentDock, useLiveAgents } from "@/lib/mock/agent-status";
+import { needsReply } from "@/lib/mock/social";
+import { useSocial } from "@/lib/mock/social-store";
+import { openAgentDock, useAgentDock, useLiveAgents } from "@/lib/mock/agent-status";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -55,11 +58,9 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Hint } from "@/components/saella/hint";
@@ -119,10 +120,11 @@ const groups: { label?: string; items: NavItem[] }[] = [
   {
     label: "Social",
     items: [
-      // Social posting (live app origin/development: nav.social → /dashboard/social).
-      // Two entries, "Posts" (not "Campaigns", so it doesn't read like the email campaigns above) and Accounts.
-      { href: "/social", label: "Posts", icon: Share2Icon, exact: true, match: ["/social/campaigns"], keywords: ["Social"] },
-      { href: "/social/accounts", label: "Accounts", icon: AtSignIcon, keywords: ["Social accounts", "Connections"] },
+      // Social posting (live app origin/development: nav.social → /dashboard/social). Posts (not "Campaigns", so it
+      // doesn't read like the email campaigns above) · Inbox · Accounts (designer 2026-12-04).
+      { href: "/social", label: "Posts", icon: Share2Icon, exact: true, match: ["/social/new", "/social/campaigns"], keywords: ["Social", "New post", "Collections"] },
+      { href: "/social/inbox", label: "Inbox", icon: InboxIcon, keywords: ["Comments", "Messages", "Replies"] },
+      { href: "/social/accounts", label: "Accounts", icon: AtSignIcon, keywords: ["Social accounts", "Connections", "Posting slots"] },
     ],
   },
 ];
@@ -199,8 +201,11 @@ function useOpenRunDock(current: string) {
 function AgentButton({ current }: { current: string }) {
   const live = useLiveAgents();
   const openDock = useOpenRunDock(current);
-  const working = live.some((a) => a.state === "working");
-  const waiting = !working && live.some((a) => a.state === "needs-you");
+  // One quiet status on the Agent row instead of a list of chats (designer 2026-12-04: the list repeated the Agent
+  // page's Recents and pushed the menu down): an orange count when something needs you, a spinner while working.
+  const needs = live.filter((a) => a.state === "needs-you").length;
+  const running = live.filter((a) => a.state === "working").length;
+  const status = [needs ? `${needs} need${needs === 1 ? "s" : ""} you` : null, running ? `${running} running` : null].filter(Boolean).join(" · ");
   return (
     <SidebarGroup className="pt-0">
       <SidebarMenu>
@@ -208,7 +213,7 @@ function AgentButton({ current }: { current: string }) {
           <SidebarMenuButton
             asChild
             isActive={current === AGENT_ITEM.href}
-            tooltip={working ? "Agent · working" : waiting ? "Agent · needs you" : AGENT_ITEM.label}
+            tooltip={status ? `Agent · ${status}` : AGENT_ITEM.label}
             // A primary outline, no fill, black text (designer 2026-11-28; was a peach fill with primary text), with the
             // landing page CTA's effects: the streak (btn-shine, here in a primary tint so it shows on white) and the label
             // that rolls up on hover, its copy sliding in from below (LP ui/Button.tsx). No fill at rest, on /agent too
@@ -231,42 +236,25 @@ function AgentButton({ current }: { current: string }) {
               </span>
             </Link>
           </SidebarMenuButton>
-          {/* The rows carry the status (the button no longer has its own spinner or dot). */}
-          {live.length > 0 && (
-            <SidebarMenuSub aria-label="Live agents" className="mt-1">
-              {live.map((a) => (
-                <LiveAgentRow key={a.id} agent={a} onClick={a.id === "agent-page" ? openDock : undefined} />
-              ))}
-            </SidebarMenuSub>
+          {(needs > 0 || running > 0) && (
+            <SidebarMenuBadge className="pointer-events-auto">
+              <Hint label={status}>
+                <span tabIndex={0} className="flex items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {needs > 0 ? (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-medium text-primary-foreground tabular-nums">
+                      {needs}
+                    </span>
+                  ) : (
+                    <Spinner className="size-3.5 text-muted-foreground" />
+                  )}
+                  <span className="sr-only">{status}</span>
+                </span>
+              </Hint>
+            </SidebarMenuBadge>
           )}
         </SidebarMenuItem>
       </SidebarMenu>
     </SidebarGroup>
-  );
-}
-
-/** "Email hotels about the new tiles" with a spinner (working) or a dot (needs you); the state is said in words to
- *  screen readers and with the full name on hover. Opens where the agent works. */
-function LiveAgentRow({ agent, onClick }: { agent: LiveAgent; onClick?: (e: React.MouseEvent) => void }) {
-  const state = agent.state === "working" ? "Working" : "Needs you";
-  return (
-    <SidebarMenuSubItem>
-      <SidebarMenuSubButton asChild size="sm" className="text-muted-foreground hover:text-foreground">
-        <Link href={agent.href} onClick={onClick}>
-          {agent.state === "working" ? (
-            <Spinner aria-hidden className="size-3! text-muted-foreground" />
-          ) : (
-            <span aria-hidden className="flex size-3 shrink-0 items-center justify-center">
-              <span className="size-2 rounded-full bg-brand" />
-            </span>
-          )}
-          <span className="min-w-0 flex-1 truncate" title={`${agent.title} · ${state}`}>
-            {agent.title}
-            <span className="sr-only"> · {state}</span>
-          </span>
-        </Link>
-      </SidebarMenuSubButton>
-    </SidebarMenuSubItem>
   );
 }
 
@@ -284,6 +272,10 @@ function NavGroups({ current }: { current: string }) {
 }
 
 function NavItems({ items, current }: { items: NavItem[]; current: string }) {
+  // Social Inbox shows its unanswered count (designer 2026-12-04: moved here from the Posts week line, so it's seen on
+  // every page, next to where it's answered).
+  const { inbox } = useSocial();
+  const counts: Record<string, number> = { "/social/inbox": inbox.filter(needsReply).length };
   return items.map((item) => (
     <SidebarMenuItem key={item.href}>
       <SidebarMenuButton
@@ -301,6 +293,11 @@ function NavItems({ items, current }: { items: NavItem[]; current: string }) {
           <span>{item.label}</span>
         </Link>
       </SidebarMenuButton>
+      {counts[item.href] > 0 && (
+        <SidebarMenuBadge className="text-muted-foreground tabular-nums" aria-label={`${counts[item.href]} unanswered`}>
+          {counts[item.href] > 99 ? "99+" : counts[item.href]}
+        </SidebarMenuBadge>
+      )}
     </SidebarMenuItem>
   ));
 }

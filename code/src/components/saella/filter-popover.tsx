@@ -37,8 +37,11 @@ export function FilterPopover({
   onClearAll,
   disabled = false,
   size = "sm",
+  iconOnly = false,
   children,
 }: {
+  /** Icon-only trigger for narrow panes (e.g. the Inbox list), with a tooltip; the active count stays as a badge. */
+  iconOnly?: boolean;
   /** Active values, shown as a badge on the button. */
   count: number;
   onClearAll: () => void;
@@ -51,17 +54,38 @@ export function FilterPopover({
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size={size} className="font-normal" disabled={disabled}>
-          <ListFilterIcon data-icon="inline-start" />
-          Filter
-          {count > 0 && (
-            <Badge variant="brand" className="tabular-nums">
-              {count}
-            </Badge>
-          )}
-        </Button>
-      </PopoverTrigger>
+      {iconOnly ? (
+        <Hint label="Filter">
+          <PopoverTrigger asChild>
+            <Button
+              variant="outline"
+              size={size === "sm" ? "icon-sm" : "icon"}
+              className="relative shrink-0"
+              aria-label={count ? `Filter, ${count} on` : "Filter"}
+              disabled={disabled}
+            >
+              <ListFilterIcon />
+              {count > 0 && (
+                <Badge variant="brand" className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-1 leading-none tabular-nums">
+                  {count}
+                </Badge>
+              )}
+            </Button>
+          </PopoverTrigger>
+        </Hint>
+      ) : (
+        <PopoverTrigger asChild>
+          <Button variant="outline" size={size} className="font-normal" disabled={disabled}>
+            <ListFilterIcon data-icon="inline-start" />
+            Filter
+            {count > 0 && (
+              <Badge variant="brand" className="tabular-nums">
+                {count}
+              </Badge>
+            )}
+          </Button>
+        </PopoverTrigger>
+      )}
       <PopoverContent align="end" className="flex max-h-(--radix-popover-content-available-height) w-80 flex-col gap-0 p-0">
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-4">{children}</div>
         <Separator />

@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CircleAlertIcon, FileTextIcon, FileUpIcon, SparklesIcon, TrashIcon, UploadIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { COUNTRIES } from "@/lib/mock/constants";
@@ -33,6 +33,8 @@ import {
   initialInstructions,
   normaliseDomain,
 } from "../../_components/data";
+import { setupActions } from "@/lib/mock/setup-progress";
+import { saveCompany, useSavedCompany } from "../../_components/company-store";
 import { useUnsavedGuard } from "../../_components/unsaved-guard";
 
 // Settings → Company: the workspace's profile and the agent's standing instructions on one page. Live app
@@ -101,7 +103,10 @@ function applyDraft(form: Profile, prev: Draft | null, values: Partial<Record<Dr
 const START: Profile = { ...initialCompany, instructions: initialInstructions, timeZone: WORKSPACE_TZ };
 
 export function WorkspaceScreen() {
-  const preview = useSearchParams().get("state") ?? "";
+  const params = useSearchParams();
+  const preview = params.get("state") ?? "";
+  // The agent's website draft, opened from Getting started's "Edit in Settings": in the fields, marked, not saved.
+  const fromAgent = params.get("draft") === "website";
   const [loading, setLoading] = useState(preview === "loading");
   const [loadError, setLoadError] = useState(preview === "error");
   const [saved, setSaved] = useState<Profile>(START);
@@ -125,6 +130,32 @@ export function WorkspaceScreen() {
   const logoFile = useRef<HTMLInputElement>(null);
   const sourceFile = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  // What is saved lives in the company store, shared with the agent (its website draft saves there on Confirm): shown
+  // here, the form too unless it has unsaved edits.
+  const stored = useSavedCompany();
+  const [seenStored, setSeenStored] = useState<typeof stored | null>(null);
+  const [draftSeen, setDraftSeen] = useState(false);
+  let base = form;
+  if (stored !== seenStored) {
+    setSeenStored(stored);
+    const next = { ...saved, ...stored };
+    if (same(form, saved)) setForm((base = next));
+    setSaved(next);
+  }
+  // The agent's draft goes into the fields when it arrives, also with this page already open beside the dock.
+  if (fromAgent !== draftSeen) {
+    setDraftSeen(fromAgent);
+    if (fromAgent) {
+      const r = applyDraft(base, draft, WEBSITE_DRAFT);
+      setForm(r.form);
+      setDraft(r.draft);
+    }
+  }
+  // The draft is in the fields once; a reload starts from what is saved.
+  const router = useRouter();
+  useEffect(() => {
+    if (fromAgent) router.replace("/settings/workspace", { scroll: false });
+  }, [fromAgent, router]);
 
   const dirty = !same(form, saved);
   const over = form.instructions.length - AGENT_INSTRUCTIONS_MAX;
@@ -154,6 +185,9 @@ export function WorkspaceScreen() {
         };
         setForm(clean);
         setSaved(clean);
+        saveCompany(clean);
+        // Getting started's step 1 is proven by saved Company details.
+        setupActions.companySaved();
         setDraft(null);
         toast.success("Company profile saved");
         resolve(true);

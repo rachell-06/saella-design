@@ -86,7 +86,8 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
         }}
       >
         {/* A heading, an All / Unread switch, "New" and "Earlier" groups, and per row an icon in a circle, the title, a
-            two-line body and the time; unread rows carry the weight, an orange time and a dot. */}
+            two-line body and the time. Unread rows carry the weight and the one orange mark, the dot (designer 2026-12-03:
+            too much primary); icons, times and the settings link stay neutral. */}
         <div className="flex flex-col gap-3 px-4 pt-3 pb-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-heading text-lg font-semibold tracking-title">Notifications</h2>
@@ -130,8 +131,8 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
                         <span
                           aria-hidden
                           className={cn(
-                            "grid size-9 shrink-0 place-items-center rounded-full",
-                            n.read ? "bg-muted text-muted-foreground" : "bg-primary-soft text-primary-soft-foreground",
+                            "grid size-9 shrink-0 place-items-center rounded-full border bg-card",
+                            n.read ? "text-subtle-foreground" : "text-foreground",
                           )}
                         >
                           <Icon className="size-4" />
@@ -139,15 +140,8 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className={cn("text-sm text-foreground", !n.read && "font-semibold")}>{n.title}</span>
                           <span className="line-clamp-2 text-sm text-muted-foreground">{n.body}</span>
-                          <span
-                            className={cn(
-                              "text-xs tabular-nums",
-                              // 12px metadata is muted-foreground at the faintest (DESIGN §5).
-                              n.read ? "text-muted-foreground" : "font-medium text-primary-soft-foreground",
-                            )}
-                          >
-                            {ago(n.at)}
-                          </span>
+                          {/* 12px metadata is muted-foreground at the faintest (DESIGN §5). */}
+                          <span className="text-xs text-muted-foreground tabular-nums">{ago(n.at)}</span>
                         </span>
                         {/* Unread is a dot plus weight and the sr-only word, never colour alone. */}
                         {!n.read && <span className="mt-3.5 size-2.5 shrink-0 rounded-full bg-brand" aria-hidden />}
@@ -185,7 +179,7 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
           </div>
         )}
         <div className="border-t px-4 py-2.5">
-          <Button variant="link" size="sm" className="h-auto px-0" asChild>
+          <Button variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground hover:text-foreground" asChild>
             <Link href="/settings/profile#notifications" onClick={() => setOpen(false)}>
               Notification settings
             </Link>

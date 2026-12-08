@@ -8,7 +8,7 @@ import { Separator } from "@/components/ui/separator";
 // Floating bar for the selected rows of a table (PATTERNS 9.1, designer 2026-11-12/13): "N selected | actions | ✕".
 // Place it as a flex child under the table's card, so the card shrinks and its paging row is never covered. The
 // selection's main action may be the page's one solid button; the rest outline. Used by Leads › Find companies and
-// Leads › Self-upload. Social › Posts has its own copy (campaigns-screen.tsx) that can move to this.
+// Leads › Self-upload.
 export function SelectionBar({
   count,
   label,

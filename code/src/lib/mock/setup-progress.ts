@@ -5,34 +5,37 @@ import { useCreatedCampaigns } from "@/lib/mock/created-campaigns";
 
 // Get started: the ONE list of setup steps and where the workspace is in it (PRD Organization AC-ORG-GS-08: the
 // Overview checklist and the agent's guided start read one list; live app components/email/guided-steps.ts +
-// lib/email/guided-progress.ts). The Overview checklist (setup-guide.tsx) and the agent's guided start
-// (features/agent-chat/guided-start.tsx) both read it, so a step ticked on one shows on the other.
+// lib/email/guided-progress.ts). The Overview checklist (setup-guide.tsx) and the agent's Getting started chat
+// (agent/_components/guide.ts) both read it, so a step ticked on one shows on the other.
 //
 // A step is done when the data proves it, or when the user ticked it by hand (live isStepDone). Proof in this mock:
-// - "data": the agent actually ran a company search (agent-chat-provider marks it when a turn returns companies), not
-//   when the chat opens (AC-ORG-GS-08; live readGuidedProgress reads agent_tool_calls list_companies).
+// - "company": Company details saved (Settings › Company's Save, or Confirm on the agent's website draft).
+// - "data": the agent actually showed companies (use-agent-run marks it when a chat gets a companies card), not when
+//   the chat opens (AC-ORG-GS-08; live readGuidedProgress reads agent_tool_calls list_companies).
 // - "campaign": a campaign was created this session.
 // - every step, when the workspace is not fresh (the mock workspace has done all six).
 //
-// Guided start (PRD AC-ORG-GS-01..08, AG-GUIDE-001, decisions.md "Dẫn bắt đầu"): one time per workspace (live
-// guided_start_at). Mock: kept in sessionStorage like the mock sign-in session, so a reload does not offer it again.
+// Getting started (PRD-03 AC-AG-HOME-06, AG-GUIDE-002; Organization AC-ORG-GS-09, EC-ORG-10): a chat of its own,
+// offered once per workspace (live guided_start_at). Mock: the status and the chat's lines (`log`) are kept in
+// sessionStorage like the mock sign-in session, so a reload neither offers it again nor loses the chat.
 // Backend: progress from /api/email/onboarding (readGuidedProgress), ticks in business_companies.guided_steps_done,
-// the one-time stamp in guided_start_at.
+// the one-time stamp in guided_start_at, the chat a thread of kind guide (POST /api/agent/guided-start).
 
-export type SetupStepKey = "company" | "data" | "campaign" | "template" | "domain" | "send";
+export type SetupStepKey = "company" | "data" | "campaign" | "template" | "domain" | "send" | "social";
 
 export type SetupStep = {
   key: SetupStepKey;
   label: string;
   desc: string;
   cta: string;
-  /** What the agent says when it offers the step in the guided start: why it matters, one line. */
-  why: string;
   /** Where the button goes; a step with `prompt` asks the agent instead. */
   href?: string;
   prompt?: string;
   /** Steps a hand tick on this one also ticks (live `implies`). */
   implies?: SetupStepKey[];
+  /** Beyond the PRD's six (designer 2026-12-07): shown after them, never counted in "x / 6", the Overview gate or
+   *  "Setup is done". Hidden with Social (app-sidebar SOCIAL_IN_MENU). */
+  optional?: boolean;
 };
 
 // "Show me" hands a turn to the agent in the live app (SEE_DATA_TURN_KEY): self-contained, so it can be answered with
@@ -45,71 +48,131 @@ export const STEPS: SetupStep[] = [
     label: "Add company details",
     desc: "Your company, target countries and industries.",
     cta: "Add details",
-    why: "I use your countries and industries to find buyers.",
     href: "/settings/workspace",
   },
   {
     key: "data",
-    label: "Saella shows your data",
-    desc: "See the companies matching your countries and industries.",
+    label: "See matching companies",
+    desc: "Companies in your countries and industries.",
     cta: "Show me",
-    why: "See how many companies match before you write anything.",
     prompt: SEE_DATA_TURN,
   },
   {
     key: "campaign",
-    label: "Create the campaign",
-    desc: "One container for the audience, its templates and its sends.",
+    label: "Create a campaign",
+    desc: "It holds your audience, emails and results.",
     cta: "Create campaign",
-    why: "It holds your audience, its emails and their results.",
     href: "/campaigns",
     implies: ["template"],
   },
   {
     key: "template",
-    label: "Design the email",
-    desc: "Write it yourself or let Saella design it, then edit in place.",
+    label: "Design your email",
+    desc: "Write it, or let Saella draft it for you.",
     cta: "Design email",
-    why: "Write it yourself or let me draft it for you to edit.",
     href: "/templates",
   },
   {
     key: "domain",
     label: "Verify domain & sender",
-    desc: "Add the DNS records and confirm the address you send from.",
+    desc: "Confirm the domain and address you send from.",
     cta: "Verify",
-    why: "Mail from your own verified domain reaches inboxes, not spam.",
     href: "/settings/domain",
   },
   {
     key: "send",
     label: "Send your first 50",
-    desc: "Start small: a first batch of about 50 recipients.",
-    cta: "Prepare the send",
-    why: "A small first batch shows how buyers respond. You review it before it goes.",
+    desc: "Start small, with about 50 companies.",
+    cta: "New batch",
     href: "/batches/new",
+  },
+  {
+    // No proof in this mock (the social store seeds connected accounts for every workspace): done is a hand tick.
+    key: "social",
+    label: "Connect your social pages",
+    desc: "Post and reply on your pages from Saella.",
+    cta: "Connect pages",
+    href: "/social/accounts",
+    optional: true,
   },
 ];
 
+/** The steps setup needs: what "x / 6", the progress bar, the Overview gate and "Setup is done" count. */
+export const REQUIRED_STEPS = STEPS.filter((s) => !s.optional);
+/** The steps on show: the optional Social step only while Social is in the app (`social`: SOCIAL_IN_MENU). */
+export const shownSteps = (social: boolean) => STEPS.filter((s) => s.key !== "social" || social);
+
 /**
  * unseen: not offered yet · offered: greeting with the two paths is up · guided: the agent offers steps one at a time ·
- * dismissed: the user took the checklist or closed the offer, the agent stays quiet (EC-ORG-10) · finished: all done.
+ * dismissed: the user took the checklist, the agent stays quiet (EC-ORG-10) · finished: all done.
  */
 export type GuideStatus = "unseen" | "offered" | "guided" | "dismissed" | "finished";
+
+/**
+ * One line of the Getting started chat, as stored (guide-card.tsx draws them): the agent's words, the user's answer,
+ * the greeting's two paths (`ask`), a step offered as a card (`step`), the companies the data step found (`data`).
+ */
+export type GuideLine = { id: number; at: number } & (
+  | { t: "say"; text: string }
+  | { t: "user"; text: string }
+  | { t: "ask" }
+  | { t: "step"; key: SetupStepKey }
+  | { t: "data" }
+  /** "Use my website" (step 1): the agent asks which site, then shows the draft it read from it. */
+  | { t: "site" }
+  | { t: "draft"; site: string }
+  /** Step 4 done here: the first email the agent wrote, to use or open (designer 2026-12-07: no jump to Templates). */
+  | { t: "email" }
+  /** Step 5 here, by one of two paths: `self` (default), the agent walks the user through the records one at a time
+   *  (where they are in it: `dnsAt`); `it`, the records went to `to` by email and the card waits to check them. */
+  | { t: "dns"; via?: "self" | "it"; to?: string }
+  /** Step 6 here: who the first send goes to, from which address, and Send. */
+  | { t: "batch" }
+);
+/** A line before it gets its id and time (distributes over the union). */
+export type NewGuideLine = GuideLine extends infer L ? (L extends GuideLine ? Omit<L, "id" | "at"> : never) : never;
+
+/** Step 1 by the agent from the website: asking which site, reading it, the draft shown, then saved / edited in
+ *  Settings, or the site couldn't be read. */
+export type WebsiteDraft = { site: string; status: "asking" | "reading" | "draft" | "saved" | "edit" | "failed" };
 
 type State = {
   /** The workspace has nothing set up yet (set by the first-run tour from onboarding). */
   fresh: boolean;
   dataShown: boolean;
+  /** Company details saved since: proves step 1. */
+  companySaved: boolean;
+  website: WebsiteDraft | null;
   marked: readonly SetupStepKey[];
   guide: GuideStatus;
   /** Steps the user skipped in the guided start; they stay on the checklist. */
   skipped: readonly SetupStepKey[];
   /** What the agent last said in the guided start, so a step is offered once (not again after a reload). */
   said: string | null;
+  /** The Getting started chat, oldest line first; empty until it is offered. */
+  log: readonly GuideLine[];
+  /** Step 5 done by the user, walked through by the agent: -1 finding where the domain is managed, 0…n-1 the record
+   *  on show, n all added (ready to check). Kept, so a reload or a detour through Send to my IT resumes it. */
+  dnsAt: number;
+  /** false: the user has no website or domain of their own (a free email, "I don't have a website" in /setup). Step 5
+   *  then means sending from Saella's shared address, with no DNS (designer 2026-12-07: onboarding fits every user).
+   *  null: not known, the usual path with DNS. */
+  ownDomain: boolean | null;
 };
 
-const INITIAL: State = { fresh: false, dataShown: false, marked: [], guide: "unseen", skipped: [], said: null };
+const INITIAL: State = {
+  fresh: false,
+  dataShown: false,
+  companySaved: false,
+  website: null,
+  marked: [],
+  guide: "unseen",
+  skipped: [],
+  said: null,
+  log: [],
+  dnsAt: -1,
+  ownDomain: null,
+};
 const KEY = "saella.setupProgress";
 
 function load(): State {
@@ -156,11 +219,12 @@ export function useSetupDone(base?: ReadonlySet<SetupStepKey>) {
   return useMemo(() => {
     const proven = new Set<SetupStepKey>(base ?? (s.fresh ? [] : STEPS.map((x) => x.key)));
     if (s.dataShown) proven.add("data");
+    if (s.companySaved) proven.add("company");
     if (createdCampaign) proven.add("campaign");
     const marked = new Set(s.marked);
     const done = new Set<SetupStepKey>([...proven, ...marked]);
     return { proven, marked, done };
-  }, [base, s.fresh, s.dataShown, s.marked, createdCampaign]);
+  }, [base, s.fresh, s.dataShown, s.companySaved, s.marked, createdCampaign]);
 }
 
 export const setupActions = {
@@ -177,15 +241,18 @@ export const setupActions = {
   dataShown() {
     if (!state.dataShown) set({ dataShown: true });
   },
-  /** First Overview load after onboarding (?tour=1): offer the guided start once (AC-ONB-W-02, AC-ORG-GS-01). */
+  /** Company details saved (Settings › Company, or the agent's website draft confirmed): step 1 is proven. */
+  companySaved() {
+    if (!state.companySaved) set({ companySaved: true });
+  },
+  setWebsite(website: WebsiteDraft | null) {
+    set({ website });
+  },
+  /** First /agent load after onboarding (`?start=1`): offer Getting started once (AC-AG-HOME-06). */
   offer() {
     if (state.guide !== "unseen") return false;
     set({ fresh: true, guide: "offered" });
     return true;
-  },
-  /** The offer was closed without a choice: quiet from here on, the checklist stays (EC-ORG-10). */
-  closeOffer() {
-    if (state.guide === "offered") set({ guide: "dismissed", said: "closed" });
   },
   setGuide(guide: GuideStatus) {
     set({ guide });
@@ -195,6 +262,27 @@ export const setupActions = {
   },
   said(said: string) {
     set({ said });
+  },
+  /** Where the user is in step 5's walk-through (State `dnsAt`). */
+  setDnsAt(dnsAt: number) {
+    set({ dnsAt });
+  },
+  /** /setup finished: Getting started starts over in a clean chat (no earlier greeting or step cards left above), the
+   *  workspace counted as new and the guide on its way (designer 2026-12-07: the chat mixed an old greeting with the
+   *  hand-off). Keeps what the user did (marked steps, company, website, ownDomain). */
+  restartGuide() {
+    set({ fresh: true, guide: "guided", log: [], said: null, skipped: [], dnsAt: -1 });
+  },
+  /** Whether the user has a domain of their own (State `ownDomain`). */
+  setOwnDomain(ownDomain: boolean | null) {
+    set({ ownDomain });
+  },
+  /** Adds lines to the Getting started chat; `said` remembers what the agent offered (once per step). */
+  post(lines: NewGuideLine[], said?: string) {
+    const at = Date.now();
+    let id = state.log.at(-1)?.id ?? 0;
+    const log = [...state.log, ...lines.map((l) => ({ ...l, id: ++id, at }) as GuideLine)];
+    set(said === undefined ? { log } : { log, said });
   },
 };
 

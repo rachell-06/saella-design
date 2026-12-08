@@ -357,7 +357,6 @@ export function RecipientsTab({ batch, fileBase }: { batch: ReportBatch; fileBas
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <span className="text-sm text-subtle-foreground">Sorted by what the reply says. Check before acting on it.</span>
         </div>
       )}
 

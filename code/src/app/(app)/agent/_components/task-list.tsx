@@ -6,11 +6,10 @@ import Link from "next/link";
 import {
   ChevronDownIcon,
   ClockIcon,
-  EllipsisIcon,
   EllipsisVerticalIcon,
-  FolderIcon,
   FolderInputIcon,
   ListFilterIcon,
+  type LucideIcon,
   MessageSquareDotIcon,
   PanelLeftCloseIcon,
   PencilIcon,
@@ -18,6 +17,7 @@ import {
   ScrollTextIcon,
   SearchIcon,
   Share2Icon,
+  SignpostIcon,
   SquarePenIcon,
   Trash2Icon,
   XIcon,
@@ -38,16 +38,20 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
-import { AGENT_INSTRUCTIONS_HREF, CAMPAIGN_NAME, PAST_TASKS, type PastTask, SCHEDULED_TASKS, TASK_TITLE } from "@/lib/mock/agent-run";
+import { AGENT_INSTRUCTIONS_HREF, PAST_TASKS, type PastTask, SCHEDULED_TASKS, TASK_TITLE } from "@/lib/mock/agent-run";
+import { useSetupProgress } from "@/lib/mock/setup-progress";
 import { cn } from "@/lib/utils";
+import { GUIDE_CHAT, GUIDE_TITLE } from "./guide";
 import { pastChat } from "./past-chats";
-import { type RunState, needsYou, running } from "./run-model";
+import { type RunState, needsYou, running, threadKind, threadTitle } from "./run-model";
+import { KIND_ICON } from "./tasks";
 
 // The agent's chats, left of the thread, laid out like Gemini's sidebar (designer 2026-11-27):
-// - top: the agent's face and "Agent", then Search and Hide on the right; no divider under it;
-// - nav rows with an icon: New task, Scheduled (opens in place), Agent instructions;
-// - "Campaigns" (Gemini's notebooks): a folder icon per campaign, opening in place to its chats; "··· All campaigns";
-// - "Chats" (Gemini's "All"), with a filter (all / needs your OK): the open chat first, then every chat, newest first.
+// - top: "Agent", then Hide on the right; no divider under it;
+// - nav rows with an icon: New task, Search, Scheduled (opens in place), Agent instructions;
+// - "Recents", one list for every feature (designer 2026-12-04, Grok / Claude; the "Campaigns" folders are gone), with
+//   a filter (all / needs your OK): the open chat first, then every chat, newest first, each with its kind's small icon
+//   (email, social, inbox, leads, or a plain question).
 // Rows are Gemini's soft pills (rounded-full, 36px); the open chat is a grey pill in semibold. A state shows only as a
 // mark at the row's end (orange needs-you dot, grey spinner while working); its words sit in the hint. A chat row shows
 // ⋮ on hover: Share, Pin, Rename, Mark as unread, Move to campaign, Delete.
@@ -56,14 +60,11 @@ import { type RunState, needsYou, running } from "./run-model";
 // fading in after it (agent-workspace.tsx), and Search grows the field out of its button into grouped results with
 // the match marked, ↑↓ / Enter / Esc and an empty state.
 
-const CAMPAIGNS_SHOWN = 5;
 const CHATS_SHOWN = 8;
 /** Chats loaded at a time as the list scrolls to its end (ChatGPT / Claude: no "All chats", a spinner, then more). */
 const CHATS_PAGE = 8;
 /** The mock's wait for the next page (live: the request for the next page of chats). */
 const PAGE_MS = 600;
-const SEARCH_FROM = 8;
-const IDLE_DAYS = 30;
 /** Rows found before anything is typed: the open chat and the latest few. */
 const RECENT_SHOWN = 5;
 /** Beautiful UI's sidebar ease (SidebarNav SIDEBAR_MOTION / CHAT_SEARCH_MOTION). */
@@ -200,10 +201,13 @@ function ChatRow({
   selected = false,
   indent,
   menu = true,
+  icon: Icon,
   onSelect,
   ...mark
 }: {
   title: string;
+  /** The chat's kind (KIND_ICON): email, social, inbox, leads, a question. */
+  icon?: LucideIcon;
   hint?: string;
   selected?: boolean;
   /** "nav": under a nav row or a campaign, lined up with its label (past the icon). */
@@ -231,6 +235,7 @@ function ChatRow({
           )}
           onClick={onSelect}
         >
+          {Icon && <Icon aria-hidden className="text-muted-foreground" />}
           <span className="min-w-0 flex-1 truncate text-left">{title}</span>
           {/* The state mark gives way to ⋮ on hover. */}
           <span className={cn("flex shrink-0 transition-opacity", menu && "group-hover/row:opacity-0 group-has-data-[state=open]/row:opacity-0")}>
@@ -278,13 +283,13 @@ export function TaskList({
   const scheduled = [
     ...SCHEDULED_TASKS,
   ];
-  const started = s.mode === "run" && Boolean(s.job);
-  const current = (indent?: "nav") => (
+  const started = s.mode === "run" && Boolean(s.job || s.task);
+  const current = () => (
     <ChatRow
-      title={TASK_TITLE}
+      title={threadTitle(s) ?? TASK_TITLE}
+      icon={KIND_ICON[threadKind(s)]}
       hint={currentHint(s)}
       selected={!viewing}
-      indent={indent}
       working={running(s)}
       dot={needsYou(s)}
       onSelect={() => onCurrent?.()}
@@ -295,7 +300,6 @@ export function TaskList({
   const [filter, setFilter] = useState<Filter>("all");
   // "Recents ⌄" folds the chats away and back (Claude's sidebar).
   const [recentsOpen, setRecentsOpen] = useState(true);
-  const [allCampaigns, setAllCampaigns] = useState(false);
   // Chats come in pages as the list reaches its end (designer 2026-12-01): `shown` grows by a page each time the
   // spinner row scrolls into view; a new filter starts again from the first page.
   const [paging, setPaging] = useState({
@@ -304,20 +308,7 @@ export function TaskList({
   });
   const shown = paging.filter === filter ? paging.shown : CHATS_SHOWN;
   const [loadingMore, setLoadingMore] = useState(false);
-  // A campaign picked in the search results: the list opens it in place and scrolls to it.
-  const [focus, setFocus] = useState<{ name: string; n: number } | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
-
-  // Campaigns: needs-you first, then the most recent.
-  const sorted = PAST_TASKS.filter((g) => g.campaign)
-    .map((g) => ({ ...g, waiting: g.tasks.some((t) => t.needsYou) }))
-    .sort((a, b) => Number(b.waiting) - Number(a.waiting) || a.daysAgo - b.daysAgo);
-  const firstFive = sorted.filter((g) => g.waiting || g.daysAgo < IDLE_DAYS).slice(0, CAMPAIGNS_SHOWN);
-  // A campaign picked in search shows even when it sits behind "All campaigns".
-  const campaigns = allCampaigns || (focus && !firstFive.some((g) => g.campaign === focus.name)) ? sorted : firstFive;
-  const hiddenCampaigns = sorted.length - firstFive.length;
-  // The run's own campaign, once it exists, is the most recent one: it leads the list and holds the open chat.
-  const ownCampaign = started && s.campaign;
 
   // Chats: every chat, newest first (Gemini's "All"), narrowed by the filter.
   const chatsAll = [...PAST_TASKS]
@@ -345,22 +336,28 @@ export function TaskList({
     return () => window.clearTimeout(timer);
   }, [loadingMore, filter, shown]);
   const showCurrent = started && (filter === "all" || needsYou(s));
-
-  useEffect(() => {
-    if (!focus) return;
-    document.getElementById(campaignId(focus.name))?.scrollIntoView({ block: "nearest" });
-  }, [focus]);
+  // Getting started (guide.ts), once offered: a chat of today's, right under the open one. It never needs an OK.
+  const showGuide = useSetupProgress().log.length > 0 && filter === "all";
+  const guideRow = () => (
+    <ChatRow
+      title={GUIDE_TITLE}
+      icon={SignpostIcon}
+      hint="Today"
+      selected={viewing === GUIDE_CHAT}
+      onSelect={() => onView?.(GUIDE_CHAT)}
+    />
+  );
 
   // A past chat with a transcript opens read-only in the thread; the others aren't in this preview yet.
   const openPast = (id: string) => (pastChat(id) && onView ? onView(id) : notHere());
-  const past = (t: PastTask, indent?: "nav") => (
+  const past = (t: PastTask) => (
     <ChatRow
       key={t.id}
       title={t.title}
+      icon={KIND_ICON[t.kind]}
       hint={t.needsYou ? `Needs your OK · ${t.when}` : t.when}
       dot={t.needsYou}
       selected={viewing === t.id}
-      indent={indent}
       onSelect={() => openPast(t.id)}
     />
   );
@@ -373,21 +370,6 @@ export function TaskList({
     <div className="relative flex h-12 shrink-0 items-center gap-1 pr-2 pl-4">
       {/* No Saella mini here (designer 2026-12-02): the sidebar's Agent already shows her; one icon, not three. */}
       <h2 className="min-w-0 flex-1 truncate text-lg font-medium tracking-title">Agent</h2>
-      {sorted.length >= SEARCH_FROM && !searching && (
-        <Hint label="Search chats">
-          <Button
-            ref={searchButton}
-            variant="ghost"
-            size="icon-sm"
-            className="rounded-full text-muted-foreground"
-            aria-label="Search chats"
-            aria-expanded={false}
-            onClick={() => setSearching(true)}
-          >
-            <SearchIcon />
-          </Button>
-        </Hint>
-      )}
       {searching && <SearchField onClose={closeSearch} />}
       <Hint label="Hide tasks">
         <Button variant="ghost" size="icon-sm" className="rounded-full text-muted-foreground" aria-label="Hide tasks" onClick={onCollapse}>
@@ -425,17 +407,14 @@ export function TaskList({
             s={s}
             started={started}
             scheduled={scheduled}
-            onCampaign={(name) => {
-              setFocus((f) => ({ name, n: (f?.n ?? 0) + 1 }));
-              closeSearch();
-            }}
             onCurrent={() => {
               onCurrent?.();
               closeSearch();
             }}
             onPast={(id) => {
-              openPast(id);
-              if (pastChat(id)) closeSearch();
+              if (id === GUIDE_CHAT) onView?.(id);
+              else openPast(id);
+              if (id === GUIDE_CHAT || pastChat(id)) closeSearch();
             }}
           />
         </Command>
@@ -449,6 +428,11 @@ export function TaskList({
             <Button data-row variant="ghost" className={ROW} onClick={onNew}>
               <SquarePenIcon />
               New task
+            </Button>
+            {/* Search: the field grows over the column's title; the body gives way to the results. */}
+            <Button ref={searchButton} data-row variant="ghost" className={ROW} aria-expanded={searching} onClick={() => setSearching(true)}>
+              <SearchIcon />
+              Search
             </Button>
             <ScheduledRow count={scheduled.length}>
               {scheduled.map((t) => (
@@ -464,34 +448,6 @@ export function TaskList({
               </Button>
             </Hint>
           </div>
-
-          {(campaigns.length > 0 || ownCampaign) && (
-            <Section label="Campaigns">
-              {ownCampaign && (
-                // No dot here: the open chat inside, and at the top of Chats, already carries it.
-                <CampaignRow key={`own${focus?.name === CAMPAIGN_NAME ? `:${focus.n}` : ""}`} name={CAMPAIGN_NAME} defaultOpen={focus?.name === CAMPAIGN_NAME}>
-                  {current("nav")}
-                </CampaignRow>
-              )}
-              {campaigns.map((g) => (
-                <CampaignRow
-                  // Picked in search: remount it open.
-                  key={`${g.campaign}${focus?.name === g.campaign ? `:${focus.n}` : ""}`}
-                  name={g.campaign!}
-                  waiting={g.waiting}
-                  defaultOpen={focus?.name === g.campaign}
-                >
-                  {g.tasks.map((t) => past(t, "nav"))}
-                </CampaignRow>
-              ))}
-              {hiddenCampaigns > 0 && (
-                <Button data-row variant="ghost" className={ROW} onClick={() => setAllCampaigns((v) => !v)}>
-                  <EllipsisIcon />
-                  {allCampaigns ? "Show fewer" : `All campaigns (${sorted.length})`}
-                </Button>
-              )}
-            </Section>
-          )}
 
           {/* "Recents ⌄" (designer 2026-12-01, as Claude's sidebar): the heading folds the chats away and back. On hover,
               the filter and New chat show at its right end (ChatGPT); the filter stays while it narrows the list. */}
@@ -535,8 +491,9 @@ export function TaskList({
             {recentsOpen && (
               <>
                 {showCurrent && current()}
+                {showGuide && guideRow()}
                 {chats.map((t) => past(t))}
-                {!showCurrent && chats.length === 0 && (
+                {!showCurrent && !showGuide && chats.length === 0 && (
                   <p className="px-3 py-2 text-sm text-muted-foreground">No chats yet</p>
                 )}
                 {more && (
@@ -557,8 +514,6 @@ export function TaskList({
     </nav>
   );
 }
-
-const campaignId = (name: string) => `campaign-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 /**
  * The search field, after Beautiful UI's SidebarNav chat search (MIT): it grows right to left out of the Search button
@@ -596,7 +551,7 @@ function SearchField({ onClose }: { onClose: () => void }) {
 type Scheduled = { id: string; title: string; when: string };
 
 /**
- * Search results, after Beautiful UI's SearchList (MIT): grouped (Chats, Campaigns, Scheduled), the match marked in
+ * Search results, after Beautiful UI's SearchList (MIT): grouped (Chats, Scheduled), the match marked in
  * each title, one pill that follows ↑↓ and the pointer, Enter opens, Esc closes. Before anything is typed: the open
  * chat and the latest few. Nothing found: an empty state with what to do. The chat filter doesn't apply here.
  */
@@ -604,28 +559,25 @@ function ChatResults({
   s,
   started,
   scheduled,
-  onCampaign,
   onCurrent,
   onPast,
 }: {
   s: RunState;
   started: boolean;
   scheduled: Scheduled[];
-  onCampaign: (name: string) => void;
   onCurrent: () => void;
   onPast: (id: string) => void;
 }) {
   const query = useCommandState((st) => st.search);
   const q = query.trim().toLowerCase();
   const hit = (text: string) => text.toLowerCase().includes(q);
+  const guideHit = useSetupProgress().log.length > 0 && (!q || hit(GUIDE_TITLE));
   const latest = [...PAST_TASKS].sort((a, b) => a.daysAgo - b.daysAgo);
   const chats = latest.flatMap((g) => g.tasks);
-  const ownCampaign = started && s.campaign ? CAMPAIGN_NAME : null;
-  const currentHit = started && (!q || hit(TASK_TITLE));
-  const foundChats = q ? chats.filter((t) => hit(t.title)) : chats.slice(0, RECENT_SHOWN - (currentHit ? 1 : 0));
-  const foundCampaigns = q
-    ? [...(ownCampaign && hit(ownCampaign) ? [{ campaign: ownCampaign, count: 1 }] : []), ...latest.flatMap((g) => (g.campaign && hit(g.campaign) ? [{ campaign: g.campaign, count: g.tasks.length }] : []))]
-    : [];
+  const title = threadTitle(s) ?? TASK_TITLE;
+  const CurrentIcon = KIND_ICON[threadKind(s)];
+  const currentHit = started && (!q || hit(title));
+  const foundChats = q ? chats.filter((t) => hit(t.title)) : chats.slice(0, RECENT_SHOWN - (currentHit ? 1 : 0) - (guideHit ? 1 : 0));
   const foundScheduled = q ? scheduled.filter((t) => hit(t.title)) : [];
   const item = "h-9 gap-3 rounded-full px-3 data-selected:bg-transparent";
   const meta = "max-w-24 truncate tracking-normal";
@@ -639,43 +591,39 @@ function ChatResults({
               <SearchIcon />
             </EmptyMedia>
             <EmptyTitle className="text-sm">No chats found</EmptyTitle>
-            <EmptyDescription>Try another word, or a campaign name.</EmptyDescription>
+            <EmptyDescription>Try another word.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       </CommandEmpty>
       <Glide follow>
-        {(currentHit || foundChats.length > 0) && (
+        {(currentHit || guideHit || foundChats.length > 0) && (
           <CommandGroup heading={q ? "Chats" : "Recent"} className={group}>
             {currentHit && (
               <CommandItem value="chat:current" className={cn(item, "font-semibold")} onSelect={onCurrent}>
+                <CurrentIcon className="text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">
-                  <TextHighlight text={TASK_TITLE} query={q} />
+                  <TextHighlight text={title} query={q} />
                 </span>
                 <CommandShortcut className={meta}>{currentHint(s)}</CommandShortcut>
               </CommandItem>
             )}
+            {guideHit && (
+              <CommandItem value={`chat:${GUIDE_CHAT}`} className={item} onSelect={() => onPast(GUIDE_CHAT)}>
+                <SignpostIcon className="text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate">
+                  <TextHighlight text={GUIDE_TITLE} query={q} />
+                </span>
+                <CommandShortcut className={meta}>Today</CommandShortcut>
+              </CommandItem>
+            )}
             {foundChats.map((t) => (
               <CommandItem key={t.id} value={`chat:${t.id}`} className={item} onSelect={() => onPast(t.id)}>
+                <KindIcon kind={t.kind} />
                 <span className="min-w-0 flex-1 truncate">
                   <TextHighlight text={t.title} query={q} />
                 </span>
                 {t.needsYou && <Mark dot />}
                 <CommandShortcut className={meta}>{t.when}</CommandShortcut>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-        {foundCampaigns.length > 0 && (
-          <CommandGroup heading="Campaigns" className={group}>
-            {foundCampaigns.map((g) => (
-              <CommandItem key={g.campaign} value={`campaign:${g.campaign}`} className={item} onSelect={() => onCampaign(g.campaign)}>
-                <FolderIcon className="text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate">
-                  <TextHighlight text={g.campaign} query={q} />
-                </span>
-                <CommandShortcut className={meta}>
-                  {g.count} {g.count === 1 ? "chat" : "chats"}
-                </CommandShortcut>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -695,19 +643,6 @@ function ChatResults({
         )}
       </Glide>
     </CommandList>
-  );
-}
-
-/** Gemini's group label: muted, regular weight, with room above it. `action`: an icon button at its right end. */
-function Section({ label, action, children }: { label: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-col gap-0.5 pt-5">
-      <div className="flex h-8 items-center gap-2 pr-1.5 pl-3">
-        <h3 className="min-w-0 flex-1 text-sm font-normal text-muted-foreground">{label}</h3>
-        {action}
-      </div>
-      {children}
-    </div>
   );
 }
 
@@ -761,43 +696,8 @@ function ScheduledRow({ count, children }: { count: number; children: React.Reac
   );
 }
 
-/**
- * A campaign (Gemini's notebook): a folder icon and its name; it opens in place to its chats, lined up past the icon.
- * The orange dot stays on the row while a chat inside waits for the user and the row is closed; otherwise a chevron
- * shows on hover and while open.
- */
-function CampaignRow({
-  name,
-  waiting = false,
-  defaultOpen = false,
-  children,
-}: {
-  name: string;
-  waiting?: boolean;
-  defaultOpen?: boolean;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} id={campaignId(name)} className="scroll-my-2">
-      <CollapsibleTrigger asChild>
-        <Button data-row variant="ghost" className={cn(ROW, "group/campaign")} aria-label={`Campaign: ${name}${waiting ? ", needs your OK" : ""}`}>
-          <FolderIcon />
-          <span className="min-w-0 flex-1 truncate text-left">{name}</span>
-          {waiting && !open ? (
-            <Mark dot />
-          ) : (
-            <ChevronDownIcon
-              aria-hidden
-              className={cn(
-                "size-3.5 shrink-0 text-muted-foreground transition-[rotate,opacity] duration-200 ease-emphasized motion-reduce:transition-none",
-                open ? "opacity-100" : "-rotate-90 opacity-0 group-hover/campaign:opacity-100 group-focus-visible/campaign:opacity-100"
-              )}
-            />
-          )}
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className={OPENS}>{children}</CollapsibleContent>
-    </Collapsible>
-  );
+/** A chat's kind as its small muted icon (search results). */
+function KindIcon({ kind }: { kind: PastTask["kind"] }) {
+  const Icon = KIND_ICON[kind];
+  return <Icon className="text-muted-foreground" />;
 }

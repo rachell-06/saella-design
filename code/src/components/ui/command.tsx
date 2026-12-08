@@ -97,7 +97,9 @@ function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        "no-scrollbar max-h-80 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
+        // No `no-scrollbar` (designer 2026-12-07): a long list must show it scrolls (lib/scroll.ts: the browser's own
+        // scrollbar stays).
+        "max-h-80 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
         className
       )}
       {...props}

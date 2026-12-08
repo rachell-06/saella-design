@@ -211,57 +211,65 @@ export const SUGGESTIONS: { icon: "mail" | "reply" | "search"; label: string; pr
   },
 ];
 
-export type PastTask = { id: string; title: string; when: string; needsYou?: boolean };
+/** What a chat did, for its small icon in Recents: a task of one feature, or a plain question (`chat`). */
+export type ChatKind = "outreach" | "social" | "inbox" | "leads" | "chat";
+export type PastTask = { id: string; title: string; when: string; kind: ChatKind; needsYou?: boolean };
 
 /**
- * Earlier chats in the left column, under the campaign they belong to (boss feedback 2026-11-26: history by campaign,
- * not one list), newest campaign first; `campaign: null` is the "Other" group for chats with no campaign yet.
- * `needsYou` puts a dot on it.
+ * Earlier chats, by the campaign they belong to (`campaign: null`: none). The left column lists them as one Recents
+ * list, newest first, each with its kind's icon (designer 2026-12-04, was grouped by campaign); the campaigns stay for
+ * the composer's `@` menu. `needsYou` puts a dot on it.
  */
-// daysAgo: last activity; the column orders campaigns by it and keeps ones idle 30+ days behind "Show all".
+// daysAgo: last activity; Recents orders chats by it.
 export const PAST_TASKS: { campaign: string | null; daysAgo: number; tasks: PastTask[] }[] = [
-  { campaign: "Resort renovations", daysAgo: 1, tasks: [{ id: "r1", title: "Reply to 3 interested resorts", when: "Mon", needsYou: true }] },
+  { campaign: "Resort renovations", daysAgo: 1, tasks: [{ id: "r1", title: "Reply to 3 interested resorts", when: "Mon", kind: "outreach", needsYou: true }] },
   {
     campaign: "Summer tiles",
     daysAgo: 6,
     tasks: [
-      { id: "r4", title: "Follow-up to openers", when: "Oct 21" },
-      { id: "r3", title: "Summer tiles results", when: "Oct 19" },
+      { id: "r4", title: "Follow-up to openers", when: "Oct 21", kind: "outreach" },
+      { id: "r3", title: "Summer tiles results", when: "Oct 19", kind: "outreach" },
     ],
   },
-  { campaign: "Spring price list", daysAgo: 2, tasks: [{ id: "c1", title: "Send the 2027 price list", when: "Sun" }] },
+  { campaign: "Spring price list", daysAgo: 2, tasks: [{ id: "c1", title: "Send the 2027 price list", when: "Sun", kind: "outreach" }] },
   {
     campaign: "Coastal resorts – Phu Quoc",
     daysAgo: 3,
     tasks: [
-      { id: "c2", title: "Find resorts in Phu Quoc", when: "Sat" },
-      { id: "c3", title: "Draft the intro email", when: "Sat" },
+      { id: "c2", title: "Find resorts in Phu Quoc", when: "Sat", kind: "outreach" },
+      { id: "c3", title: "Draft the intro email", when: "Sat", kind: "outreach" },
     ],
   },
-  { campaign: "Hanoi boutique hotels", daysAgo: 4, tasks: [{ id: "c4", title: "Approve the second batch", when: "Fri", needsYou: true }] },
-  { campaign: "Architects – Singapore", daysAgo: 8, tasks: [{ id: "c5", title: "Email 40 architecture firms", when: "Oct 19" }] },
-  { campaign: "Showroom opening – HCMC", daysAgo: 9, tasks: [{ id: "c6", title: "Invite contractors to the opening", when: "Oct 18" }] },
-  { campaign: "Kitchen tiles promo", daysAgo: 12, tasks: [{ id: "c7", title: "Results after one week", when: "Oct 15" }] },
+  { campaign: "Hanoi boutique hotels", daysAgo: 4, tasks: [{ id: "c4", title: "Approve the second batch", when: "Fri", kind: "outreach", needsYou: true }] },
+  { campaign: "Architects – Singapore", daysAgo: 8, tasks: [{ id: "c5", title: "Email 40 architecture firms", when: "Oct 19", kind: "outreach" }] },
+  { campaign: "Showroom opening – HCMC", daysAgo: 9, tasks: [{ id: "c6", title: "Invite contractors to the opening", when: "Oct 18", kind: "outreach" }] },
+  { campaign: "Kitchen tiles promo", daysAgo: 12, tasks: [{ id: "c7", title: "Results after one week", when: "Oct 15", kind: "outreach" }] },
   {
     campaign: "Interior designers – Da Nang",
     daysAgo: 14,
     tasks: [
-      { id: "c8", title: "Find interior design studios", when: "Oct 13" },
-      { id: "c9", title: "Follow up with openers", when: "Oct 16" },
+      { id: "c8", title: "Find interior design studios", when: "Oct 13", kind: "outreach" },
+      { id: "c9", title: "Follow up with openers", when: "Oct 16", kind: "outreach" },
     ],
   },
-  { campaign: "Hospital renovation leads", daysAgo: 18, tasks: [{ id: "c10", title: "Unlock 60 hospitals", when: "Oct 9" }] },
-  { campaign: "Q3 newsletter", daysAgo: 25, tasks: [{ id: "c11", title: "Write the Q3 update", when: "Oct 2" }] },
-  { campaign: "Villa developers – Nha Trang", daysAgo: 31, tasks: [{ id: "c12", title: "Email villa developers", when: "Sep 26" }] },
-  { campaign: "Restaurant fit-outs", daysAgo: 40, tasks: [{ id: "c13", title: "Find new restaurants", when: "Sep 17" }] },
-  { campaign: "Hotel chains – Vietnam", daysAgo: 46, tasks: [{ id: "c14", title: "Reach group procurement", when: "Sep 11" }] },
-  { campaign: "School renovation season", daysAgo: 58, tasks: [{ id: "c15", title: "Email schools before summer", when: "Aug 30" }] },
-  { campaign: "Trade fair follow-up", daysAgo: 72, tasks: [{ id: "c16", title: "Follow up with fair visitors", when: "Aug 16" }] },
+  { campaign: "Hospital renovation leads", daysAgo: 18, tasks: [{ id: "c10", title: "Unlock 60 hospitals", when: "Oct 9", kind: "outreach" }] },
+  { campaign: "Q3 newsletter", daysAgo: 25, tasks: [{ id: "c11", title: "Write the Q3 update", when: "Oct 2", kind: "outreach" }] },
+  { campaign: "Villa developers – Nha Trang", daysAgo: 31, tasks: [{ id: "c12", title: "Email villa developers", when: "Sep 26", kind: "outreach" }] },
+  { campaign: "Restaurant fit-outs", daysAgo: 40, tasks: [{ id: "c13", title: "Find new restaurants", when: "Sep 17", kind: "outreach" }] },
+  { campaign: "Hotel chains – Vietnam", daysAgo: 46, tasks: [{ id: "c14", title: "Reach group procurement", when: "Sep 11", kind: "outreach" }] },
+  { campaign: "School renovation season", daysAgo: 58, tasks: [{ id: "c15", title: "Email schools before summer", when: "Aug 30", kind: "outreach" }] },
+  { campaign: "Trade fair follow-up", daysAgo: 72, tasks: [{ id: "c16", title: "Follow up with fair visitors", when: "Aug 16", kind: "outreach" }] },
   { campaign: null, daysAgo: 5, tasks: [
-    { id: "r2", title: "Architects in Singapore", when: "Oct 22" },
-    { id: "o2", title: "Which industries reply most?", when: "Oct 20" },
-    { id: "o3", title: "Clean my contact upload", when: "Oct 14" },
-    { id: "o4", title: "How many credits did I use?", when: "Oct 8" },
+    { id: "r2", title: "Architects in Singapore", when: "Oct 22", kind: "outreach" },
+    { id: "o2", title: "Which industries reply most?", when: "Oct 20", kind: "chat" },
+    { id: "o3", title: "Clean my contact upload", when: "Oct 14", kind: "leads" },
+    { id: "o4", title: "How many credits did I use?", when: "Oct 8", kind: "chat" },
+  ] },
+  // Tasks of the other features (designer 2026-12-04): an outreach run, a post waiting at its Review, the inbox.
+  { campaign: null, daysAgo: 0, tasks: [
+    { id: "p1", title: "Ember mugs · Da Nang", when: "Mon", kind: "outreach" },
+    { id: "p2", title: "Weekly promo post", when: "Mon", kind: "social", needsYou: true },
+    { id: "p3", title: "Inbox replies", when: "Sun", kind: "inbox" },
   ] },
 ];
 
@@ -276,11 +284,6 @@ export type Alternative = { text: string; href: string };
  * off-topic question the agent answers in its own words (rich text, rich-text.tsx) instead of "I can't … yet".
  */
 export const OUT_OF_SCOPE: { match: RegExp; what: string; answer?: string; alternatives: Alternative[] }[] = [
-  {
-    match: /\b(tiktok|instagram|facebook|linkedin|youtube|threads|pinterest|douyin|social media|social post)\b/i,
-    what: "post on social networks from this chat",
-    alternatives: [{ text: "Write the post in Social posts", href: "/social/compose" }],
-  },
   { match: /\b(meetings?|calendar|appointments?|book a call|schedule a call|zoom|google meet)\b/i, what: "book meetings", alternatives: [] },
   {
     match: /\b(blog|article|landing page|web ?page|website copy|press release|seo)\b/i,

@@ -15,7 +15,7 @@ export const filterPopoverMeta: ComponentMeta = {
     "FilterChip more=": "Several values of one filter: first value + '+N', the rest in a Hint.",
   },
   relationships: {
-    usedIn: ["Campaigns", "Templates", "Template recipients", "Leads › Find companies / Unlocked / Self-upload", "New batch › Recipients"],
+    usedIn: ["Campaigns", "Templates", "Template recipients", "Leads › Find companies / Unlocked / Self-upload", "New batch › Recipients", "Social › Posts"],
     preferInstead: {
       "statuses users switch between and want counts for": "Tabs (PATTERNS.md §9.1 'Trạng thái: tab hay Filter')",
       "sub-filters with counts above a table (Total / New / Already saved)": "ToggleGroup chips",

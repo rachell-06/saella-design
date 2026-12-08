@@ -132,11 +132,12 @@ export function Callout({ title, children }: { title: React.ReactNode; children?
 
 /**
  * The tables of the modal (Claude's research documents): a 1px light frame with rounded-xl corners, thin row and column
- * lines; the header row plain (the page's own ground, regular weight, foreground), cells 16px with 16px padding,
- * top-aligned and wrapping; no coloured fills or badges, a status is a word. The frame clips (`overflow-clip`, not
- * hidden, so the page stays the scroller): the page scrolls, not the table, and its header sticks to the page's top.
+ * lines; the header row on the page's own ground in semibold ink, so it reads apart from the rows (designer 2026-12-07), cells 16px with 16px padding,
+ * top-aligned and wrapping; no coloured fills or badges, a status is a word. A long table scrolls inside its frame at
+ * the height of a table in a card on a page (lib/scroll SCROLL_CARD_TABLE_BOX), its header sticking to the frame's top
+ * (designer 2026-12-07: 38 merge pairs made the modal one long page); a short one looks as before.
  */
 export const DOC_TABLE_FRAME =
-  "overflow-clip rounded-xl border border-border/70 *:data-[slot=table-container]:max-h-none *:data-[slot=table-container]:overflow-visible";
+  "max-h-[min(60vh,40rem)] overflow-auto overscroll-contain rounded-xl border border-border/70 [&_thead]:shadow-[inset_0_-1px_0_var(--border)] *:data-[slot=table-container]:max-h-none *:data-[slot=table-container]:overflow-visible";
 export const DOC_TABLE =
-  "text-base leading-relaxed [&_thead]:bg-background [&_tr]:border-border/70 [&_th]:h-auto [&_th]:border-border/70 [&_th]:px-4 [&_th]:py-3.5 [&_th]:font-normal [&_th]:text-foreground [&_th+th]:border-l [&_td]:border-border/70 [&_td]:p-4 [&_td]:align-top [&_td]:whitespace-normal [&_td]:wrap-break-word [&_td+td]:border-l [&_td:has([role=checkbox])]:align-middle [&_td:has([role=checkbox])]:leading-none [&_tbody_tr]:hover:bg-transparent";
+  "text-base leading-relaxed [&_thead]:bg-background [&_tr]:border-border/70 [&_th]:h-auto [&_th]:border-border/70 [&_th]:px-4 [&_th]:py-3.5 [&_th]:font-semibold [&_th]:text-foreground [&_th+th]:border-l [&_td]:border-border/70 [&_td]:p-4 [&_td]:align-top [&_td]:whitespace-normal [&_td]:wrap-break-word [&_td+td]:border-l [&_td:has([role=checkbox])]:align-middle [&_td:has([role=checkbox])]:leading-none [&_tbody_tr]:hover:bg-transparent";

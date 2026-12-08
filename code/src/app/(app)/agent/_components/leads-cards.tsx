@@ -51,7 +51,7 @@ export function LeadsWhoAsk({ run }: { run: AgentRun }) {
 }
 
 /** A small frameless table of companies in the agent's message (the /agent list's shape): name, country, email. */
-function CompanyRows({ rows, open }: { rows: Company[]; open: boolean }) {
+export function CompanyRows({ rows, open }: { rows: Company[]; open: boolean }) {
   return (
     <Table className={INLINE_TABLE}>
       <TableHeader>

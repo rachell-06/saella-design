@@ -8,28 +8,31 @@ import { SaellaHover } from "@/components/saella/saella-character";
 import { SaellaMini } from "@/components/saella/saella-mini";
 import { Button } from "@/components/ui/button";
 import { AGENT_USER } from "@/lib/mock/agent-run";
+import { PillCue } from "./choice-card";
 import { type PageRef, pageOf, pageQuestions } from "./page-answers";
+import { useOpenAgentTask } from "./open-task";
 import { AGENT_MENUS } from "./prompt-menus";
+import { KIND_ICON, TASK_SUGGESTIONS, pageTask } from "./tasks";
 import { useComposeInChat } from "./thread-view";
 
-// Home of the agent (storyboard step 1 "Bắt đầu bằng một câu", designer 2026-12-02): Saella waving over one big
-// question, the composer under it, and example sentences from three industries under that, so a new user sees what
-// to type. A click on an example puts its sentence in the composer, caret at the end; it never sends. No filters,
-// industries or codes here: the agent asks for those later, in the chat. A soft brand glow sits behind it all.
+// Home of the agent (designer 2026-12-04: one agent for every Saella feature): Saella waving over one big question, the
+// composer under it, and one suggestion per feature under that (find buyers and email them, post on social, reply to
+// the inbox, clean up leads), each with its small icon, so a new user sees what the agent can do. A click puts the
+// suggestion's sentence in the composer, caret at the end; it never sends. The agent asks for anything missing later,
+// in the chat. A soft brand glow sits behind it all.
 // `compact`: the same start in the dock beside other pages, smaller: the question, then the examples stacked right
 // above the composer, which takes focus when the dock opens.
 // Beside a page that has its own questions (page-answers.ts, Gemini's side panel) the dock asks "What can I help with
 // on <Page>?" and lists three questions about that page instead: a click sends it and the agent answers at once
-// (`onAsk`).
+// (`onAsk`). Beside Posts, the inbox or Leads, the page's own task leads the list (designer 2026-12-04, `pageTask`): a
+// click opens /agent with its sentence in the composer.
 
-const QUESTION = "What do you sell, and who to?";
-const PLACEHOLDER = "e.g. Bottled mineral water to hotels in Da Nang";
+const QUESTION = "What should Saella do for you?";
+const PLACEHOLDER = "Tell Saella what to do";
 
-/** The examples. The first matches the demo data (tiles, hotels, Da Nang); the last starts from the user's website. */
+/** One suggestion per feature, then a start from the user's website. */
 const EXAMPLES: { label: string; fill: string; icon?: LucideIcon }[] = [
-  { label: "New wall tiles to hotels in Da Nang", fill: "New wall tiles to hotels in Da Nang" },
-  { label: "Turtle food to aquarium shops in Bangkok", fill: "Turtle food to aquarium shops in Bangkok" },
-  { label: "Office cleaning to clinics in Singapore", fill: "Office cleaning to clinics in Singapore" },
+  ...TASK_SUGGESTIONS.map((t) => ({ label: t.label, fill: t.fill, icon: KIND_ICON[t.kind] })),
   { label: "Paste my website", fill: "Read my website: https://", icon: LinkIcon },
 ];
 
@@ -48,6 +51,9 @@ export function StartView({
 }) {
   const pathname = usePathname();
   const page = compact && onAsk ? pageOf(pathname ?? "") : null;
+  // The page's own task (Posts → a post, the inbox → replies, Leads → clean-up), opened on /agent.
+  const task = compact ? pageTask(pathname ?? "") : null;
+  const openTask = useOpenAgentTask();
   const [text, setText] = useState(initialText);
   // Counts the examples picked: Saella cheers at each (saella-character.tsx).
   const [picks, setPicks] = useState(0);
@@ -65,9 +71,13 @@ export function StartView({
     setPicks((n) => n + 1);
     fill(t);
   };
+  // Focus the composer in the dock, and wherever words were handed in (caret after them).
   useEffect(() => {
-    if (compact) composerRef.current?.focus();
-  }, [compact]);
+    const ta = composerRef.current;
+    if (!ta || (!compact && !initialText)) return;
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }, [compact, initialText]);
   // Words handed to the open chat (the help menu's "Ask about Saella" on /agent): into the composer, caret after them.
   useComposeInChat(fill);
   const composer = (
@@ -89,9 +99,9 @@ export function StartView({
   );
   const examples = (
     <>
-      {EXAMPLES.map((e) => (
+      {EXAMPLES.filter((e) => e.fill !== task?.fill).map((e) => (
         <li key={e.label}>
-          <Chip icon={e.icon} onClick={() => pick(e.fill)}>
+          <Chip cue={compact} icon={e.icon} onClick={() => pick(e.fill)}>
             {e.label}
           </Chip>
         </li>
@@ -108,12 +118,23 @@ export function StartView({
           </h2>
         </div>
         <div className="flex flex-col gap-3 px-4 pb-4">
+          {task && (
+            <ul aria-label="Task for this page" className="flex flex-col items-start gap-2">
+              <li>
+                <Chip cue icon={KIND_ICON[task.kind]} onClick={() => openTask(task.fill)}>
+                  {task.label}
+                </Chip>
+              </li>
+            </ul>
+          )}
           {page ? (
             <ul aria-label={`Ask about ${page.name}`} className="flex flex-col items-start gap-2">
               {pageQuestions(page).map((q) => (
                 <li key={q.key}>
                   {/* The URL's filters are read at the click, so the answer counts what the page lists now. */}
-                  <Chip onClick={() => onAsk?.({ ...page, search: window.location.search }, q.key)}>{q.text}</Chip>
+                  <Chip cue onClick={() => onAsk?.({ ...page, search: window.location.search }, q.key)}>
+                    {q.text}
+                  </Chip>
                 </li>
               ))}
             </ul>
@@ -157,8 +178,10 @@ export function StartView({
 }
 
 /** One example or page question as a chip: 1px border, muted words that turn foreground on hover; long ones wrap. */
-function Chip({ icon: Icon, onClick, children }: { icon?: LucideIcon; onClick: () => void; children: React.ReactNode }) {
-  return (
+/** `cue`: the small brand ▶ at the left on hover, as the suggestions in the chat (choice-card PillCue), for the dock's
+ *  stacked lists (designer 2026-12-07). */
+export function Chip({ icon: Icon, onClick, children, cue = false }: { icon?: LucideIcon; onClick: () => void; children: React.ReactNode; cue?: boolean }) {
+  const button = (
     <Button
       variant="ghost"
       className="h-auto min-h-8 justify-start gap-1.5 rounded-full border-border bg-card px-3.5 py-1.5 text-left text-[0.8125rem] font-normal whitespace-normal text-muted-foreground hover:bg-card hover:text-foreground"
@@ -167,5 +190,12 @@ function Chip({ icon: Icon, onClick, children }: { icon?: LucideIcon; onClick: (
       {Icon && <Icon aria-hidden className="size-3.5" />}
       <span className="min-w-0">{children}</span>
     </Button>
+  );
+  if (!cue) return button;
+  return (
+    <span className="group/pill flex items-center gap-2">
+      <PillCue />
+      {button}
+    </span>
   );
 }

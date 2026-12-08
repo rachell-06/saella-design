@@ -12,6 +12,10 @@ import { DetailView } from "./detail-panel";
 // another Open replaces what it shows. × at the top right or Esc closes it; focus is trapped inside while it is open and
 // goes back to the link that opened it. Mounted once in the app shell, under the run.
 
+/** The result modal's frame: full screen over the whole app. Shared by every modal the agent opens. */
+export const RESULT_MODAL =
+  "inset-0 top-0 left-0 flex h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none bg-background p-0 text-base text-foreground shadow-none ring-0 sm:max-w-none data-open:zoom-in-100 data-open:slide-in-from-bottom-2 data-closed:zoom-out-100";
+
 export function AgentResultModal() {
   const run = useAgentRun();
   const picked = useAgentDetail();
@@ -38,7 +42,7 @@ export function AgentResultModal() {
           e.preventDefault();
           if (returnTo.current?.isConnected) returnTo.current.focus();
         }}
-        className="inset-0 top-0 left-0 flex h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none bg-background p-0 text-base text-foreground shadow-none ring-0 sm:max-w-none data-open:zoom-in-100 data-open:slide-in-from-bottom-2 data-closed:zoom-out-100"
+        className={RESULT_MODAL}
       >
         {shown && <DetailView card={shown} run={run} />}
       </DialogContent>

@@ -33,3 +33,13 @@ export const SCROLL_POPOVER_LIST = "max-h-80 overflow-y-auto overscroll-contain"
 
 /** Sheet body between a fixed header and footer (SheetContent is a flex column): only the body scrolls. */
 export const SCROLL_SHEET_BODY = "min-h-0 flex-1 overflow-y-auto";
+
+/** A two-pane screen (Social › Inbox: list | conversation): the frame takes the viewport below the page header, never
+ *  under 28rem, and stops above the floating "Ask the agent" button so it never covers Send; each pane scrolls on its
+ *  own with SCROLL_PANE. */
+export const SCROLL_TWO_PANE = "h-[max(28rem,calc(100svh-15.5rem))]";
+export const SCROLL_PANE = "min-h-0 flex-1 overflow-y-auto overscroll-contain";
+
+/** A day split into hours (Posts › Schedule › Week): the hour grid scrolls inside a box tied to the viewport, never
+ *  under 24rem, under a sticky day header; the page keeps its own scroll. */
+export const SCROLL_TIME_GRID = "h-[max(24rem,calc(100svh-22rem))] overflow-y-auto overscroll-contain";

@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CheckIcon, HistoryIcon, Maximize2Icon, Minimize2Icon, SquarePenIcon, XIcon } from "lucide-react";
 import { useAgentChat } from "@/components/features/agent-chat/agent-chat-provider";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
-import { GUIDE_THREAD } from "@/components/features/agent-chat/guided-start";
 import { ASK_RATING_AFTER, type SentFile, type Thread, timeAgo } from "@/components/features/agent-chat/data";
 import { MessageView, type PartHandlers, RatingPrompt } from "@/components/features/agent-chat/message-view";
 import { OpenAtLatest } from "@/components/features/agent-chat/open-at-latest";
@@ -79,9 +78,7 @@ export function AgentPanel({
 
   // One-tap rating once the conversation has ASK_RATING_AFTER answers (live AgentChatCore ASK_AFTER_TURNS).
   const answers = thread?.messages.filter((m) => m.role === "agent").length ?? 0;
-  // Not in the guided start: its messages are suggestions, not answers to rate.
-  const askRating =
-    Boolean(thread) && thread?.id !== GUIDE_THREAD && !busy && answers >= ASK_RATING_AFTER && thread?.rating !== "dismissed";
+  const askRating = Boolean(thread) && !busy && answers >= ASK_RATING_AFTER && thread?.rating !== "dismissed";
 
   return (
     <section
