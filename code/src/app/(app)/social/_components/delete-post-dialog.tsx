@@ -15,13 +15,11 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { SUPPORTED_NETWORKS, type SocialNetwork, type SocialPost } from "@/lib/mock/social";
-import { socialActions, useSocial } from "@/lib/mock/social-store";
+import { socialActions, socialNow, useSocial } from "@/lib/mock/social-store";
 import { brand, LIVE_DELETE } from "./rules";
 
-const names = (nets: SocialNetwork[]) => {
-  const b = nets.map(brand);
-  return b.length < 2 ? (b[0] ?? "") : `${b.slice(0, -1).join(", ")} and ${b.at(-1)}`;
-};
+const list = (b: string[]) => (b.length < 2 ? (b[0] ?? "") : `${b.slice(0, -1).join(", ")} and ${b.at(-1)}`);
+const names = (nets: SocialNetwork[]) => list(nets.map(brand));
 
 /**
  * Delete a post (Posts row ⋯ and the post sheet). Once a page has it live, Saella can also take it down where the
@@ -48,10 +46,27 @@ function Body({ post, onClose, onDeleted }: { post: SocialPost; onClose: () => v
   const can = live.filter((n) => out.some((t) => t.network === n && down(t)));
   const byHand = live.filter((n) => out.some((t) => t.network === n && !down(t)));
   const [takeDown, setTakeDown] = useState(true);
-  const stays = takeDown ? byHand : live;
+  // Where it stays live. A network that comes down on one account and not another (an Instagram no Page links to)
+  // names the account, so "remove it from Instagram" and "stays live on Instagram" never read as one.
+  const stays = takeDown
+    ? byHand.flatMap((n) =>
+        can.includes(n)
+          ? out.filter((t) => t.network === n && !down(t)).map((t) => {
+              const a = accounts.find((x) => x.id === t.accountId);
+              return `${a?.handle ? `@${a.handle}` : (a?.name ?? brand(n))} (${brand(n)})`;
+            })
+          : [brand(n)]
+      )
+    : live.map(brand);
 
   const confirm = () => {
     socialActions.removePost(post.id);
+    // A post taken down takes its comments with it: they leave the Inbox (and its counts). Where it stays live, its
+    // comments stay too.
+    if (takeDown) {
+      const gone = new Set(out.filter(down).map((t) => t.accountId));
+      for (const m of socialNow().inbox) if (m.postId === post.id && gone.has(m.accountId)) socialActions.removeInbox(m.id);
+    }
     onClose();
     onDeleted?.();
     toast.success(takeDown && can.length ? `Post deleted and removed from ${names(can)}` : "Post deleted");
@@ -65,7 +80,7 @@ function Body({ post, onClose, onDeleted }: { post: SocialPost; onClose: () => v
           {!live.length
             ? "It won't go out, and it leaves Saella."
             : stays.length
-              ? `It leaves Saella. It stays live on ${names(stays)}: remove it by hand in the app.`
+              ? `It leaves Saella. It stays live on ${list(stays)}: remove it by hand in the app.`
               : "It leaves Saella and comes down from every page. This can't be undone."}
         </AlertDialogDescription>
       </AlertDialogHeader>

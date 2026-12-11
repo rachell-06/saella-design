@@ -267,7 +267,7 @@ export function CompanyPicker({
               )}
               {/* Only when a row shown is ticked: picks hidden by "See locked" or a filter don't count. */}
               {shownSelected > 0 && (
-                // Secondary: quieter than "Select all", still underlined on hover.
+                // Secondary: quieter than "Select all", ink on hover.
                 <Button
                   variant="link"
                   className="h-auto min-h-6 border-0 p-0 text-muted-foreground hover:text-foreground"

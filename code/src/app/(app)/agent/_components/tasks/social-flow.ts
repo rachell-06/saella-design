@@ -1,7 +1,7 @@
 // The social task (moved from the /social/post-3 draft, designer 2026-12-04): the post as the agent plans and runs it.
 // The Plan is a SocialDraft (what, where, when); the steps after Start read it (write → fit to each page → checks, PRD-12
 // SOC-FLOW-001), and the Review sends the pages that passed their checks. Mock rules only, no NLU.
-import { SUPPORTED_NETWORKS, type SocialAccount, type SocialMedia, type SocialNetwork } from "@/lib/mock/social";
+import { SUPPORTED_NETWORKS, type SocialAccount, type SocialCollection, type SocialMedia, type SocialNetwork, type SocialPost } from "@/lib/mock/social";
 import { WORKSPACE_TZ_LABEL } from "@/lib/time";
 import { brand } from "@/app/(app)/social/_components/rules";
 import { type Adapted, adapt, blockedReason, type Problem, problemsOf } from "@/app/(app)/social/_components/adapt";
@@ -20,7 +20,48 @@ export type SocialDraft = {
   when: "now" | "suggested";
   /** A page's own words, edited by hand in Preview (PRD-12: a target's body override). */
   own: Record<number, string>;
+  /** The collection the post goes in: every post has one (designer 2026-12-09). Saella picks the best fit; the user
+   *  changes it by typing its name or in the post's Details. null: the workspace has none yet, so Saella makes one
+   *  named after the post when it goes out. */
+  collectionId: number | null;
 };
+
+/** Words in the ask → words in a collection's name, most specific first. */
+const TOPICS: [RegExp, RegExp][] = [
+  [/\b(gifts?|christmas|holidays?|t[eế]t|birthday)\b/i, /\b(gift|holiday)/i],
+  [/\b(caf[eé]|partner|wholesale|hotel|restaurant|trade|b2b)/i, /\b(caf[eé]|partner|wholesale|trade)/i],
+  [/\b(mugs?|cups?|bowls?|plates?|tableware|vases?|glazes?|kiln|new|launch)\b/i, /\b(glaze|range|launch|autumn|new)/i],
+];
+/** The collection whose name the words carry in full ("Holiday gift sets", "autumn glaze"). */
+const namedIn = (text: string, collections: readonly SocialCollection[]) => {
+  const t = text.toLowerCase();
+  return collections.find((c) => {
+    const w = c.name.toLowerCase().split(/\s+/).filter((x) => x !== "collection");
+    return w.length > 0 && w.every((x) => t.includes(x));
+  });
+};
+/** Saella's pick of collection for an ask: one it names, else one that fits its topic, else the one posted to most
+ *  lately; null when the workspace has none. */
+export function fitCollection(text: string, collections: readonly SocialCollection[], posts: readonly SocialPost[]) {
+  const named = namedIn(text, collections);
+  if (named) return named.id;
+  for (const [ask, name] of TOPICS) {
+    const c = ask.test(text) ? collections.find((x) => name.test(x.name)) : undefined;
+    if (c) return c.id;
+  }
+  const latest = [...posts]
+    .filter((p) => collections.some((c) => c.id === p.collectionId))
+    .sort((a, b) => Date.parse(b.editedAt ?? b.createdAt) - Date.parse(a.editedAt ?? a.createdAt))[0];
+  return latest?.collectionId ?? collections[0]?.id ?? null;
+}
+/** The name of the collection Saella makes when the workspace has none: the post's subject ("Ember mugs"). */
+export const newCollectionName = (d: SocialDraft) => {
+  const n = d.intent.product?.name ?? "Studio news";
+  return n[0].toUpperCase() + n.slice(1);
+};
+/** The Plan's Collection row: its name, or the one Saella will make. */
+export const collectionLine = (d: SocialDraft, collections: readonly SocialCollection[]) =>
+  collections.find((c) => c.id === d.collectionId)?.name ?? `New: “${newCollectionName(d)}”`;
 
 /** What writing the post costs (AC-SOC-P-05: the per-network variants are one AI task). Named once, in the Plan. */
 export const POST_COST = 5;
@@ -135,11 +176,18 @@ const WORDING: Record<string, string> = {
 export function readChange(
   text: string,
   d: SocialDraft,
-  accounts: SocialAccount[]
+  accounts: SocialAccount[],
+  collections: readonly SocialCollection[] = []
 ): { next: SocialDraft; said: string; rewrite: boolean } | { refuse: string } | null {
   const t = text.toLowerCase();
   const said: string[] = [];
-  let { picked, why, when, intent, style } = d;
+  let { picked, why, when, intent, style, collectionId } = d;
+  // A collection named in full moves the post there ("put it in Holiday gift sets").
+  const named = namedIn(text, collections);
+  if (named && named.id !== collectionId) {
+    collectionId = named.id;
+    said.push(`in ${named.name}`);
+  }
   if (/\b(now|right away|asap|immediately|today)\b/.test(t)) {
     if (when !== "now") said.push("posting now");
     when = "now";
@@ -197,5 +245,5 @@ export function readChange(
 
   if (!said.length) return null;
   const dropped = d.dropped.filter((id) => !picked.includes(id));
-  return { next: { ...d, picked, why, dropped, when, intent, style, own: rewrite ? {} : d.own }, said: said.join(", "), rewrite };
+  return { next: { ...d, picked, why, dropped, when, intent, style, collectionId, own: rewrite ? {} : d.own }, said: said.join(", "), rewrite };
 }

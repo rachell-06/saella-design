@@ -82,6 +82,9 @@
   /* Chữ mờ nhất còn đạt AA: placeholder, timestamp, caption.
      LP ink-3 #74878A chỉ 3.77:1 trên trắng nên app làm đậm một bậc */
   --subtle-foreground: #62747a; /* [ĐX] 4.89:1 trắng, 4.51:1 fog */
+  /* Chữ gợi ý trong ô nhập khi còn trống (placeholder): neutral rất nhạt (designer 2026-12-10), cố ý dưới AA
+     vì không phải nội dung; chữ người dùng gõ vẫn foreground */
+  --placeholder: #a9b4b6; /* [ĐX] 2.2:1 trắng */
 
   /* ---------- Riêng Saella: màu ngữ nghĩa ----------
      Mỗi họ 4 biến: X (nền đặc / icon / viền), X-foreground (chữ trên nền đặc),
@@ -131,6 +134,8 @@
   --elevation-raise: 0 2px 4px rgba(12, 33, 36, 0.06), 0 16px 40px rgba(12, 33, 36, 0.12); /* a card lifted on hover (agent result cards) */
   --elevation-float: 0 2px 6px rgba(12, 33, 36, 0.08), 0 30px 60px rgba(12, 33, 36, 0.18); /* [LP] shadow-float: dialog, sheet */
   --elevation-spotlight: 0 0 0 200vmax rgba(4, 25, 28, 0.32); /* [Saella] product tour: dims the page around the step's target (deep, softer than the dialog overlay) */
+  --elevation-bubble: 0 2px 4px rgba(12, 33, 36, 0.14), 0 10px 28px rgba(12, 33, 36, 0.26); /* [Saella] bong bóng agent: bóng rõ (designer 2026-12-10) */
+  --elevation-bubble-hover: 0 3px 6px rgba(12, 33, 36, 0.16), 0 16px 36px rgba(12, 33, 36, 0.32);
 
   --font-size-dense: 0.8125rem; /* [ĐX] 13px: chỉ bảng dày (CLAUDE.md). LP mock dùng 13–13.5px */
   --line-height-dense: 1.125rem; /* [ĐX] 18px */
@@ -162,6 +167,15 @@
   --email-tag: #fdf3e9; /* chip merge tag */
   --email-error-soft: #fcebe8;
   --email-error: #b4321f; /* 5.32:1 trên error-soft */
+
+  /* ---------- Riêng Saella: nhân vật Saella (avatar agent) ----------
+     Bong bóng "Ask the agent" và mục Agent ở sidebar (components/saella/saella-avatar.tsx, spec designer 2026-12-10):
+     nhân vật giữ màu brand ở CẢ HAI chế độ, như khung email: đĩa đào, viền mực, mặt trắng, chỏm tóc cam. Cùng giá trị
+     light của foreground / background / primary-soft / brand; không khai báo lại trong .dark. */
+  --saella-ink: #0c2124; /* = foreground (light) */
+  --saella-face: #ffffff; /* = background (light) */
+  --saella-disc: #fbeee0; /* = primary-soft (light) */
+  --saella-tuft: #bf6603; /* = brand (light) */
 }
 
 /* ---------- Dark mode ----------
@@ -225,6 +239,7 @@
   --deep-2: #0a2a2e;
 
   --subtle-foreground: #8f8f8f; /* 6.12:1 nền, 5.54:1 card, 4.68:1 muted */
+  --placeholder: #5e5e5e; /* chữ gợi ý ô nhập, rất nhạt trên nền tối */
 
   --success: #4cc38a;
   --success-foreground: #0a0a0a;
@@ -255,6 +270,8 @@
   --elevation-raise: 0 2px 4px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.45);
   --elevation-float: 0 2px 6px rgba(0, 0, 0, 0.35), 0 30px 60px rgba(0, 0, 0, 0.55);
   --elevation-spotlight: 0 0 0 200vmax rgba(0, 0, 0, 0.5);
+  --elevation-bubble: 0 2px 4px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.6);
+  --elevation-bubble-hover: 0 3px 6px rgba(0, 0, 0, 0.45), 0 16px 36px rgba(0, 0, 0, 0.7);
 
   --selection: #55340f;
 
@@ -299,6 +316,7 @@
   --color-deep: var(--deep);
   --color-deep-2: var(--deep-2);
   --color-subtle-foreground: var(--subtle-foreground);
+  --color-placeholder: var(--placeholder);
   --color-sidebar-hover: var(--sidebar-hover);
 
   /* Ngữ nghĩa */

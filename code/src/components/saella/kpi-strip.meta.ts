@@ -9,13 +9,14 @@ export const kpiStripMeta: ComponentMeta = {
     default: "Label, value, one short note under it.",
     "detail=": "Counts or threshold behind the number, shown in a tooltip instead of an extra line.",
     "href=": "The whole cell links to the filtered list behind the number; an arrow after the note shows it is clickable.",
-    "delta=": "Small change vs a previous period next to the number; the period goes in the tooltip.",
+    "action=": "One small button for the next step at the cell's bottom right (Insights: outline \"See posts\", the page's one orange \"Reply\").",
+    "delta=":"Small change vs a previous period next to the number; the period goes in the tooltip.",
     "muted": "Grey value: too few sends to judge, or not available yet.",
     "tone=warning | danger": "Value past a threshold; icon + soft-foreground text. For rates, comes from rateKpi().",
     loading: "Skeleton in place of the value.",
   },
   relationships: {
-    usedIn: ["Overview", "Campaign detail", "Batch report (all tabs)", "Template detail", "Settings / Billing"],
+    usedIn: ["Overview", "Campaign detail", "Batch report (all tabs)", "Template detail", "Settings / Billing", "Social › Insights"],
     preferInstead: {
       "an email rate in a cell": "spread rateKpi(kind, part, whole) into KpiStripItem",
       "a number that needs its own card": "do not build one; put it in a KpiStrip cell",

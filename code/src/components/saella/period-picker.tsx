@@ -5,7 +5,8 @@
 // Redone 2026-11-13 (designer): the popover is a short list like a menu (presets with a check on the active one, then
 // "Custom range…"). Presets apply at once and close. The calendar shows only after "Custom range…": a 2-month range
 // Calendar (as Studio Admin's DateRangePicker), a draft applied on Apply, and Back to the list. Days after today can't
-// be picked. Reopening while a custom range is active opens straight on the calendar.
+// be picked. Reopening while a custom range is active opens straight on the calendar. With `maxDays`, once the first
+// day is picked, days too far from it are off (greyed, not clickable) instead of a clamp after Apply.
 
 import { useState } from "react";
 import { CalendarIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
@@ -31,10 +32,15 @@ export function PeriodPicker({
   to,
   label,
   today,
+  maxDays,
+  openOn,
   onPreset,
   onRange,
   className,
+  id,
 }: {
+  /** The trigger's id, for a label beside it (Posts: the "When" section of Filter). */
+  id?: string;
   presets: readonly PeriodPreset[];
   /** Active preset value, or "range" for a custom range. */
   value: string;
@@ -44,6 +50,10 @@ export function PeriodPicker({
   label: string;
   /** Last pickable day, "YYYY-MM-DD". */
   today: string;
+  /** Longest range in days: once the first day is picked, days further away can't be picked (Posts, 30). */
+  maxDays?: number;
+  /** Month the calendar opens on, "YYYY-MM-DD" (default: the month before `today`). */
+  openOn?: string;
   onPreset: (value: string) => void;
   onRange: (from: string, to: string) => void;
   className?: string;
@@ -52,6 +62,11 @@ export function PeriodPicker({
   const [custom, setCustom] = useState(false);
   const [draft, setDraft] = useState<DateRange | undefined>();
   const last = toDate(today)!;
+  const first = toDate(openOn);
+  // While only the first day is picked, the other end must sit within maxDays of it, on either side.
+  const span = maxDays && draft?.from && !draft.to ? maxDays - 1 : null;
+  const near = (days: number) => new Date(draft!.from!.getFullYear(), draft!.from!.getMonth(), draft!.from!.getDate() + days);
+  const disabled = span ? [{ after: last }, { before: near(-span) }, { after: near(span) }] : { after: last };
   const ready = !!draft?.from && !!draft?.to;
   const isRange = value === "range";
 
@@ -73,7 +88,7 @@ export function PeriodPicker({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={`Period: ${label}`} className={cn("justify-between font-normal", className)}>
+        <Button id={id} variant="outline" size="sm" aria-label={`Period: ${label}`} className={cn("justify-between font-normal aria-expanded:bg-background aria-expanded:text-foreground", className)}>
           <span className="flex items-center gap-1.5">
             <CalendarIcon data-icon="inline-start" className="text-muted-foreground" />
             {label}
@@ -81,7 +96,18 @@ export function PeriodPicker({
           <ChevronDownIcon data-icon="inline-end" className="text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className={cn("gap-0 p-0", custom ? "w-auto" : "w-48")}>
+      {/* Opens like a Select (designer 2026-12-10 "fix lỗi" in Posts › Filter, where it was narrower and shifted right):
+          the list is as wide as the trigger (12rem at least) and the trigger keeps its white fill while open. */}
+      <PopoverContent
+        align="end"
+        className={cn("gap-0 p-0", custom ? "w-auto" : "w-(--radix-popover-trigger-width) min-w-48")}
+        // Focus the panel, not the first preset: a focus ring on it read as a second pick next to the checked one
+        // (designer 2026-12-10). Tab still walks the list.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
+      >
         {!custom ? (
           <div className="flex flex-col gap-0.5 p-1" role="group" aria-label="Period">
             {presets.map((p) => {
@@ -123,9 +149,9 @@ export function PeriodPicker({
               resetOnSelect
               selected={draft}
               onSelect={setDraft}
-              defaultMonth={draft?.from ?? new Date(last.getFullYear(), last.getMonth() - 1, 1)}
+              defaultMonth={draft?.from ?? first ?? new Date(last.getFullYear(), last.getMonth() - 1, 1)}
               endMonth={last}
-              disabled={{ after: last }}
+              disabled={disabled}
               // Two months side by side: no outside days, or days repeat across the grids; fixed weeks keep both
               // grids the same height.
               showOutsideDays={false}

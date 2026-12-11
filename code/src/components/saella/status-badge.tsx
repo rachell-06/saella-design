@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 // - schedule: running / waiting for credits / paused / completed, on the schedule cards.
 // - recipient: one recipient of a batch, on every row of the report's Recipients table. Neutral for the plain
 //   outcomes (queued, delivered), soft tones for what the user acts on.
+// - social post: a post or page is Sending (Social › Posts), the warning tone of its yellow page mark (designer
+//   2026-12-09); its other words reuse the batch tones (scheduled, sent, failed, draft).
 export type CampaignStatus = "not-started" | "active" | "ended" | "archived";
 export type TemplateStatus = "template-active" | "template-inactive";
 export type BatchStatus = "draft" | "scheduled" | "sending" | "sent" | "paused" | "failed";
@@ -20,7 +22,8 @@ export type RecipientStatus =
   | "recipient-bounced"
   | "recipient-unsubscribed"
   | "recipient-complained";
-export type Status = CampaignStatus | TemplateStatus | BatchStatus | ScheduleCardStatus | RecipientStatus;
+export type SocialPostStatus = "post-sending";
+export type Status = CampaignStatus | TemplateStatus | BatchStatus | ScheduleCardStatus | RecipientStatus | SocialPostStatus;
 
 const statusStyles: Record<Status, { label: string; className: string }> = {
   "not-started": { label: "Not started", className: "bg-info-soft text-info-soft-foreground" },
@@ -46,6 +49,7 @@ const statusStyles: Record<Status, { label: string; className: string }> = {
   "recipient-bounced": { label: "Bounced", className: "bg-destructive-soft text-destructive-soft-foreground" },
   "recipient-unsubscribed": { label: "Unsubscribed", className: "bg-warning-soft text-warning-soft-foreground" },
   "recipient-complained": { label: "Marked as spam", className: "bg-destructive-soft text-destructive-soft-foreground" },
+  "post-sending": { label: "Sending", className: "bg-warning-soft text-warning-soft-foreground" },
 };
 
 export function statusLabel(status: Status) {

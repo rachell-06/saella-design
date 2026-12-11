@@ -91,7 +91,7 @@ export function LeftOutDialog({
       note: earlier ? (
         <>
           In{" "}
-          <Link href={`/batches/${earlier.id}/report`} className="text-primary underline-offset-4 hover:underline">
+          <Link href={`/batches/${earlier.id}/report`} className="-mx-0.5 rounded-sm px-0.5 font-medium text-foreground hover:bg-muted">
             {batchTitle(earlier)}
           </Link>
           {earlier.sentAt && ` on ${formatDate(earlier.sentAt.slice(0, 10), true)}`}.

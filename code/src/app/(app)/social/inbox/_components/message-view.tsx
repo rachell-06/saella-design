@@ -26,11 +26,12 @@ import { NOW_MS, personName, TEAM, timeOf, whenShort } from "../../_components/m
 import { brand } from "../../_components/rules";
 import { MSG_TIME, NetAvatar, ReplyBox } from "./inbox-parts";
 
-const firstName = (who: string) => who.split(/[ .]/)[0];
+/** A person's first name; a handle ("lan.home.saigon") stays whole, its first part ("lan") reads like a typo. */
+const firstName = (who: string) => (who.includes(" ") ? who.split(" ")[0] : who);
 
 /** Why the reply box is closed, in the PRD's words (AC-SOC-I-14, EC-SOC-21). */
 const LOCKED = {
-  closed: "More than 7 days have passed since the customer's last message, so this conversation can no longer be answered.",
+  closed: "Over 7 days since their last message. You can't reply here now.",
   waiting: "They haven't answered yet. You can continue this conversation once they reply.",
 } as const;
 
@@ -73,8 +74,11 @@ export function MessageView({
     toast.success(who ? `Assigned to ${who === CURRENT_USER ? "you" : personName(who)}` : "Unassigned");
   };
   const setDone = (done: boolean) => {
+    const before = m.status;
     socialActions.updateInbox(m.id, (x) => ({ ...x, status: done ? "done" : "open" }));
-    toast.success(done ? "Closed, no reply needed" : "Moved back to unanswered");
+    toast.success(done ? "Marked as no reply needed" : "Moved back to unanswered", {
+      action: { label: "Undo", onClick: () => socialActions.updateInbox(m.id, (x) => ({ ...x, status: before })) },
+    });
   };
 
   return (

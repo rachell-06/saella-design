@@ -13,10 +13,12 @@ export type SwitchItem = {
   network: SocialNetwork;
   title: string;
   sub?: string;
-  /** The account's own picture; without it the row shows the network icon. */
-  avatar?: React.ReactNode;
-  /** Small state mark beside the name in the rail (ready, live, failed…). */
-  badge?: React.ReactNode;
+  /** What leads the row: the page's mark (network icon + its state: live, failed…); without it, the network icon. */
+  mark?: React.ReactNode;
+  /** In place of `sub`: the page's own numbers (Likes, Comments). */
+  stats?: React.ReactNode;
+  /** A small action for this row only (Retry a failed page), beside the row, never inside its button. */
+  action?: React.ReactNode;
   /** Above the preview: status, link, what needs fixing. */
   head?: React.ReactNode;
   body: React.ReactNode;
@@ -36,7 +38,7 @@ export function PreviewSwitcher({
   className?: string;
   /** The item shown first (a failed page), instead of the first in the rail. */
   initialKey?: string;
-  /** Rail grouped under a header per network (icon + name + count); rows then show the account's avatar. */
+  /** Rail grouped under a header per network (icon + name + count). */
   groupByNetwork?: boolean;
 }) {
   // Grouped: rows in network order, so ← → walk the rail as it reads.
@@ -58,22 +60,32 @@ export function PreviewSwitcher({
   }, [items, cur?.key]);
 
   if (!cur) return null;
-  const row = (i: SwitchItem) => (
-    <ListRow
-      key={i.key}
-      selected={i.key === cur.key}
-      onSelect={() => setActive(i.key)}
-      // Neutral selection, as the Inbox list (designer 2026-12-08: less orange).
-      className="gap-2.5 px-3 py-2 aria-[current=true]:bg-muted aria-[current=true]:before:opacity-0 focus-visible:ring-foreground/30"
-    >
-      {i.avatar ?? <NetworkIcon network={i.network} size={24} />}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium">{i.title}</span>
-        {i.sub && <span className="truncate text-sm text-muted-foreground">{i.sub}</span>}
-      </span>
-      {i.badge}
-    </ListRow>
-  );
+  const row = (i: SwitchItem) => {
+    const button = (
+      <ListRow
+        key={i.key}
+        selected={i.key === cur.key}
+        onSelect={() => setActive(i.key)}
+        // Neutral selection, as the Inbox list (designer 2026-12-08: less orange).
+        className="gap-3 px-3 py-2.5 aria-[current=true]:bg-muted aria-[current=true]:before:opacity-0 focus-visible:ring-foreground/30"
+      >
+        {i.mark ?? <NetworkIcon network={i.network} size={28} />}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-sm font-medium">{i.title}</span>
+          {/* The row's action (Retry) sits on this second line, so the page's name keeps the full width (UX pass
+              2026-12-08: "Northwind Stu…" beside Retry). */}
+          {i.stats ?? (i.sub && <span className={cn("truncate text-sm text-muted-foreground", i.action && "pr-16")}>{i.sub}</span>)}
+        </span>
+      </ListRow>
+    );
+    if (!i.action) return button;
+    return (
+      <div key={i.key} className="relative">
+        {button}
+        <div className="absolute right-3 bottom-2">{i.action}</div>
+      </div>
+    );
+  };
   return (
     // Standing on a page it takes rounded-card (pass className); inside a sheet it stays rounded-lg (DESIGN.md §6).
     // shrink-0: in the post sheet's scrolling body it keeps its full height, so the body scrolls to the end of the

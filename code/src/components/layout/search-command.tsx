@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlusIcon, SearchIcon } from "lucide-react";
 import { OPEN_SEARCH_EVENT, navItems, subPages } from "@/components/layout/app-sidebar";
-import { SaellaMini } from "@/components/saella/saella-mini";
+import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { TextHighlight } from "@/components/saella/text-highlight";
 import { Button } from "@/components/ui/button";
 import {
@@ -105,8 +105,8 @@ export function SearchCommand({
                   onAskAgent?.();
                 }}
               >
-                {/* The agent's face, as on the launcher (DESIGN.md §2: the agent is Saella mini, not ✨). */}
-                <SaellaMini size={20} badge={false} aria-hidden className="-mx-0.5 size-5" />
+                {/* The agent's face, as on the launcher (DESIGN.md §2: the agent is Saella, not ✨). */}
+                <SaellaAvatar variant="nav" size={20} className="-mx-0.5" />
                 <TextHighlight text="Ask the agent" query={query} />
               </CommandItem>
               <CommandItem onSelect={() => go("/campaigns/new")}>

@@ -2,11 +2,10 @@
 
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { SUPPORTED_NETWORKS, type SocialAccount, type SocialPost } from "@/lib/mock/social";
-import { WORKSPACE_TZ_LABEL } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { addDays, addMonths, dayKey, dayLabel, monthLabel, monthWeeks, timeOf, TODAY_KEY, weekStartOf, whenOf } from "./model";
+import { addDays, addMonths, dayKey, dayLabel, monthLabel, monthWeeks, partKey, timeOf, timeParts, TODAY_KEY, weekStartOf, whenOf } from "./model";
 import { PageMark } from "./page-marks";
 import { postName } from "./rules";
 import { markStatus, postLabel, WeekGrid } from "./week-grid";
@@ -14,7 +13,7 @@ import { markStatus, postLabel, WeekGrid } from "./week-grid";
 export type CalendarMode = "month" | "week";
 
 // Posts › Schedule (designer 2026-12-07): the same posts as List on a calendar, built in-house (no FullCalendar).
-// Layout after Studio Admin's calendar page: a header strip (period title + count, then Month / Week and Today ‹ ›),
+// Layout after Studio Admin's calendar page: a header strip (‹ › and the period title; Month / Week is chosen in Posts' view switch),
 // the grid below. Month: a day cell lists up to 3 posts, "+N more" opens that day's week. Week: an hour grid like
 // Outlook's (week-grid.tsx): posts at their time, drag one that hasn't gone out to reschedule it. A click on today or a
 // later day (in Week, a half hour still ahead) writes a post for it; the past is view only.
@@ -58,8 +57,10 @@ export function ScheduleView({
   const weeks = monthWeeks(month);
   const shownDays = mode === "month" ? weeks.flat() : Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
+  // A post whose pages go at different times shows at each time, with the pages going then (`timeParts`).
+  const parts = posts.flatMap(timeParts);
   const byDay = new Map<string, SocialPost[]>();
-  for (const p of posts) {
+  for (const p of parts) {
     const at = whenOf(p);
     if (!at) continue;
     const k = dayKey(at);
@@ -67,10 +68,8 @@ export function ScheduleView({
   }
   for (const list of byDay.values()) list.sort((a, b) => Date.parse(whenOf(a)!) - Date.parse(whenOf(b)!));
 
-  // The count beside the title is the period's own posts (Studio Admin: "31 days - 12 events"); the zone sits beside it
-  // once for every time on the grid (PATTERNS.md §9.8).
-  const inPeriod = shownDays.filter((d) => (mode === "week" || d.startsWith(month)) && byDay.has(d)).reduce((n, d) => n + byDay.get(d)!.length, 0);
   const title = mode === "month" ? monthLabel(month) : weekLabel(weekStart);
+  const showsToday = mode === "month" ? TODAY_KEY.startsWith(month) : shownDays.includes(TODAY_KEY);
   const step = (n: number) => onNavigate(mode, mode === "month" ? `${addMonths(month, n)}-01` : addDays(anchor, 7 * n));
 
   const pastDay = (d: string) => d < TODAY_KEY;
@@ -99,7 +98,7 @@ export function ScheduleView({
     const first = SUPPORTED_NETWORKS.find((n) => p.targets.some((t) => t.network === n));
     return (
       <Button
-        key={p.id}
+        key={partKey(p)}
         variant="ghost"
         data-cal-post={p.id}
         aria-label={postLabel(p)}
@@ -115,47 +114,51 @@ export function ScheduleView({
     );
   };
 
+  // Today: a solid dot on the number plus the word, so it reads at a glance; days gone are muted (designer 2026-12-09).
   const dayNumber = (d: string, outside = false) => (
-    <span
-      className={cn(
-        "flex size-6 items-center justify-center rounded-full text-sm tabular-nums",
-        d === TODAY_KEY ? "bg-primary-soft font-medium text-primary-soft-foreground" : outside ? "text-muted-foreground" : "text-foreground"
-      )}
-    >
-      {Number(d.slice(8))}
+    <span className="flex items-center gap-1.5">
+      <span
+        className={cn(
+          "flex size-6 items-center justify-center rounded-full text-sm tabular-nums",
+          d === TODAY_KEY
+            ? "bg-primary font-semibold text-primary-foreground"
+            : outside || pastDay(d)
+              ? "text-muted-foreground"
+              : "text-foreground"
+        )}
+      >
+        {Number(d.slice(8))}
+      </span>
+      {d === TODAY_KEY && <span className="text-xs font-medium text-primary-soft-foreground">Today</span>}
     </span>
   );
 
   return (
     <div className="flex flex-col gap-3">
       <Tabs value={mode} onValueChange={(v) => onNavigate(v as CalendarMode, anchor)} className="gap-0 overflow-hidden rounded-card border bg-card">
+        {/* Only moving through time here (designer 2026-12-10): Month / Week sit in the List · Month · Week switch above. */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h2 className="text-lg leading-none font-medium" aria-live="polite">
-              {title}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {inPeriod} {inPeriod === 1 ? "post" : "posts"} · Times in {WORKSPACE_TZ_LABEL}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <TabsList variant="default" aria-label="Calendar view">
-              <TabsTrigger value="month">Month</TabsTrigger>
-              <TabsTrigger value="week">Week</TabsTrigger>
-            </TabsList>
-            <div className="flex items-center gap-1">
-              <Button variant="outline" size="icon" aria-label={mode === "month" ? "Previous month" : "Previous week"} onClick={() => step(-1)}>
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex items-center">
+              <Button variant="ghost" size="icon" aria-label={mode === "month" ? "Previous month" : "Previous week"} onClick={() => step(-1)}>
                 <ChevronLeftIcon />
               </Button>
-              <Button variant="outline" onClick={() => onNavigate(mode, TODAY_KEY)}>
-                Today
-              </Button>
-              <Button variant="outline" size="icon" aria-label={mode === "month" ? "Next month" : "Next week"} onClick={() => step(1)}>
+              <Button variant="ghost" size="icon" aria-label={mode === "month" ? "Next month" : "Next week"} onClick={() => step(1)}>
                 <ChevronRightIcon />
               </Button>
             </div>
+            <h2 className="truncate text-lg leading-none font-medium" aria-live="polite">
+              {title}
+            </h2>
+            {/* Only away from today (designer 2026-12-09): a "Today" button always on read as a label. */}
+            {!showsToday && (
+              <Button variant="outline" size="sm" onClick={() => onNavigate(mode, TODAY_KEY)}>
+                Back to today
+              </Button>
+            )}
           </div>
         </div>
+        {/* No line for drafts without a time (designer 2026-12-09): they live under Filter › Status › Drafts. */}
 
         <TabsContent value="month" className="mt-0">
           <div className="grid grid-cols-7 border-b">
@@ -181,7 +184,7 @@ export function ScheduleView({
                   data-past={past || undefined}
                   className={cn(
                     "group/day flex min-h-32 min-w-0 flex-col gap-0.5 border-r border-b p-1 nth-[7n]:border-r-0 nth-last-[-n+7]:border-b-0",
-                    outside && "bg-muted/40",
+                    past && "bg-muted",
                     d === TODAY_KEY && "bg-primary-subtle",
                     !past && "cursor-pointer hover:bg-muted/50"
                   )}
@@ -195,7 +198,7 @@ export function ScheduleView({
                   {list.length > visible.length && (
                     <Button
                       variant="link"
-                      className="h-6 justify-start border-0 px-1 text-sm text-muted-foreground hover:text-foreground"
+                      className="h-6 justify-start border-0 px-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground hover:no-underline"
                       onClick={() => onNavigate("week", d)}
                     >
                       +{list.length - visible.length} more
@@ -208,7 +211,7 @@ export function ScheduleView({
         </TabsContent>
 
         <TabsContent value="week" className="mt-0">
-          <WeekGrid days={shownDays} posts={posts} accounts={accounts} label={title} onOpenPost={onOpenPost} onNewPost={onNewPost} />
+          <WeekGrid days={shownDays} posts={parts} accounts={accounts} label={title} onOpenPost={onOpenPost} onNewPost={onNewPost} />
         </TabsContent>
       </Tabs>
     </div>

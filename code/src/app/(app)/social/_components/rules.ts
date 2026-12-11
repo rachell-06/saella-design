@@ -2,7 +2,7 @@
 // Mirrors the live app (origin/development): lib/social/rules.ts, components/social/labels.ts.
 import type { SocialMedia, SocialNetwork, SocialPost, SocialTarget } from "@/lib/mock/social";
 import { SUPPORTED_NETWORKS } from "@/lib/mock/social";
-import type { Status } from "@/components/saella/status-badge";
+import { NOW } from "@/lib/mock/constants";
 
 export const NET_LABEL: Record<SocialNetwork, string> = {
   facebook: "Facebook Page",
@@ -12,7 +12,6 @@ export const NET_LABEL: Record<SocialNetwork, string> = {
   tiktok: "TikTok",
   youtube: "YouTube",
   pinterest: "Pinterest",
-  douyin: "Douyin",
 };
 /** The bare network name for sentences: "Facebook", not "Facebook Page". */
 export const brand = (n: SocialNetwork) => (n === "facebook" ? "Facebook" : n === "linkedin" ? "LinkedIn" : NET_LABEL[n]);
@@ -25,7 +24,6 @@ export const NET_WHAT: Record<SocialNetwork, string> = {
   tiktok: "account",
   youtube: "channel",
   pinterest: "account",
-  douyin: "account",
 };
 export const kindLabel = (n: SocialNetwork, kind?: string) => (n === "linkedin" && kind === "linkedin_member" ? "LinkedIn profile" : NET_LABEL[n]);
 
@@ -49,11 +47,10 @@ export const NETWORK_RULES: Record<SocialNetwork, NetworkRules> = {
   tiktok: { maxText: 2200, textOnly: false, maxImages: 0, video: true, videoOnly: true, mixMedia: false, maxVideoSeconds: 600 },
   pinterest: { maxText: 800, textOnly: false, maxImages: 5, video: false, mixMedia: false },
   youtube: { maxText: 5000, textOnly: false, maxImages: 0, video: true, videoOnly: true, mixMedia: false },
-  douyin: { maxText: 1000, textOnly: false, maxImages: 0, video: true, videoOnly: true, mixMedia: false, maxVideoSeconds: 900 },
 };
 
 /** Once a post is live: which networks let Saella take it down (live rules.ts LIVE_DELETE). */
-export const LIVE_DELETE: Record<SocialNetwork, boolean> = { facebook: true, instagram: false, threads: true, linkedin: true, tiktok: false, youtube: false, pinterest: true, douyin: false };
+export const LIVE_DELETE: Record<SocialNetwork, boolean> = { facebook: true, instagram: false, threads: true, linkedin: true, tiktok: false, youtube: false, pinterest: true };
 
 export type Issue = { level: "error" | "warn" | "info"; text: string };
 
@@ -96,38 +93,50 @@ export function checkPost(n: SocialNetwork, text: string, media: SocialMedia[]):
   return out;
 }
 
-/** One page's status on StatusBadge (dot + word). Social has no family of its own: the batch family is the closest.
- *  A page uses the post's words (PRD-12 BR-RULE-SOC-28): a page being sent is Scheduled ("Publishing…"), a copy the
- *  network removed stays Published, a cancelled page is Failed; the note (`issueText`) says which. */
-export const TARGET_STATUS: Record<SocialTarget["status"], { status: Status; label: string }> = {
-  draft: { status: "draft", label: "Draft" },
-  queued: { status: "scheduled", label: "Scheduled" },
-  publishing: { status: "scheduled", label: "Scheduled" },
-  published: { status: "sent", label: "Published" },
-  failed: { status: "failed", label: "Failed" },
-  removed: { status: "sent", label: "Published" },
-  cancelled: { status: "failed", label: "Failed" },
+const NOW_MS = Date.parse(NOW);
+
+/** The post's time has come (or page `t`'s own time, when its pages go at different times): sent with "Publish now",
+ *  or its time has passed. A page still waiting then is on its way (Sending), no longer booked (Scheduled). */
+export const isDue = (p: Pick<SocialPost, "sentNow" | "scheduledAt">, t?: Pick<SocialTarget, "scheduledAt">) => {
+  const at = t?.scheduledAt ?? p.scheduledAt;
+  return !!p.sentNow || !at || Date.parse(at) <= NOW_MS;
 };
 
-/** A page on its way that only needs time: being sent, or accepted and not shown by the network yet. Shown as a small
- *  moving mark, never as words (PRD-12 global rules, EC-SOC-04); screen readers hear "publishing". */
-export const isMoving = (t: Pick<SocialTarget, "status" | "issue">) => t.status === "publishing" || (t.status === "published" && t.issue === "pending_network");
+/** A page moving right now: being sent, or its post is due and it waits only for its turn. The one case for the turning
+ *  mark (`MovingMark`). A page the network holds back (its limit, or down) is waiting, not moving: no turning mark. */
+export const pageMoving = (t: Pick<SocialTarget, "status" | "issue">, due: boolean) => t.status === "publishing" || (due && t.status === "queued" && !t.issue);
 
-/** The page note shown after its word: held by the network, sent to TikTok drafts, removed by the network, cancelled.
- *  Null when the word (and the moving mark) says it all. */
+/** The page note shown after its word: sent to TikTok drafts, removed by the network, cancelled. Null when the word
+ *  says it all. A page the network holds back (its limit, or down) has no note (designer 2026-12-10: don't tell the user
+ *  it's delayed): it is just Sending, and Saella sends it once the network lets it. */
 export function pageNote(t: Pick<SocialTarget, "network" | "status" | "issue" | "tiktokDraft">) {
-  if (t.status === "queued" && t.issue === "rate_limited") return `Delayed by ${brand(t.network)}'s posting limit`;
-  if (t.status === "queued" && t.issue === "provider_down") return `${brand(t.network)} is down. It goes when it's back`;
   if (t.status === "published" && t.tiktokDraft) return "In TikTok drafts";
   if (t.status === "removed") return `Removed by ${brand(t.network)}`;
   if (t.status === "cancelled") return "Cancelled";
   return null;
 }
 
-/** A page's word on hover (page marks): the status, plus the short note when the word alone would mislead. */
-export function pageWord(t: Pick<SocialTarget, "network" | "status" | "issue" | "tiktokDraft">) {
+/** A page's state (designer 2026-12-09, PATTERNS.md "Trạng thái bài và trang"): four only, one word, one colour, one
+ *  glyph on every screen. Scheduled = waiting for its time; Sending = its time has come and it isn't out yet (going
+ *  out, waiting its turn, or held back by the network: its limit, or down); Published (removed by the network stays
+ *  Published, the note says so); Failed (cancelled too, BR-RULE-SOC-28). Null for a draft: a page shows no draft
+ *  state. `due`: the post's time has come (`isDue`). */
+export type PageState = "scheduled" | "sending" | "published" | "failed";
+export const PAGE_STATE_WORD: Record<PageState, string> = { scheduled: "Scheduled", sending: "Sending", published: "Published", failed: "Failed" };
+export function pageState(t: Pick<SocialTarget, "status" | "issue">, due = false): PageState | null {
+  if (t.status === "draft") return null;
+  if (t.status === "publishing") return "sending";
+  if (t.status === "queued") return due ? "sending" : "scheduled";
+  if (t.status === "published" || t.status === "removed") return "published";
+  return "failed";
+}
+
+/** A page's word on hover (page marks): its state, plus the short note when the word alone would mislead. */
+export function pageWord(t: Pick<SocialTarget, "network" | "status" | "issue" | "tiktokDraft">, due?: boolean) {
+  const state = pageState(t, due);
+  if (!state) return null;
   const note = pageNote(t);
-  return note ? `${TARGET_STATUS[t.status].label} · ${note}` : TARGET_STATUS[t.status].label;
+  return note ? `${PAGE_STATE_WORD[state]} · ${note}` : PAGE_STATE_WORD[state];
 }
 
 /** Why one failed page failed, short, for the note beside a Failed post ("Instagram needs reconnecting"). */
@@ -154,12 +163,11 @@ export function issueText(t: SocialTarget): string | null {
       return `${b} needs reconnecting. Reconnect, then retry.`;
     case "no_permission":
       return `No permission to post on this page. Ask a ${b} page admin.`;
+    // Held by the network (limit or down): Saella retries on its own and the user is not told (designer 2026-12-10).
     case "rate_limited":
-      return `Delayed by ${b}'s posting limit. Goes out on the next try.`;
     case "pending_network":
-      return null;
     case "provider_down":
-      return `${b} is down right now. It goes out when it's back.`;
+      return null;
     case "tiktok_creators":
       return "TikTok's daily limit is reached. Try again tomorrow.";
     case "tiktok_daily":

@@ -2,10 +2,10 @@
 // BR-RULE-SOC-03), days and times in workspace time (GMT+7, PATTERNS.md §9.8), and the next free posting slot.
 import type { Status } from "@/components/saella/status-badge";
 import { NOW } from "@/lib/mock/constants";
-import { localIso, type SocialAccount, type SocialPost, type SocialTarget } from "@/lib/mock/social";
+import { localIso, type SocialAccount, type SocialNetwork, type SocialPost, type SocialTarget } from "@/lib/mock/social";
 import { members } from "@/lib/mock/workspace";
 import { formatTime, WORKSPACE_TZ_LABEL } from "@/lib/time";
-import { brand, failNote, isMoving } from "./rules";
+import { failNote, isDue, pageMoving, pageState } from "./rules";
 
 export const NOW_MS = Date.parse(NOW);
 const DAY_MS = 86_400_000;
@@ -65,6 +65,18 @@ export const timeOf = (iso: string) => formatTime(new Date(iso));
 export const whenText = (iso: string) => `${dayLabel(dayKey(iso))}, ${timeOf(iso)} ${WORKSPACE_TZ_LABEL}`;
 /** "Today, 12:00 PM": the same without the time zone, for tight spots that put the zone in a tooltip. */
 export const whenShort = (iso: string) => `${dayLabel(dayKey(iso))}, ${timeOf(iso)}`;
+/** After "Edited": "just now", "3 h ago", "2 days ago"; past a week, "on Thu, Oct 1". */
+export function agoText(iso: string) {
+  const min = Math.max(0, Math.round((NOW_MS - Date.parse(iso)) / 60_000));
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  if (d === 1) return "yesterday";
+  if (d < 7) return `${d} days ago`;
+  return `on ${dayLabel(dayKey(iso))}`;
+}
 
 /** Which list a post sits in: Drafts, Upcoming (still to go out) or Published. */
 export type Phase = "draft" | "upcoming" | "published";
@@ -96,46 +108,91 @@ export function whenOf(p: SocialPost): string | null {
   return out[out.length - 1] ?? null;
 }
 
-/** Being sent now (AC-SOC-P-13 "Publishing…"): a page is going out, or the post's time has come and a page waits for
- *  nothing but its turn (a page held by the network's posting limit is "Delayed", not publishing). */
-export const publishingNow = (p: SocialPost) =>
-  p.targets.some((t) => t.status === "publishing") ||
-  ((!p.scheduledAt || Date.parse(p.scheduledAt) <= NOW_MS) && p.targets.some((t) => t.status === "queued" && !t.issue));
+/** A page's own time: its `scheduledAt` when the post's pages go at different times, else the post's. */
+export const targetAt = (p: Pick<SocialPost, "scheduledAt">, t: Pick<SocialTarget, "scheduledAt">) => t.scheduledAt ?? p.scheduledAt;
+
+/** The post with each page at its own time (New post › "A time per network", a moved piece of the calendar): the post
+ *  takes the earliest, a page keeps its own only when it differs (`SocialTarget.scheduledAt`), so a post whose pages
+ *  all go at once stores one time. */
+export function withTimes(p: SocialPost, timeOf: (t: SocialTarget) => string | null): SocialPost {
+  const times = p.targets.map(timeOf);
+  const set = times.filter((x): x is string => !!x);
+  const at = set.length ? set.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a)) : null;
+  return {
+    ...p,
+    scheduledAt: at,
+    targets: p.targets.map((t, i) => ({ ...t, scheduledAt: at && times[i] && Date.parse(times[i]!) !== Date.parse(at) ? times[i] : undefined })),
+  };
+}
 
 /**
- * The post's own status word, derived from its pages, with the note that says why when it isn't plain. PRD-12
- * BR-RULE-SOC-28 (AC-SOC-P-13), four words: Published when every page went out (a TikTok draft counts, noted "In TikTok
- * drafts"); Scheduled while pages wait or go out; Failed as soon as a page failed or was cancelled, even with pages still
- * going. A Failed note always gives the reason, after "Published n/m" when some went out ("Published 1/3 · Instagram
- * needs reconnecting"). `moving`: a page is being sent or not shown by its network yet, drawn as a small moving mark,
- * never as words (designer 2026-12-08, Design PRD). Draft only for a post never scheduled.
+ * The post as List and Calendar show it (designer 2026-12-09): one piece per time when its pages go at different
+ * times, each with only the pages going then, so every time on the calendar is true. A piece keeps the post's id (it
+ * opens the whole post); `partKey` tells pieces apart. A post that goes at one time is one piece.
  */
-export function postStatus(p: SocialPost): { status: Status; label: string; note?: string; moving?: boolean } {
-  const phase = phaseOf(p);
-  if (phase === "draft") return { status: "draft", label: "Draft" };
-  const failed = failedOf(p);
-  const cancelled = p.targets.some((t) => t.status === "cancelled");
-  const moving = publishingNow(p) || p.targets.some(isMoving) || undefined;
-  if (failed.length || cancelled) {
+export function timeParts(p: SocialPost): SocialPost[] {
+  if (!p.scheduledAt || p.sentNow || !p.targets.some((t) => t.scheduledAt && Date.parse(t.scheduledAt) !== Date.parse(p.scheduledAt!))) return [p];
+  const by = new Map<number, SocialTarget[]>();
+  for (const t of p.targets) {
+    const k = Date.parse(targetAt(p, t)!);
+    by.set(k, [...(by.get(k) ?? []), t]);
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([k, targets]) => ({ ...p, scheduledAt: new Date(k).toISOString(), targets }));
+}
+/** A piece's key on List and Calendar: the post and its time. */
+export const partKey = (p: SocialPost) => `${p.id}@${p.scheduledAt ?? ""}`;
+/** A later piece of a post (its pages carry their own time): the first piece alone carries the row's DOM id. */
+export const laterPart = (p: SocialPost) => p.targets.some((t) => !!t.scheduledAt);
+
+/** Something of the post is moving right now (`pageMoving`): a page going out, or due and waiting only for its turn.
+ *  A page the network holds back is waiting, not moving. */
+export const publishingNow = (p: SocialPost) => p.targets.some((t) => pageMoving(t, isDue(p, t)));
+
+/** The post's word on screen: Draft, or one of the four page states (PATTERNS.md "Trạng thái bài và trang"). */
+export type PostWord = "Draft" | "Scheduled" | "Sending" | "Published" | "Failed";
+
+/**
+ * The post's own status, rolled up from its pages' states (`pageState`), so the post's word never contradicts its page
+ * marks. PRD-12 BR-RULE-SOC-28 (AC-SOC-P-13) plus Sending (designer 2026-12-09), first match wins:
+ * 1. Failed: any page failed or was cancelled, even while others still go (PRD: "at least one account failed").
+ *    `count` ("1 of 3 pages") says how many when the post has several pages and not all failed; `note` keeps the PRD's
+ *    reason, after "Published n/m" when some went out ("Published 1/3 · Instagram needs reconnecting").
+ * 2. Sending: any page is Sending (its time came, not out yet). `moving` only when one really moves now; a page the
+ *    network holds back is just Sending, no note (designer 2026-12-10) and no turning mark.
+ * 3. Scheduled: pages wait for their time.
+ * 4. Published: every page went out (a TikTok draft counts, noted "In TikTok drafts").
+ * Draft only for a post never scheduled or sent.
+ */
+export function postStatus(p: SocialPost): { status: Status; label: PostWord; note?: string; count?: string; moving?: boolean; tag?: "Draft" | "Sending" } {
+  if (phaseOf(p) === "draft") return { status: "draft", label: "Draft", tag: "Draft" };
+  const states = p.targets.map((t) => pageState(t, isDue(p, t)));
+  const bad = states.filter((s) => s === "failed").length;
+  if (bad) {
+    const failed = failedOf(p);
     const reason = failed.length > 1 ? `${failed.length} pages failed` : failed.length ? failNote(failed[0]) : "Cancelled";
     const out = p.targets.filter(isOut).length;
-    return { status: "failed", label: "Failed", note: out ? `Published ${out}/${p.targets.length} · ${reason}` : reason, moving };
+    const total = p.targets.length;
+    return {
+      status: "failed",
+      label: "Failed",
+      note: out ? `Published ${out}/${total} · ${reason}` : reason,
+      count: total > 1 && bad < total ? `${bad} of ${total} pages` : undefined,
+      // A page still going out keeps the Sending tag beside Retry (designer 2026-12-10): the post isn't done yet.
+      tag: states.includes("sending") ? "Sending" : undefined,
+    };
   }
-  if (phase === "upcoming") {
-    // Once only pages held by the network are left, the delay is the news.
-    const held = p.targets.find((t) => t.status === "queued" && (t.issue === "rate_limited" || t.issue === "provider_down"));
-    const note = moving ? undefined : held?.issue === "rate_limited" ? `Delayed by ${brand(held.network)}'s posting limit` : held ? `${brand(held.network)} is down` : undefined;
-    return { status: "scheduled", label: "Scheduled", note, moving };
-  }
-  return { status: "sent", label: "Published", note: p.targets.some((t) => t.tiktokDraft) ? "In TikTok drafts" : undefined, moving };
+  if (states.includes("sending")) return { status: "post-sending", label: "Sending", moving: publishingNow(p) || undefined, tag: "Sending" };
+  if (states.includes("scheduled")) return { status: "scheduled", label: "Scheduled" };
+  return { status: "sent", label: "Published", note: p.targets.some((t) => t.tiktokDraft) ? "In TikTok drafts" : undefined };
 }
 
 /** The Status filter on Posts (designer 2026-12-07). Failed is something to act on, so a post may sit there as well
- *  as in its own list (a scheduled post with one failed page is in Scheduled and Failed). */
-export type PostFilter = "scheduled" | "drafts" | "published" | "failed";
+ *  as in its own list (a scheduled post with one failed page is in Scheduled and Failed). Drafts are a Status again,
+ *  not a tab (designer 2026-12-09): on List they show every draft, no date window. */
+export type PostFilter = "drafts" | "scheduled" | "published" | "failed";
 export const POST_FILTERS: { value: PostFilter; label: string }[] = [
-  { value: "scheduled", label: "Scheduled" },
   { value: "drafts", label: "Drafts" },
+  { value: "scheduled", label: "Scheduled" },
   { value: "published", label: "Published" },
   { value: "failed", label: "Failed" },
 ];
@@ -155,13 +212,7 @@ export function inFilter(p: SocialPost, f: PostFilter) {
  */
 export function nextFreeSlot(accounts: SocialAccount[], posts: readonly SocialPost[], fromMs = NOW_MS, skipPost?: number): string | null {
   if (!accounts.some((a) => a.slots?.times.length && a.slots.days.length)) return null;
-  const ids = new Set(accounts.map((a) => a.id));
-  const taken = new Set<string>();
-  for (const p of posts) {
-    if (!p.scheduledAt || p.id === skipPost) continue;
-    for (const t of p.targets)
-      if (ids.has(t.accountId) && t.status === "queued") taken.add(`${t.accountId}@${p.scheduledAt}`);
-  }
+  const taken = takenTimes(accounts, posts, skipPost);
   const start = dayKey(fromMs);
   for (let i = 0; i < 28; i++) {
     const day = addDays(start, i);
@@ -171,9 +222,48 @@ export function nextFreeSlot(accounts: SocialAccount[], posts: readonly SocialPo
     for (const hm of [...times].sort()) {
       const iso = localIso(day, hm);
       if (Date.parse(iso) <= fromMs) continue;
-      if (accounts.some((a) => taken.has(`${a.id}@${iso}`))) continue;
+      if (accounts.some((a) => taken.has(`${a.id}@${Date.parse(iso)}`))) continue;
       return iso;
     }
+  }
+  return null;
+}
+
+/** "accountId@ms" for every time these pages already have a post scheduled (each page at its own time). */
+function takenTimes(accounts: SocialAccount[], posts: readonly SocialPost[], skipPost?: number) {
+  const ids = new Set(accounts.map((a) => a.id));
+  const taken = new Set<string>();
+  for (const p of posts) {
+    if (p.id === skipPost) continue;
+    for (const t of p.targets) {
+      const at = targetAt(p, t);
+      if (at && ids.has(t.accountId) && t.status === "queued") taken.add(`${t.accountId}@${Date.parse(at)}`);
+    }
+  }
+  return taken;
+}
+
+/** The pages (of `accounts`) that already have another post at `at`: the composer's clash, said, never blocking. */
+export const clashAt = (accounts: SocialAccount[], posts: readonly SocialPost[], at: string, skipPost?: number) => {
+  const taken = takenTimes(accounts, posts, skipPost);
+  return accounts.filter((a) => taken.has(`${a.id}@${Date.parse(at)}`));
+};
+
+/** A good hour per network for pages without posting times (mock of common advice). */
+const USUAL_TIME: Partial<Record<SocialNetwork, string>> = { facebook: "09:00", instagram: "19:00", threads: "11:00", linkedin: "09:00", tiktok: "18:00" };
+
+/**
+ * A network's best time on New post › "Use best times" (designer 2026-12-09): the next posting time of its pages
+ * (Accounts › Posting times) free on all of them. Pages without posting times take the network's usual good hour, the
+ * first day it's free (`guessed`, said in the toast).
+ */
+export function bestTime(n: SocialNetwork, accounts: SocialAccount[], posts: readonly SocialPost[], skipPost?: number): { at: string; guessed: boolean } | null {
+  const slot = nextFreeSlot(accounts, posts, NOW_MS, skipPost);
+  if (slot) return { at: slot, guessed: false };
+  const taken = takenTimes(accounts, posts, skipPost);
+  for (let i = 0; i < 28; i++) {
+    const iso = localIso(addDays(TODAY_KEY, i), USUAL_TIME[n] ?? "09:00");
+    if (Date.parse(iso) > NOW_MS && !accounts.some((a) => taken.has(`${a.id}@${Date.parse(iso)}`))) return { at: iso, guessed: true };
   }
   return null;
 }

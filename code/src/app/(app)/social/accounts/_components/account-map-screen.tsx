@@ -3,12 +3,12 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Building2Icon, MessageSquareTextIcon, PlusIcon, SettingsIcon, UserIcon } from "lucide-react";
+import { Building2Icon, LockIcon, MessageSquareTextIcon, PlugIcon, PlusIcon, SettingsIcon, UserIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/saella/hint";
 import { cn } from "@/lib/utils";
-import { NETWORK_INFO, SUPPORTED_NETWORKS, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
+import { NETWORK_INFO, SUPPORTED_NETWORKS, TIKTOK_AUDITED, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
 import { socialActions, useSocial } from "@/lib/mock/social-store";
 import { WORKSPACE as WS } from "@/lib/mock/workspace";
 import { brand, kindLabel, NET_LABEL, NET_WHAT } from "../../_components/rules";
@@ -21,29 +21,30 @@ const WORKSPACE = WS.company;
 
 // Social › Accounts as an account map (designer 2026-12-03, made the real Accounts 2026-12-04), after the live app's
 // SocialConnections before #157. Workspace → network → the person who signed in → the pages posts go to, joined by
-// measured SVG connectors in neutral greys: live = dots running on a faint rail, paused = still line, lost = dashes. The "+" on a
+// measured SVG connectors in neutral greys: live = dots running on a faint rail, disconnected = still line. The "+" on a
 // connector adds a network login or a page; the gear or any account opens the network's drawer. The whole map shows in one
 // card at its own height, columns flexing to the page width (designer 2026-12-07: no canvas, no drag, no zoom).
 
 const DEMO = "Demo mode: nothing is sent to the real network";
 
-type Flow = "live" | "paused" | "lost";
+// Two states, as in the network sheet (designer 2026-12-10): a page switched off and a page that lost access both read
+// "Disconnected", with the same plug; the sheet's tooltip says why. Real-time updates off still posts: Live here, Inbox
+// warns.
+type Flow = "live" | "paused";
+const faulty = (a: SocialAccount) => a.status === "lost" || a.login.status !== "active";
 function flowOf(a: SocialAccount): Flow {
-  if (a.status === "lost" || a.login.status !== "active") return "lost";
-  return a.status === "active" ? "live" : "paused";
+  return a.status === "active" && !faulty(a) ? "live" : "paused";
 }
-/** A connector carries the best state below it: live if anything is live, else paused, else lost. */
-const best = (flows: Flow[]): Flow => (flows.includes("live") ? "live" : flows.includes("paused") ? "paused" : "lost");
-/** One name for a broken page everywhere (Posts alert, New post, Accounts): "Needs reconnecting". */
-const FLOW_LABEL: Record<Flow, string> = { live: "Live", paused: "Paused", lost: "Needs reconnecting" };
-// Connector strokes, neutral only (designer 2026-12-03): the nodes carry the colour (only a page that needs reconnecting), the
-// lines only the shape. Live: darker grey dots (round caps on a 0.1 dash) running on a faint grey rail; paused: a still,
-// light grey line; lost: grey dashes. The dots run with SMIL <animate>, left out under reduced motion.
+/** A connector carries the best state below it: live if anything is live, else disconnected. */
+const best = (flows: Flow[]): Flow => (flows.includes("live") ? "live" : "paused");
+const FLOW_LABEL: Record<Flow, string> = { live: "Live", paused: "Disconnected" };
+// Connector strokes, neutral only (designer 2026-12-03): the lines only the shape. Live: darker grey dots (round caps on
+// a 0.1 dash) running on a faint grey rail; disconnected: a still, light grey line. The dots run with SMIL <animate>,
+// left out under reduced motion.
 const RAIL = "fill-none stroke-border stroke-2";
 const FLOW_CLASS: Record<Flow, string> = {
   live: "fill-none stroke-subtle-foreground stroke-3 [stroke-dasharray:0.1_9] [stroke-linecap:round]",
   paused: "fill-none stroke-border stroke-2",
-  lost: "fill-none stroke-subtle-foreground/60 stroke-[1.5] [stroke-dasharray:5_5]",
 };
 const reducedQuery = "(prefers-reduced-motion: reduce)";
 const subscribeReduced = (cb: () => void) => {
@@ -88,10 +89,13 @@ export function AccountMapScreen() {
   const setAccounts = socialActions.setAccounts;
   // Only a workspace admin connects or disconnects; members see no Connect (PRD-12 BR-RULE-SOC-16). ?state=member
   // previews a member, as on Templates.
-  const admin = useSearchParams().get("state") !== "member";
+  const search = useSearchParams();
+  const admin = search.get("state") !== "member";
   /** The login that just signed in, while the person ticks what to add (AC-SOC-C-01). */
   const [picking, setPicking] = useState<{ n: SocialNetwork; how: ConnectHow; loginId?: number } | null>(null);
-  const [config, setConfig] = useState<SocialNetwork | null>(null);
+  // ?slots=<page id> (New post › "Set slots" / "Edit slots"): that page's network sheet opens on its posting times.
+  const [slotsFor] = useState(() => accounts.find((a) => a.id === Number(search.get("slots")))?.id);
+  const [config, setConfig] = useState<SocialNetwork | null>(() => accounts.find((a) => a.id === slotsFor)?.network ?? null);
   const [drawn, setDrawn] = useState<Drawn>({ w: 0, h: 0, paths: [], at: {} });
   const mapRef = useRef<HTMLDivElement>(null);
   /** The state picked in the summary: its pages are ringed for a moment after the map scrolls to them. */
@@ -134,7 +138,7 @@ export function AccountMapScreen() {
       for (const group of groups) {
         if (NETWORK_INFO.find((x) => x.network === n)?.fanout === "many") {
           const lid = group[0].loginId;
-          out.push({ from: netNode(n), to: loginNode(lid), flow: group[0].login.status === "active" ? best(group.map(flowOf)) : "lost" });
+          out.push({ from: netNode(n), to: loginNode(lid), flow: group[0].login.status === "active" ? best(group.map(flowOf)) : "paused" });
           for (const a of group) out.push({ from: loginNode(lid), to: accNode(a.id), flow: flowOf(a) });
         } else {
           for (const a of group) out.push({ from: netNode(n), to: accNode(a.id), flow: flowOf(a) });
@@ -249,7 +253,7 @@ export function AccountMapScreen() {
               that needs the user scrolls the map to that page. */}
           <div className="flex items-center border-b px-4 py-2.5">
             <ul aria-label="Pages by state" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground tabular-nums">
-              {(["live", "paused", "lost"] as const).map((f) => {
+              {(["live", "paused"] as const).map((f) => {
                 const pages = accounts.filter((a) => flowOf(a) === f);
                 if (!pages.length) return null;
                 const sample = (
@@ -259,7 +263,7 @@ export function AccountMapScreen() {
                     <path d="M1,3 H23" className={FLOW_CLASS[f]} />
                   </svg>
                 );
-                // The same words the pages carry on the map (Paused, Needs reconnecting), the count after them, as the
+                // The same words the pages carry on the map (Live, Disconnected), the count after them, as the
                 // filters read ("All 20"). Every state is a link: the map scrolls to its pages and rings them.
                 return (
                   <li key={f}>
@@ -267,14 +271,11 @@ export function AccountMapScreen() {
                       variant="ghost"
                       size="sm"
                       onClick={() => showState(f)}
-                      className={cn(
-                        "-mx-2 h-7 gap-2 px-2 font-normal",
-                        f === "lost" ? "text-destructive-soft-foreground hover:text-destructive-soft-foreground" : "text-muted-foreground hover:text-foreground"
-                      )}
+                      className="-mx-2 h-7 gap-2 px-2 font-normal text-muted-foreground hover:text-foreground"
                     >
                       {sample}
                       {FLOW_LABEL[f]}
-                      <span className={cn("font-medium", f !== "lost" && "text-foreground")}>{pages.length}</span>
+                      <span className="font-medium text-foreground">{pages.length}</span>
                     </Button>
                   </li>
                 );
@@ -319,6 +320,8 @@ export function AccountMapScreen() {
                 {connected.map((n) => {
                   const prompt = (prompts[n] ?? "").trim();
                   const demo = infoFor(n)?.route === "mock";
+                  // TikTok's rule until it approves Saella (connect-dialog.tsx, network-sheet.tsx say the same).
+                  const onlyMe = n === "tiktok" && !TIKTOK_AUDITED;
                   return (
                     <div key={n} className="flex items-center gap-12">
                       <div data-node={netNode(n)} className="group/net relative flex min-w-48 flex-[0_1_14rem] items-center gap-3 rounded-lg border bg-card p-3 pr-9">
@@ -326,8 +329,17 @@ export function AccountMapScreen() {
                         <span className="flex min-w-0 flex-col">
                           <span className="truncate text-sm font-medium">{NET_LABEL[n]}</span>
                           {/* Tags as quiet words (no coloured chips), only when there is something to say. */}
-                          {(demo || prompt) && (
+                          {(demo || prompt || onlyMe) && (
                             <span className="flex items-center gap-1.5 text-xs text-subtle-foreground">
+                              {onlyMe && (
+                                <Hint label="Until TikTok approves Saella">
+                                  <span tabIndex={0} className="inline-flex items-center gap-1">
+                                    <LockIcon aria-hidden className="size-3" />
+                                    Posts stay private
+                                  </span>
+                                </Hint>
+                              )}
+                              {onlyMe && (demo || prompt) && <span aria-hidden>·</span>}
                               {demo && (
                                 <Hint label={DEMO}>
                                   <span tabIndex={0}>Demo</span>
@@ -367,17 +379,12 @@ export function AccountMapScreen() {
                               {many(n) ? (
                                 <div
                                   data-node={loginNode(lid)}
-                                  className={cn(
-                                    "relative flex min-w-44 flex-[0_1_12rem] items-center gap-2 rounded-lg border bg-card px-3 py-2",
-                                    login.status !== "active" && "border-destructive/50 bg-destructive-soft"
-                                  )}
+                                  className="relative flex min-w-44 flex-[0_1_12rem] items-center gap-2 rounded-lg border bg-card px-3 py-2"
                                 >
                                   <UserIcon aria-hidden className="size-3.5 shrink-0 text-subtle-foreground" />
                                   <span className="flex min-w-0 flex-col">
                                     <span className="truncate text-sm text-muted-foreground">{login.displayName ?? NET_LABEL[n]}</span>
-                                    {login.status !== "active" && (
-                                      <span className="text-sm font-medium text-destructive-soft-foreground">Needs reconnecting</span>
-                                    )}
+                                    {login.status !== "active" && <span className="text-sm text-destructive-soft-foreground">Disconnected</span>}
                                   </span>
                                 </div>
                               ) : (
@@ -397,16 +404,16 @@ export function AccountMapScreen() {
                                       className={cn(
                                         "relative h-auto w-full justify-start gap-3 rounded-lg bg-card px-3 py-2.5 text-left font-normal whitespace-normal dark:bg-card",
                                         "hover:bg-muted hover:text-foreground dark:hover:bg-muted",
-                                        flow === "lost" && "border-destructive/50 bg-destructive-soft hover:bg-destructive-soft dark:bg-destructive-soft dark:hover:bg-destructive-soft",
                                         // Picked in the summary above: ringed for a moment so the eye lands on them.
                                         spot === flow && "ring-2 ring-primary ring-offset-2 ring-offset-card transition-shadow"
                                       )}
                                     >
                                       <span className="flex min-w-0 flex-1 flex-col">
-                                        <span className={cn("truncate text-sm font-medium", flow === "paused" && "text-subtle-foreground")}>{a.name}</span>
-                                        {/* Broken: said in place of the handle, so the name keeps its room. */}
-                                        {flow === "lost" ? (
-                                          <span className="truncate text-sm font-medium text-destructive-soft-foreground">{label}</span>
+                                        <span className="truncate text-sm font-medium">{a.name}</span>
+                                        {/* Disconnected, switched off or with a fault: said in place of the handle, as in the sheet, in
+                                            red (designer 2026-12-10). */}
+                                        {flow === "paused" ? (
+                                          <span className="truncate text-sm text-destructive-soft-foreground">{label}</span>
                                         ) : !a.canPublish ? (
                                           // Lost the right to post here (EC-SOC-08): said in place of the handle, like a broken page.
                                           <span className="truncate text-sm text-warning-soft-foreground">No permission</span>
@@ -414,8 +421,8 @@ export function AccountMapScreen() {
                                           <span className="truncate text-sm text-subtle-foreground">{a.handle ? `@${a.handle}` : kindLabel(a.network, a.kind)}</span>
                                         )}
                                       </span>
-                                      {/* Live is the normal state: no badge. Paused is a quiet word; Lost is the only colour. */}
-                                      {flow === "paused" && <span className="shrink-0 text-sm text-subtle-foreground">Paused</span>}
+                                      {/* The sheet's Connect plug, as a mark here: the card opens the sheet, where it connects. */}
+                                      {flow === "paused" && <PlugIcon aria-hidden className="size-4 shrink-0 text-foreground" />}
                                     </Button>
                                   );
                                 })}
@@ -496,7 +503,7 @@ export function AccountMapScreen() {
                     </span>
                   </div>
                   {admin ? (
-                    <Hint label={off ? (info?.error ?? UNAVAILABLE) : info?.route === "mock" ? DEMO : undefined}>
+                    <Hint label={off ? info?.error /* the card already says "Not available yet" */ : info?.route === "mock" ? DEMO : undefined}>
                       <span>
                         <Button variant="outline" size="sm" disabled={off} onClick={() => connect(n, "new")}>
                           <PlusIcon data-icon="inline-start" />
@@ -523,18 +530,24 @@ export function AccountMapScreen() {
         onSetStatus={(id, status) => {
           const a = accounts.find((x) => x.id === id)!;
           setAccounts((all) => all.map((x) => (x.id === id ? { ...x, status } : x)));
-          if (status === "active") toast.success(`${a.name} is live again.`);
-          else toast(`${a.name} paused.`);
+          if (status === "active") toast.success(`${a.name} connected.`);
+          else toast(`${a.name} disconnected.`);
         }}
         onDisconnect={(a, whole) => {
-          setAccounts((all) => all.filter((x) => (whole ? x.loginId !== a.loginId : x.id !== a.id)));
-          if ((byNetwork.get(a.network) ?? []).every((x) => (whole ? x.loginId === a.loginId : x.id === a.id))) setConfig(null);
+          // One page or account stays listed as Disconnected, Connect brings it back (designer 2026-12-10); a whole
+          // login goes.
+          if (!whole) setAccounts((all) => all.map((x) => (x.id === a.id ? { ...x, status: "disabled" } : x)));
+          else {
+            setAccounts((all) => all.filter((x) => x.loginId !== a.loginId));
+            if ((byNetwork.get(a.network) ?? []).every((x) => x.loginId === a.loginId)) setConfig(null);
+          }
           toast.success(whole ? `${brand(a.network)} login disconnected` : `${brand(a.network)} ${a.handle ? `@${a.handle}` : a.name} disconnected`);
         }}
         onConnect={connect}
         onPromptSaved={(n, p) => socialActions.setPrompt(n, p)}
         admin={admin}
         allAccounts={accounts}
+        slotsFor={slotsFor}
       />
       <ConnectDialog
         network={picking?.n ?? null}

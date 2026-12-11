@@ -43,6 +43,7 @@ export function KpiStripItem({
   loading = false,
   href,
   hrefLabel,
+  action,
 }: {
   label: string;
   /** Formatted value; undefined shows a dash. */
@@ -62,11 +63,20 @@ export function KpiStripItem({
   href?: string;
   /** Accessible name for the link; defaults to the label. */
   hrefLabel?: string;
+  /** One small button for the next step, at the cell's bottom right (Insights: "See posts", "Reply"). */
+  action?: React.ReactNode;
 }) {
   const flagged = tone && !muted && value;
   const Flag = tone === "danger" ? CircleAlertIcon : TriangleAlertIcon;
   const cell = (
-    <div className={cn("group/kpi relative flex min-w-0 flex-col gap-1 px-4 py-3", href && "transition-colors first:rounded-l-lg last:rounded-r-lg hover:bg-muted/50")}>
+    <div
+      className={cn(
+        "group/kpi relative flex min-w-0 flex-col gap-1 px-4 py-3",
+        href && "transition-colors first:rounded-l-lg last:rounded-r-lg hover:bg-muted/50",
+        // With an action: the button takes a column of its own at the bottom right, beside value and note.
+        action && "grid grid-cols-[minmax(0,1fr)_auto] content-start gap-x-3 [&>dd]:col-start-1 [&>dt]:col-start-1"
+      )}
+    >
       {href && (
         // A stretched link keeps dt/dd direct children of the cell (an <a> may not wrap them inside a <dl>).
         <Link href={href} scroll={false} aria-label={hrefLabel ?? label} className="absolute inset-0 rounded-[inherit] outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
@@ -106,6 +116,7 @@ export function KpiStripItem({
           {href && <ArrowRightIcon aria-hidden className="size-3.5 shrink-0 transition-transform group-hover/kpi:translate-x-0.5" />}
         </dd>
       )}
+      {action && !loading && <dd className="relative z-10 col-start-2! row-span-3 row-start-1 self-end">{action}</dd>}
     </div>
   );
   if (!detail || loading) return cell;

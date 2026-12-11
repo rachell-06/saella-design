@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { LinkIcon, type LucideIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import { SaellaHover } from "@/components/saella/saella-character";
-import { SaellaMini } from "@/components/saella/saella-mini";
+import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { Button } from "@/components/ui/button";
 import { AGENT_USER } from "@/lib/mock/agent-run";
 import { PillCue } from "./choice-card";
@@ -112,7 +112,7 @@ export function StartView({
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
-          <SaellaMini size={44} aria-hidden className="saella-mini-float size-11" />
+          <SaellaAvatar size={48} className="saella-face-float" />
           <h2 className="text-xl font-semibold text-balance tracking-title">
             {page ? `What can I help with on ${page.name}, ${AGENT_USER.name.split(" ")[0]}?` : QUESTION}
           </h2>

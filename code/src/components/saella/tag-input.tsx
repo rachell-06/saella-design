@@ -117,7 +117,7 @@ export function TagInput({
               }
             }}
             placeholder={value.length ? "" : placeholder}
-            className="h-6 min-w-24 flex-1 rounded-none border-0 bg-transparent px-1 text-sm shadow-none placeholder:text-subtle-foreground focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+            className="h-6 min-w-24 flex-1 rounded-none border-0 bg-transparent px-1 text-sm shadow-none placeholder:text-placeholder focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
           />
         </div>
       </PopoverAnchor>

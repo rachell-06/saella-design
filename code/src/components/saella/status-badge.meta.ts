@@ -12,15 +12,17 @@ export const statusBadgeMeta: ComponentMeta = {
       "Schedule card (Automate › Schedule, designer 2026-11-17): success / warning / paused / neutral tones.",
     "recipient-queued | recipient-delivered | recipient-opened | recipient-clicked | recipient-bounced | recipient-unsubscribed | recipient-complained":
       "One recipient of a batch (report › Recipients, a badge on every row, designer 2026-11-18). Queued/Delivered neutral; held by an auto-pause: recipient-queued with label='Waiting'.",
+    "post-sending":
+      "Social post or page whose time has come but isn't out yet (Posts › post sheet, designer 2026-12-09): warning tone, the hue of its yellow ↑ page mark. Its other words reuse scheduled / sent / failed / draft.",
     label: "Overrides the word only; the colour still follows status.",
   },
   relationships: {
-    usedIn: ["Campaign list", "Template table (always has a Status column)", "Batch lists and report header", "Schedule cards", "Agent approval queue", "Batch report › Recipients (every row)"],
+    usedIn: ["Campaign list", "Template table (always has a Status column)", "Batch lists and report header", "Schedule cards", "Agent approval queue", "Batch report › Recipients (every row)", "Social post sheet (post and page status)"],
     preferInstead: {
       "any other tag or tone": "Badge",
     },
   },
-  tokens: ["--status-draft", "--status-scheduled", "--status-sending", "--status-sent", "--status-paused", "--status-failed", "--success-soft", "--info-soft", "--muted"],
+  tokens: ["--status-draft", "--status-scheduled", "--status-sending", "--status-sent", "--status-paused", "--status-failed", "--success-soft", "--info-soft", "--warning-soft", "--muted"],
   aiHints: [
     "Never re-implement a status pill inside a screen; import this one.",
     "Use statusLabel(status) when you need the word without the pill (e.g. a filter menu).",

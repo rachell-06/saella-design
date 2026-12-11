@@ -4,14 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { StatusBadge } from "@/components/saella/status-badge";
 import { localIso, SUPPORTED_NETWORKS, type SocialAccount, type SocialPost, type SocialTarget } from "@/lib/mock/social";
 import { SCROLL_TIME_GRID } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
-import { dayKey, dayLabel, hhmm, minuteOfDay, NOW_MS, phaseOf, postStatus, publishingNow, timeOf, TODAY_KEY, whenOf, whenShort } from "./model";
+import { dayKey, dayLabel, hhmm, minuteOfDay, NOW_MS, partKey, phaseOf, postStatus, timeOf, TODAY_KEY, whenOf, whenShort } from "./model";
 import { PageMark, PageMarks } from "./page-marks";
 import { moveBlocked, reschedule } from "./post-ops";
-import { postName } from "./rules";
+import { isDue, postName } from "./rules";
+import { PostStatusTag } from "./shared";
 
 // Posts › Schedule › Week (designer 2026-12-07, after Outlook's week view): the day split into hours, each post placed
 // at its time, drag a post that hasn't gone out to another day or time (PRD-12 AC-SOC-S-03). Built in-house with
@@ -39,20 +39,20 @@ const OPEN_MIN = 7 * 60;
 /** The page status that matches the post's own word (`postStatus`): one mark per post where there's room for one, in
  *  the same glyphs as the page marks on List. */
 export function markStatus(p: SocialPost): SocialTarget["status"] {
-  const { status } = postStatus(p);
+  const { status, label } = postStatus(p);
   if (status === "draft") return "draft";
   if (status === "sent") return "published";
   if (status === "failed") return "failed";
-  // Scheduled: the ↑ mark while it is being sent.
-  return publishingNow(p) ? "publishing" : "queued";
+  // Sending (going out, or held back by the network) draws the sending mark; Scheduled the clock.
+  return label === "Sending" ? "publishing" : "queued";
 }
 
 /** What a screen reader hears for a post on the calendar. */
 export function postLabel(p: SocialPost) {
   const at = whenOf(p);
   const pages = p.targets.length;
-  const { label, note, moving } = postStatus(p);
-  return `${postName(p) || "Untitled post"}, ${at ? timeOf(at) : ""}, ${label}${moving ? ", publishing" : ""}${note ? ` (${note})` : ""}, ${pages} ${pages === 1 ? "page" : "pages"}`;
+  const { label, note, count } = postStatus(p);
+  return `${postName(p) || "Untitled post"}, ${at ? timeOf(at) : ""}, ${label}${count ? ` ${count}` : ""}${note ? ` (${note})` : ""}, ${pages} ${pages === 1 ? "page" : "pages"}`;
 }
 
 type Placed = { p: SocialPost; start: number; lane: number; lanes: number; length: number };
@@ -77,7 +77,7 @@ const hourLabel = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
 const weekdayOf = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
 const isFuture = (day: string, min: number) => Date.parse(localIso(day, hhmm(min))) > NOW_MS;
 
-type Drag = { id: number; day: string; min: number; length: number; past: boolean };
+type Drag = { key: string; day: string; min: number; length: number; past: boolean };
 
 export function WeekGrid({
   days,
@@ -89,7 +89,7 @@ export function WeekGrid({
 }: {
   /** The 7 day keys of the week, Sunday first. */
   days: string[];
-  /** The posts after every filter; those without a time are left out here. */
+  /** The posts after every filter, one piece per time (`timeParts`); those without a time are left out here. */
   posts: SocialPost[];
   accounts: readonly SocialAccount[];
   label: string;
@@ -118,13 +118,14 @@ export function WeekGrid({
 
   // Opens on the morning (or the week's first post) once per week shown; a move doesn't scroll the grid.
   useLayoutEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = Math.max(0, earliest) * PX;
+    // A little above the hour: its label sits centred on the line and was half under the sticky day row.
+    if (scrollRef.current) scrollRef.current.scrollTop = Math.max(0, Math.max(0, earliest) * PX - 12);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on arrival in a week only, not after each move
   }, [weekStart]);
   useEffect(() => () => stopDrag.current?.(), []);
 
   /** The day column and quarter hour under the pointer, for a block grabbed `grab` px below its top. */
-  const targetAt = (x: number, y: number, grab: number, id: number, length: number): Drag | null => {
+  const dropAt = (x: number, y: number, grab: number, key: string, length: number): Drag | null => {
     const cols = [...(bodyRef.current?.querySelectorAll<HTMLElement>("[data-day]") ?? [])];
     if (!cols.length) return null;
     const col =
@@ -135,7 +136,7 @@ export function WeekGrid({
     const top = col.getBoundingClientRect().top;
     const min = Math.max(0, Math.min(DAY_MIN - SNAP_MIN, Math.round((y - grab - top) / PX / SNAP_MIN) * SNAP_MIN));
     const day = col.dataset.day!;
-    return { id, day, min, length, past: !isFuture(day, min) };
+    return { key, day, min, length, past: !isFuture(day, min) };
   };
 
   /** Near the top or bottom edge while dragging, the grid scrolls on. */
@@ -175,7 +176,7 @@ export function WeekGrid({
       }
       if (blocked) return;
       edgeScroll(ev.clientY);
-      const t = targetAt(ev.clientX, ev.clientY, grab, p.id, length);
+      const t = dropAt(ev.clientX, ev.clientY, grab, partKey(p), length);
       if (t && (t.day !== last?.day || t.min !== last?.min)) {
         last = t;
         setDrag(t);
@@ -213,7 +214,7 @@ export function WeekGrid({
   };
   const onBlock = (e: React.MouseEvent) => !!(e.target as HTMLElement).closest("[data-cal-post]");
 
-  const dragged = drag ? posts.find((p) => p.id === drag.id) : undefined;
+  const dragged = drag ? posts.find((p) => partKey(p) === drag.key) : undefined;
 
   const block = ({ p, start, lane, lanes, length }: Placed) => {
     const name = postName(p) || "Untitled post";
@@ -223,7 +224,7 @@ export function WeekGrid({
     const first = SUPPORTED_NETWORKS.find((n) => p.targets.some((t) => t.network === n));
     return (
       <Button
-        key={p.id}
+        key={partKey(p)}
         variant="outline"
         data-cal-post={p.id}
         data-movable={movable || undefined}
@@ -234,7 +235,7 @@ export function WeekGrid({
           phaseOf(p) === "upcoming" && "border-l-2 border-l-primary",
           phaseOf(p) === "draft" && "border-dashed",
           movable ? "cursor-grab touch-none active:cursor-grabbing" : "cursor-default",
-          drag?.id === p.id && "opacity-40"
+          drag?.key === partKey(p) && "opacity-40"
         )}
         style={{ top: start * PX + 1, height, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}
         onPointerDown={(e) => startDrag(e, p, length)}
@@ -245,12 +246,21 @@ export function WeekGrid({
         {height >= FULL_PX ? (
           <>
             <span className="flex w-full min-w-0 items-center justify-between gap-1">
-              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{timeOf(whenOf(p)!)}</span>
-              {/* Side by side in a narrow lane the pages give way to the time and name; the sheet lists them. */}
+              {/* Side by side in a narrow lane the pages give way to the time and name; the post's one mark stays, first
+                  as on a short block, so its outcome (failed, published) still reads there. */}
+              <span className="flex min-w-0 items-center gap-1">
+                {first && (
+                  <span className="flex shrink-0 @min-[8rem]:hidden">
+                    <PageMark still size={16} target={{ network: first, status: markStatus(p) }} />
+                  </span>
+                )}
+                <span className="truncate text-xs text-muted-foreground tabular-nums">{timeOf(whenOf(p)!)}</span>
+              </span>
               <PageMarks
                 still
                 targets={p.targets}
                 accounts={accounts}
+                due={isDue(p)}
                 size={16}
                 className="hidden min-w-0 flex-nowrap justify-end gap-1.5 overflow-hidden p-0.5 @min-[8rem]:flex"
               />
@@ -258,10 +268,9 @@ export function WeekGrid({
             <span className="w-full truncate text-sm font-medium" title={name}>
               {name}
             </span>
-            {/* The word only when it isn't the usual one for its day (DESIGN.md §2): a draft, failed. */}
-            {status.label !== "Scheduled" && status.label !== "Published" && (
-              <StatusBadge status={status.status} label={status.label} className="max-w-full self-start truncate" />
-            )}
+            {/* Same two tags as List (designer 2026-12-08): Draft, and Sending while any page is still going out, a
+                failed page beside it too (designer 2026-12-10); the outcome reads on each page's mark. */}
+            {status.tag && <PostStatusTag label={status.tag} className="max-w-full self-start truncate" />}
           </>
         ) : (
           <span className="flex w-full min-w-0 items-center gap-1.5">
@@ -282,18 +291,20 @@ export function WeekGrid({
         <span aria-hidden />
         {days.map((d) => {
           const today = d === TODAY_KEY;
+          const past = d < TODAY_KEY;
           return (
-            <div key={d} className={cn("group/day flex items-center justify-between gap-1 border-l px-2 py-1.5", today && "bg-primary-subtle")}>
+            <div key={d} className={cn("group/day flex items-center justify-between gap-1 border-l px-2 py-1.5", today && "bg-primary-subtle", past && "bg-muted")}>
               <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 {weekdayOf(d)}
                 <span
                   className={cn(
                     "flex size-6 items-center justify-center rounded-full text-sm tabular-nums",
-                    today ? "bg-primary-soft font-medium text-primary-soft-foreground" : "text-foreground"
+                    today ? "bg-primary font-semibold text-primary-foreground" : past ? "text-muted-foreground" : "text-foreground"
                   )}
                 >
                   {Number(d.slice(8))}
                 </span>
+                {today && <span className="text-primary-soft-foreground">Today</span>}
               </span>
               {d >= TODAY_KEY && (
                 <Button
@@ -337,7 +348,7 @@ export function WeekGrid({
               role="group"
               aria-label={`${dayLabel(d)}${list.length ? `, ${list.length} ${list.length === 1 ? "post" : "posts"}` : ""}`}
               data-day={d}
-              className={cn("relative border-l", today && "bg-primary-subtle", hover?.day === d && "cursor-pointer")}
+              className={cn("relative border-l", today && "bg-primary-subtle", d < TODAY_KEY && "bg-muted", hover?.day === d && "cursor-pointer")}
               onPointerMove={(e) => {
                 if (drag) return;
                 const min = onBlock(e) ? null : slotAt(d, e);
@@ -361,6 +372,8 @@ export function WeekGrid({
                   {timeOf(localIso(d, hhmm(hover.min)))}
                 </div>
               )}
+              {/* Today's hours already gone wear the same tint as past days, so the now line splits before from after. */}
+              {today && <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 bg-muted" style={{ height: nowMin * PX }} />}
               {list.map(block)}
               {today && (
                 <div aria-hidden className="pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-primary" style={{ top: nowMin * PX - 1 }}>

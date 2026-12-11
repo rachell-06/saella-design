@@ -1,14 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowRightIcon, MessageSquareReplyIcon, SendIcon, SparklesIcon } from "lucide-react";
+import { ArrowRightIcon, CheckIcon, SendIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
-import { savedReplies, type SocialNetwork } from "@/lib/mock/social";
-import { cn } from "@/lib/utils";
+import type { SocialNetwork } from "@/lib/mock/social";
 import { NetworkIcon } from "../../_components/network-icon";
 import { AccountAvatar } from "../../_components/shared";
 
@@ -29,8 +27,9 @@ export function NetAvatar({ name, network, kind, size = "sm" }: { name: string; 
 /**
  * The reply box shared by Comments and Messages (PRD-12 AC-SOC-I-07/10): the fixed line naming who it answers and as
  * which page (also the box's label), the box (Enter sends, Shift+Enter a new line, never while an IME composes),
- * "Draft with Saella" that only fills the box, Saved replies at the cursor, Undo after Saella replaced the user's words,
- * and Send, the one orange button. Nothing goes out before Send.
+ * "Draft with Saella" that only fills the box, Undo after Saella replaced the user's words, and Send, the one orange
+ * button. Nothing goes out before Send. Saella's draft sits inside the box, at its foot; Send outside, at the right
+ * (designer 2026-12-10; Saved replies removed).
  */
 export function ReplyBox({
   id,
@@ -40,6 +39,7 @@ export function ReplyBox({
   onSend,
   onNext,
   extra,
+  onNoReply,
 }: {
   id: string;
   label: React.ReactNode;
@@ -51,6 +51,8 @@ export function ReplyBox({
   onNext?: () => void;
   /** Sits between the label and the box (the Facebook tag option). */
   extra?: React.ReactNode;
+  /** Close it without a reply (a thank-you): a quiet button beside Send (designer 2026-12-08). */
+  onNoReply?: () => void;
 }) {
   const [text, setText] = useState("");
   const [bySaella, setBySaella] = useState(false);
@@ -58,6 +60,8 @@ export function ReplyBox({
   const [drafting, setDrafting] = useState(false);
   const [sending, setSending] = useState(false);
   const [justSent, setJustSent] = useState(false);
+  // Send stays clickable (DESIGN.md §2: never silently disabled); an empty box says what's missing, at the box.
+  const [missing, setMissing] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
 
   const fill = () => {
@@ -66,26 +70,20 @@ export function ReplyBox({
     window.setTimeout(() => {
       if (text.trim() && !bySaella) setBefore(text);
       setText(draft);
+      setMissing(false);
       setBySaella(true);
       setDrafting(false);
     }, 700);
   };
-  const insert = (words: string) => {
-    const el = box.current;
-    const a = el?.selectionStart ?? text.length;
-    const b = el?.selectionEnd ?? text.length;
-    const head = text.slice(0, a);
-    const pad = head && !/\s$/.test(head) ? " " : "";
-    setText(`${head}${pad}${words}${text.slice(b)}`);
-    setBefore(null);
-    window.requestAnimationFrame(() => {
-      el?.focus();
-      const at = head.length + pad.length + words.length;
-      el?.setSelectionRange(at, at);
-    });
-  };
-  const send = () => {
-    if (!text.trim() || sending) return;
+  const send = (fromButton = false) => {
+    if (sending) return;
+    if (!text.trim()) {
+      if (fromButton) {
+        setMissing(true);
+        box.current?.focus();
+      }
+      return;
+    }
     setSending(true);
     window.setTimeout(() => {
       onSend(text.trim());
@@ -108,14 +106,18 @@ export function ReplyBox({
         </Label>
         {extra}
       </div>
-      <Textarea
+      <InputGroup>
+      <InputGroupTextarea
         ref={box}
         id={id}
         value={text}
         placeholder={placeholder}
-        className="min-h-20"
+        className="min-h-16"
+        aria-invalid={missing || undefined}
+        aria-describedby={missing ? `${id}-missing` : undefined}
         onChange={(e) => {
           setText(e.target.value);
+          setMissing(false);
           setBefore(null);
           if (!e.target.value.trim()) setBySaella(false);
         }}
@@ -125,36 +127,27 @@ export function ReplyBox({
           send();
         }}
       />
-      <div className="flex flex-wrap items-center gap-2">
+      {(draft !== null || before !== null) && (
+      <InputGroupAddon align="block-end" className="flex-wrap gap-2">
         {draft !== null && (
-          <Button variant="ai" size="sm" disabled={drafting} aria-busy={drafting || undefined} onClick={fill}>
+          <InputGroupButton
+            // Quiet inside the box (designer 2026-12-10): small ghost, the sparkle alone carries Saella's colour.
+            size="xs"
+            className="text-muted-foreground hover:text-foreground [&>svg]:text-brand"
+            disabled={drafting}
+            aria-busy={drafting || undefined}
+            onClick={fill}
+          >
             {drafting ? <Spinner data-icon="inline-start" /> : <SparklesIcon data-icon="inline-start" />}
             {bySaella ? "Draft again" : "Draft with Saella"}
-          </Button>
+          </InputGroupButton>
         )}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="text-muted-foreground">
-              <MessageSquareReplyIcon data-icon="inline-start" />
-              Saved replies
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-80">
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Insert a reply you saved</DropdownMenuLabel>
-            {savedReplies.map((r) => (
-              <DropdownMenuItem key={r.id} onSelect={() => insert(r.text)} className="flex-col items-start gap-0.5">
-                <span className="font-medium">{r.title}</span>
-                <span className="line-clamp-2 text-xs text-muted-foreground">{r.text}</span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
         {before !== null && (
           <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
             Replaced your text ·
             <Button
               variant="link"
-              className="h-auto border-0 p-0 text-sm"
+              className="-mx-1 h-auto rounded-sm border-0 px-1 py-0 text-sm font-medium text-foreground hover:bg-muted hover:no-underline"
               onClick={() => {
                 setText(before);
                 setBefore(null);
@@ -165,13 +158,29 @@ export function ReplyBox({
             </Button>
           </span>
         )}
+      </InputGroupAddon>
+      )}
+      </InputGroup>
+      {missing && (
+        <p id={`${id}-missing`} role="alert" className="-mt-1 text-sm text-destructive-soft-foreground">
+          Write a reply first.
+        </p>
+      )}
+      {/* Send stays outside the box, at its right (designer 2026-12-10); Saella's draft sits inside. */}
+      <div className="flex items-center justify-end gap-2">
+        {onNoReply && !text.trim() && !next && (
+          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onNoReply}>
+            <CheckIcon data-icon="inline-start" />
+            No reply needed
+          </Button>
+        )}
         {next && (
-          <Button variant="outline" size="sm" className="ml-auto" onClick={onNext}>
+          <Button variant="outline" size="sm" onClick={onNext}>
             Next unanswered
             <ArrowRightIcon data-icon="inline-end" />
           </Button>
         )}
-        <Button size="sm" className={cn(!next && "ml-auto")} disabled={!text.trim() || sending} aria-busy={sending || undefined} onClick={send}>
+        <Button size="sm" aria-busy={sending || undefined} onClick={() => send(true)}>
           {sending ? <Spinner data-icon="inline-start" /> : <SendIcon data-icon="inline-start" />}
           Send
         </Button>

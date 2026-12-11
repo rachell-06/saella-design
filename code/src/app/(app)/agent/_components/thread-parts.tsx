@@ -318,8 +318,9 @@ export function TaskReviewCard({ e, d, open, onGo }: { e: T<"treview">; d: TaskD
             {def.goLabel(d)}
           </Button>
           <Button size="sm" variant="outline" onClick={() => openTaskView("preview", e.id)}>
-            Preview
+            {def.previewLabel ?? "Preview"}
           </Button>
+          {def.ReviewExtra && <def.ReviewExtra d={d} />}
         </>
       }
     />

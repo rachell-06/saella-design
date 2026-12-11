@@ -10,6 +10,7 @@ export const filterPopoverMeta: ComponentMeta = {
     "size=sm": "Card header: h-7. Text stays 14px.",
     count: "Badge on the button: values that differ from the screen's defaults.",
     disabled: "Options still loading (PATTERNS.md §9.17).",
+    "open / onOpenChange": "Optional: open Filter from elsewhere (Posts › List foot 'Change dates'). Left out, the button owns it.",
     "FilterSelect allLabel": "'Any country' / 'All': the no-filter choice, in subtle-foreground.",
     "FilterChips action=": "A reset that goes elsewhere ('Reset to campaign', New batch) in place of Clear all.",
     "FilterChip more=": "Several values of one filter: first value + '+N', the rest in a Hint.",
@@ -29,6 +30,7 @@ export const filterPopoverMeta: ComponentMeta = {
     "Clear all (popover footer and chips row) returns to the screen's defaults, not to empty.",
     "One chip per value that differs from the default; the search box is never a chip.",
     "Order: status first, other single choices, multi-selects, inline checklists last. Options show '(n)' when the count is known.",
+    "A date window that narrows a list can be a section: FilterField + PeriodPicker (h-8 w-full), a chip only when not the default (Posts 'When').",
   ],
   invalid: [
     "A screen styling its own Filter button, popover or chips.",

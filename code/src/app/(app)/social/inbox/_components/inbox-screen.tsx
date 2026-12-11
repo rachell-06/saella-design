@@ -1,21 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { CircleCheckIcon, EyeOffIcon, InboxIcon, RotateCwIcon } from "lucide-react";
+import { CircleCheckIcon, EyeOffIcon, InboxIcon, RotateCwIcon, SparklesIcon } from "lucide-react";
+import { useAgentRun } from "@/app/(app)/agent/_components/agent-run-provider";
+import { canHandOver, inboxDraft } from "@/app/(app)/agent/_components/tasks/inbox-data";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FilterChips, FilterPopover, FilterSelect, type FilterChip } from "@/components/saella/filter-popover";
 import { Hint } from "@/components/saella/hint";
 import { ListRow } from "@/components/saella/list-row";
 import { CURRENT_USER } from "@/lib/mock/constants";
-import { INBOX_NETWORKS, needsReply, SUPPORTED_NETWORKS, type InboxItem, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
+import { INBOX_NETWORKS, needsReply, SUPPORTED_NETWORKS, threadKey, waitingCounts, type InboxItem, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
 import { useSocial } from "@/lib/mock/social-store";
 import { SCROLL_PANE, SCROLL_TWO_PANE } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
@@ -38,7 +40,7 @@ type Show = "open" | "mine";
 function threadsOf(comments: InboxItem[]): Thread[] {
   const map = new Map<string, Thread>();
   for (const c of comments) {
-    const key = c.postId ? `p${c.postId}-${c.accountId}` : `c${c.id}`;
+    const key = threadKey(c);
     const t = map.get(key) ?? {
       key,
       network: c.network,
@@ -65,18 +67,19 @@ const byMessage = (a: InboxItem, b: InboxItem) => Number(needsReply(b)) - Number
  * accounts connected on their own.
  */
 function mailboxesOf(accounts: readonly SocialAccount[]) {
-  const out: { id: number; label: string; network: SocialNetwork; kind: string }[] = [];
+  // `group`: the Page a mailbox hangs under in the picker (its own name for an Instagram connected on its own).
+  const out: { id: number; label: string; network: SocialNetwork; kind: string; group: string }[] = [];
   const linked = new Set<number>();
   for (const p of accounts.filter((a) => a.network === "facebook")) {
-    out.push({ id: p.id, label: p.name, network: "facebook", kind: p.kind });
+    out.push({ id: p.id, label: p.name, network: "facebook", kind: p.kind, group: p.name });
     const ig = accounts.find((a) => a.id === p.linkedIg);
     if (ig) {
       linked.add(ig.id);
-      out.push({ id: ig.id, label: ig.name, network: "instagram", kind: ig.kind });
+      out.push({ id: ig.id, label: ig.name, network: "instagram", kind: ig.kind, group: p.name });
     }
   }
   for (const ig of accounts.filter((a) => a.network === "instagram" && !linked.has(a.id)))
-    out.push({ id: ig.id, label: ig.name, network: "instagram", kind: ig.kind });
+    out.push({ id: ig.id, label: ig.name, network: "instagram", kind: ig.kind, group: ig.name });
   return out;
 }
 
@@ -144,12 +147,17 @@ function Holder({ who }: { who: string }) {
 // Social › Inbox (PRD-12 SOC-FLOW-002, Design PRD 2026-12-08): two tabs, Comments and Messages (AC-SOC-I-08/12).
 // Comments lists one row per post with its newest comment; opening it shows the whole thread. Messages opens one
 // mailbox at a time. Unanswered and Assigned to me sit in Filter. Nothing goes out until the user clicks Send
-// (AC-SOC-I-07). The Inbox refreshes by itself; Refresh asks the networks now (AC-SOC-I-17).
+// (AC-SOC-I-07). The Inbox refreshes by itself; Refresh asks the networks now (AC-SOC-I-17). "Let Saella reply"
+// (designer 2026-12-08) hands the open items of the tab and filters on screen to the agent in the dock: it drafts, the
+// user checks and sends from the chat, and the replies land here.
 export function InboxScreen() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const { inbox, accounts, posts } = useSocial();
+  const agent = useAgentRun();
+  // Facebook Pages with real-time updates off (AC-SOC-C-09) are told to admins in the bell, with Connect there
+  // (designer 2026-12-10): no banner here, the people who reply can't fix it.
 
   const box: Box = params.get("box") === "messages" ? "messages" : "comments";
   const show = (["open", "mine"].includes(params.get("show") ?? "") ? params.get("show") : null) as Show | null;
@@ -219,8 +227,8 @@ export function InboxScreen() {
   const nextThread = shownThreads.find((t) => threadOpen(t) && t.key !== thread?.key);
   const nextMessage = shownMessages.find((m) => needsReply(m) && m.id !== message?.id);
 
-  const openThreads = allThreads.filter(threadOpen).length;
-  const openMessages = inbox.filter((m) => m.kind === "Message" && needsReply(m)).length;
+  // The same counts as the sidebar badge (waitingCounts).
+  const { comments: openThreads, messages: openMessages } = waitingCounts(inbox);
 
   const connected = SUPPORTED_NETWORKS.filter((n) => accounts.some((a) => a.network === n));
   const pages = accounts.filter((a) => INBOX_NETWORKS.includes(a.network) && (!net || a.network === net));
@@ -238,6 +246,19 @@ export function InboxScreen() {
   ];
   const clearAll = () => setParams({ show: null, type: null, vis: null, net: null, page: null, t: null, m: null });
   const pageName = (id: number) => accounts.find((a) => a.id === id)?.name;
+
+  // What "Let Saella reply" hands over: the open items of this tab and its filters (Messages: the mailbox on screen),
+  // spam included so the agent can say it skipped it. Shown while one of them can still be answered from Saella.
+  const handOver = box === "comments" ? (noApi ? [] : matched) : messages;
+  const replyLabel = [
+    "Reply to my unanswered",
+    box === "comments" && net ? brand(net) : null,
+    box === "messages" ? `${mailbox ? `${brand(mailbox.network)} ` : ""}messages` : type === "mentions" ? "mentions" : "comments",
+    box === "messages" && mailbox ? `on ${mailbox.label}` : box === "comments" && page ? `on ${pageName(page) ?? "this page"}` : null,
+    show === "mine" ? "assigned to me" : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const empty = (what: string) => (
     <Empty className="border-0">
@@ -262,10 +283,12 @@ export function InboxScreen() {
         title="Inbox"
         description="Every comment and message, in one place."
         actions={
-          <Button variant="outline" size="sm" disabled={refreshing} aria-busy={refreshing || undefined} onClick={refresh}>
-            {refreshing ? <Spinner data-icon="inline-start" /> : <RotateCwIcon data-icon="inline-start" />}
-            Refresh
-          </Button>
+          <>
+            <Button variant="outline" size="sm" disabled={refreshing} aria-busy={refreshing || undefined} onClick={refresh}>
+              {refreshing ? <Spinner data-icon="inline-start" /> : <RotateCwIcon data-icon="inline-start" />}
+              Refresh
+            </Button>
+          </>
         }
       />
 
@@ -341,23 +364,52 @@ export function InboxScreen() {
               <div className="flex items-center gap-2">
                 <Select value={String(mailbox.id)} onValueChange={(v) => setParams({ mb: v, m: null })}>
                   <SelectTrigger aria-label="Mailbox" size="sm" className="min-w-0 flex-1">
-                    <SelectValue />
+                    {/* A Page and its Instagram often share a name: the closed box says the network too (QA 2026-12-08). */}
+                    <SelectValue>
+                      <NetworkIcon network={mailbox.network} size={16} />
+                      <span className="truncate">
+                        {mailbox.label} <span className="text-muted-foreground">· {brand(mailbox.network)}</span>
+                      </span>
+                    </SelectValue>
                   </SelectTrigger>
+                  {/* A tree by Page (designer 2026-12-09, option B): the Page's name once as a heading, its Messenger and
+                      linked Instagram under it; an Instagram connected on its own is its own branch. No collapse. */}
                   <SelectContent>
-                    <SelectGroup>
-                      {mailboxes.map((x) => (
-                        <SelectItem key={x.id} value={String(x.id)}>
-                          <NetworkIcon network={x.network} size={16} />
-                          {x.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
+                    {[...new Set(mailboxes.map((x) => x.group))].map((g, i) => (
+                      <Fragment key={g}>
+                        {i > 0 && <SelectSeparator />}
+                        <SelectGroup>
+                          <SelectLabel className="truncate font-medium">{g}</SelectLabel>
+                          {mailboxes
+                            .filter((x) => x.group === g)
+                            .map((x) => (
+                              <SelectItem key={x.id} value={String(x.id)} className="pl-4" aria-label={`${x.label} · ${brand(x.network)}`}>
+                                <NetworkIcon network={x.network} size={16} />
+                                {brand(x.network)}
+                              </SelectItem>
+                            ))}
+                        </SelectGroup>
+                      </Fragment>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
             )}
             <FilterChips chips={chips} onClearAll={clearAll} />
           </div>
+          {/* Where the eye is (designer 2026-12-09, was in the page header): one button that says Saella answers every
+              one waiting, no count (designer 2026-12-10, was a tinted strip "12 comments waiting" + a button).
+              Messages hand over the mailbox on screen only: its name is in the tooltip. */}
+          {canHandOver(handOver) && (
+            <div className="border-b p-2">
+              <Hint label={box === "messages" && mailbox ? `Messages on ${mailbox.label}` : undefined}>
+                <Button variant="ai" size="sm" className="w-full" onClick={() => agent.startTaskInDock(replyLabel, inboxDraft(handOver))}>
+                  <SparklesIcon data-icon="inline-start" />
+                  Let Saella reply to all
+                </Button>
+              </Hint>
+            </div>
+          )}
 
           {box === "comments" ? (
             noApi ? (

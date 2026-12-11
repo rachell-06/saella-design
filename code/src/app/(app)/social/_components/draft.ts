@@ -28,6 +28,9 @@ function facts(brief: string) {
       ?.replace(/^offer:\s*/i, "")
       .replace(/\.$/, "") ?? "";
   const link = brief.match(/\b[a-z0-9-]+\.[a-z]{2,}(?:\/[^\s,]*)?/i)?.[0]?.replace(/[.)]$/, "") ?? "";
+  // "New Ember mugs, 15% off this week": the offer sits in the first sentence; split it off so it isn't said twice.
+  const comma = subject.lastIndexOf(",");
+  if (offer && subject.includes(offer) && comma > 0) return { subject: subject.slice(0, comma).trim(), detail, offer: subject.slice(comma + 1).trim(), link };
   return { subject, detail, offer, link };
 }
 
@@ -70,7 +73,6 @@ function forNetwork(n: SocialNetwork, brief: string, tone: Tone) {
         .filter(Boolean)
         .join(" ");
     case "tiktok":
-    case "douyin":
     case "youtube":
       return `${tone === "excited" ? "Wait for it… " : ""}${cap(subject)} in 30 seconds
 

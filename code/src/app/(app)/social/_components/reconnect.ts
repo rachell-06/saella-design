@@ -12,17 +12,28 @@ export function accountProblem(a: SocialAccount): "expired" | "lost" | null {
 
 /**
  * Reconnect an account's login (mock of the network's sign-in in a new tab): the callback lands after a moment and
- * every account on that login is live again. Same everywhere: Posts' health alert, New post, Accounts.
+ * every account on that login is live again; the page it was asked from is turned on too (New post shows a turned-off
+ * page as Disconnected, designer 2026-12-09). Same everywhere: Posts' health alert, New post, Accounts.
+ * `then`: what to do once it's back (a failed page is sent again, so Reconnect is its one button).
  */
-export function reconnectLogin(a: SocialAccount) {
+export function reconnectLogin(a: SocialAccount, then?: () => void) {
   const b = brand(a.network);
   toast(`${b} opens in a new tab. This page updates itself when you finish.`);
   window.setTimeout(() => {
     socialActions.setAccounts((all) =>
       all.map((x) =>
-        x.loginId === a.loginId ? { ...x, status: x.status === "lost" ? "active" : x.status, login: { ...x.login, status: "active" } } : x
+        x.loginId === a.loginId
+          ? {
+              ...x,
+              status: x.status === "lost" || (x.id === a.id && x.status === "disabled") ? "active" : x.status,
+              login: { ...x.login, status: "active" },
+              // Signing in again with every permission turns Facebook real-time updates back on (Inbox warning).
+              realtime: x.realtime === false ? true : x.realtime,
+            }
+          : x
       )
     );
     toast.success(`${b} connected again.`);
+    then?.();
   }, 1300);
 }

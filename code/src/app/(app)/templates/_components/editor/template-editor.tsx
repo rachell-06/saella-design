@@ -650,10 +650,15 @@ function Editor({ id }: { id: string }) {
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           {/* Only the template's state here; what acts on it sits with the actions. */}
           <StatusBadge status={status === "active" ? "template-active" : "template-inactive"} />
-          <span aria-hidden className="text-subtle-foreground">
-            ·
-          </span>
-          <span aria-live="polite">{readOnly ? "View only" : isDraft && !dirty ? "Not saved yet" : dirty ? "Unsaved changes" : savedAt ? `Saved at ${savedAt}` : "All changes saved"}</span>
+          {/* While editing, no "Unsaved changes": Save says it (designer 2026-12-10); the line keeps the saved state. */}
+          {!dirty && (
+            <>
+              <span aria-hidden className="text-subtle-foreground">
+                ·
+              </span>
+              <span aria-live="polite">{readOnly ? "View only" : isDraft ? "Not saved yet" : savedAt ? `Saved at ${savedAt}` : "All changes saved"}</span>
+            </>
+          )}
         </div>
       </PageHeader>
 

@@ -1,9 +1,9 @@
 "use client";
 
 import { SCROLL_SHEET_BODY } from "@/lib/scroll";
-import { Fragment, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CheckIcon, CornerDownRightIcon, EllipsisIcon, PlusIcon, UnplugIcon } from "lucide-react";
+import { EllipsisIcon, LockIcon, PlugIcon, PlusIcon, UnplugIcon } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,25 +17,27 @@ import {
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { Hint } from "@/components/saella/hint";
 import { UnsavedDialog } from "@/components/saella/unsaved-dialog";
 import { cn } from "@/lib/utils";
-import type { NetworkInfo, SocialAccount, SocialNetwork } from "@/lib/mock/social";
+import { TIKTOK_AUDITED, type NetworkInfo, type QueueSlots, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
+import { socialActions } from "@/lib/mock/social-store";
 import { brand, kindLabel, NET_LABEL, NET_WHAT } from "../../_components/rules";
 import { NetworkIcon } from "../../_components/network-icon";
 import { AccountAvatar } from "../../_components/shared";
-import { QueueSettings, settleSlots, useUnsavedSlots } from "./queue-settings";
+import { QueueSettings } from "./queue-settings";
 
 const MAX_PROMPT = 2000;
-export const UNAVAILABLE = "Not available on this deployment yet";
+export const UNAVAILABLE = "Not available yet";
 export type ConnectHow = "new" | "login" | "reconnect";
 
+/** A tree line, as on New post's Pages step and its rail. */
+const STEM = "pointer-events-none absolute border-l border-border";
+
 // One network's settings (live NetworkConfig.tsx), opened from the account map: how Saella writes for it, which of its
-// pages or accounts posts may go to (pausing stops posts without disconnecting), and each page's posting slots
+// pages or accounts posts may go to (each one connected or disconnected, one icon), and each page's posting slots
 // (designer 2026-12-04, PRD-12 AC-SOC-S-02).
 export function NetworkSheet({
   network,
@@ -49,6 +51,7 @@ export function NetworkSheet({
   onPromptSaved,
   admin,
   allAccounts,
+  slotsFor,
 }: {
   network: SocialNetwork | null;
   info?: NetworkInfo;
@@ -56,39 +59,26 @@ export function NetworkSheet({
   prompt: string;
   onClose: () => void;
   onSetStatus: (id: number, status: "active" | "disabled") => void;
-  /** Disconnect a login (many) or one account (one). */
+  /** Disconnect a whole login (removed), or one page or account (it stays listed, Connect brings it back). */
   onDisconnect: (a: SocialAccount, wholeLogin: boolean) => void;
   onConnect: (network: SocialNetwork, how: ConnectHow, loginId?: number) => void;
   onPromptSaved: (network: SocialNetwork, prompt: string) => void;
-  /** Only a workspace admin connects, reconnects or disconnects (PRD-12 BR-RULE-SOC-16); pausing is open to all. */
+  /** Only a workspace admin connects, reconnects or disconnects (PRD-12 BR-RULE-SOC-16). */
   admin: boolean;
-  /** Every account, to show a Page's linked Instagram and the Page an Instagram comes in through (AC-SOC-C-10/11). */
+  /** Every account, to show the Page an Instagram's comments come in through (AC-SOC-C-11). */
   allAccounts: readonly SocialAccount[];
+  /** Opened with ?slots=<page>: Posting times starts on this page and scrolls into view. */
+  slotsFor?: number;
 }) {
-  // Closing with posting times not saved asks first (M7): Save / Discard / Keep editing.
-  const unsaved = useUnsavedSlots(accounts);
+  // One Save for the sheet (designer 2026-12-10): posting times and the writing style are a draft until Save. Closing
+  // with unsaved changes asks first (PATTERNS 9.10). Connect / Disconnect still act at once, with their own confirm.
+  const dirty = useRef(false);
+  const saveRef = useRef<() => boolean>(() => true);
   const [asking, setAsking] = useState(false);
-  const close = () => (unsaved.length ? setAsking(true) : onClose());
+  const requestClose = () => (dirty.current ? setAsking(true) : onClose());
   return (
     <>
-      <UnsavedDialog
-        open={asking}
-        title="Save posting times?"
-        description={`${unsaved.map((a) => a.name).join(", ")}: new posting times aren't saved yet.`}
-        onKeepEditing={() => setAsking(false)}
-        onDiscard={() => {
-          settleSlots(unsaved, false);
-          setAsking(false);
-          onClose();
-        }}
-        onSave={() => {
-          settleSlots(unsaved, true);
-          setAsking(false);
-          toast.success("Posting times saved");
-          onClose();
-        }}
-      />
-      <Sheet open={network !== null} onOpenChange={(o) => !o && close()}>
+      <Sheet open={network !== null} onOpenChange={(o) => !o && requestClose()}>
         <SheetContent className="w-full gap-0 data-[side=right]:sm:max-w-lg">
           {network && (
             <Body
@@ -103,10 +93,33 @@ export function NetworkSheet({
               onPromptSaved={onPromptSaved}
               admin={admin}
               allAccounts={allAccounts}
+              slotsFor={slotsFor}
+              onDirty={(d) => (dirty.current = d)}
+              saveRef={saveRef}
+              onCancel={requestClose}
+              onSaved={() => {
+                dirty.current = false;
+                onClose();
+              }}
             />
           )}
         </SheetContent>
       </Sheet>
+      <UnsavedDialog
+        open={asking}
+        title="Save your changes?"
+        description={`Your ${network ? brand(network) : ""} settings haven't been saved yet.`}
+        onKeepEditing={() => setAsking(false)}
+        onDiscard={() => {
+          setAsking(false);
+          dirty.current = false;
+          onClose();
+        }}
+        onSave={() => {
+          setAsking(false);
+          saveRef.current();
+        }}
+      />
     </>
   );
 }
@@ -122,6 +135,11 @@ function Body({
   onPromptSaved,
   admin,
   allAccounts,
+  slotsFor,
+  onDirty,
+  saveRef,
+  onCancel,
+  onSaved,
 }: {
   network: SocialNetwork;
   info?: NetworkInfo;
@@ -133,10 +151,15 @@ function Body({
   onPromptSaved: (network: SocialNetwork, prompt: string) => void;
   admin: boolean;
   allAccounts: readonly SocialAccount[];
+  slotsFor?: number;
+  onDirty: (dirty: boolean) => void;
+  /** Filled with this body's save, so the "Save your changes?" dialog can run it. Returns false when it can't save. */
+  saveRef: React.RefObject<() => boolean>;
+  onCancel: () => void;
+  onSaved: () => void;
 }) {
   const [draft, setDraft] = useState(prompt);
-  const [saving, setSaving] = useState(false);
-  const [justSaved, setJustSaved] = useState(false);
+  const [slotDrafts, setSlotDrafts] = useState<Record<number, QueueSlots>>({});
   const [confirm, setConfirm] = useState<{ a: SocialAccount; whole: boolean } | null>(null);
   const many = info?.fanout === "many";
   const unavailable = !info?.route || Boolean(info?.error);
@@ -154,15 +177,25 @@ function Body({
   const len = Array.from(draft).length;
   const over = len > MAX_PROMPT;
   const changed = draft.trim() !== prompt.trim();
+  const key = (s?: QueueSlots) => JSON.stringify(s ?? { days: [], times: [] });
+  const slotsChanged = Object.entries(slotDrafts).filter(([id, s]) => key(s) !== key(accounts.find((a) => a.id === Number(id))?.slots));
+  const dirty = changed || slotsChanged.length > 0;
   const save = () => {
-    if (over) return toast.error(`Keep it under ${MAX_PROMPT.toLocaleString("en-US")} characters`);
-    setSaving(true);
-    window.setTimeout(() => {
-      onPromptSaved(network, draft.trim());
-      setSaving(false);
-      setJustSaved(true);
-    }, 700);
+    if (over) {
+      toast.error(`Keep the writing style under ${MAX_PROMPT.toLocaleString("en-US")} characters`);
+      return false;
+    }
+    for (const [id, s] of slotsChanged) socialActions.updateAccount(Number(id), (a) => ({ ...a, slots: s }));
+    if (changed) onPromptSaved(network, draft.trim());
+    if (changed || slotsChanged.length > 0) toast.success(`${brand(network)} settings saved`);
+    onSaved();
+    return true;
   };
+  // The sheet's close guard and its "Save your changes?" read these (refs, so typing doesn't re-render the sheet).
+  useEffect(() => {
+    saveRef.current = save;
+    onDirty(dirty);
+  });
 
   return (
     <>
@@ -175,8 +208,8 @@ function Body({
       </SheetHeader>
 
       {/* Clean pass (designer 2026-12-08: too many elements): the pages first, since they are what the sheet is about;
-          one way to act on each (its switch, or Reconnect when it can't post: never a banner and a badge both);
-          Disconnect and Add page in ⋯; Add account beside the list, not a footer; the page picker on the Posting times
+          one way to act on each (Connect / Disconnect icon, or Reconnect when it can't post: never a banner and a
+          badge both); Add page and Disconnect login in the login's ⋯; Add account beside the list, not a footer; the page picker on the Posting times
           line; the writing style last. */}
       <div className={cn("flex flex-col gap-8 p-6", SCROLL_SHEET_BODY)}>
         <section className="flex flex-col gap-3">
@@ -195,28 +228,50 @@ function Body({
               </Hint>
             )}
           </div>
+          {/* TikTok's rule until it approves Saella: the same words as when connecting (connect-dialog.tsx). */}
+          {network === "tiktok" && !TIKTOK_AUDITED && (
+            <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              <LockIcon aria-hidden className="size-3.5 shrink-0" />
+              Posts stay private (Only me) until TikTok approves Saella.
+            </p>
+          )}
           {logins.map((group) => {
             const login = group[0].login;
             const lapsed = login.status !== "active";
+            // A connection with a fault reads as Disconnected, the same Connect as a page switched off (designer
+            // 2026-12-10); here Connect runs the network's sign-in again. Always in sight, a bare icon (no outline).
             const reconnect = admin && (
-              <Hint label={unavailable ? UNAVAILABLE : undefined}>
-                <span>
-                  <Button variant="outline" size="sm" disabled={unavailable} onClick={() => onConnect(network, "reconnect", group[0].loginId)}>
-                    Reconnect
+              <Hint label={unavailable ? UNAVAILABLE : "Connect"}>
+                <span className="flex">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Connect ${login.displayName ?? group[0].name}`}
+                    disabled={unavailable}
+                    onClick={() => onConnect(network, "reconnect", group[0].loginId)}
+                  >
+                    <PlugIcon />
                   </Button>
                 </span>
               </Hint>
             );
             return (
-              <div key={group[0].loginId} className="flex flex-col divide-y rounded-lg border">
+              // Tree lines like New post's Pages step (designer 2026-12-10, was "↳"): a stem from the login to each page.
+              // Rows under a login share one box, no lines between.
+              <div key={group[0].loginId} className={cn("flex flex-col rounded-lg border", !many && "divide-y")}>
                 {many && (
-                  <div className="flex items-center gap-3 px-3 py-2.5">
+                  <div className="relative flex items-center gap-3 px-3 py-2.5">
+                    <span aria-hidden className={cn(STEM, "top-[calc(50%+12px)] bottom-0 left-6")} />
                     <AccountAvatar name={login.displayName ?? NET_LABEL[network]} />
+                    {/* A second line only when there is something to do (designer 2026-12-10: too much subtext); what
+                        this row is sits in the tooltip. */}
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-sm font-medium">{login.displayName ?? NET_LABEL[network]}</span>
-                      <span className={cn("truncate text-sm", lapsed ? "text-destructive-soft-foreground" : "text-muted-foreground")}>
-                        {lapsed ? "Needs reconnecting" : "Personal account that connected"}
-                      </span>
+                      <Hint label="The personal account that connected these pages">
+                        <span tabIndex={0} className="w-fit max-w-full truncate text-sm font-medium">
+                          {login.displayName ?? NET_LABEL[network]}
+                        </span>
+                      </Hint>
+                      {lapsed && <Faulty why="Saella lost access. Connect again" />}
                     </span>
                     {lapsed && reconnect}
                     {admin && (
@@ -231,22 +286,23 @@ function Body({
                 {group.map((a) => {
                   const lost = a.status === "lost" || lapsed;
                   const sub = a.handle ? `@${a.handle}` : kindLabel(a.network, a.kind) !== NET_LABEL[network] ? kindLabel(a.network, a.kind) : "";
-                  // An Instagram that also comes in through a Page says which (AC-SOC-C-11); a Page shows its linked
-                  // Instagram right under it (AC-SOC-C-10).
+                  // An Instagram that also comes in through a Page says which, in its tooltip (AC-SOC-C-11). The
+                  // Facebook sheet no longer lists a Page's linked Instagram under it (designer 2026-12-10): it is
+                  // seen from the Instagram side.
                   const viaPage = network === "instagram" ? allAccounts.find((x) => x.network === "facebook" && x.linkedIg === a.id) : undefined;
-                  const ig = network === "facebook" ? allAccounts.find((x) => x.id === a.linkedIg) : undefined;
                   return (
-                    <Fragment key={a.id}>
-                    <div className={cn("flex items-center gap-3 px-3 py-2.5", many && "pl-4")}>
-                      {/* "↳" ties each page to the personal login above it (designer 2026-12-04), as on the Accounts list. */}
-                      {many && <CornerDownRightIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />}
+                    <div key={a.id} className={cn("relative", many && "not-last:after:absolute not-last:after:inset-y-0 not-last:after:left-6 not-last:after:border-l not-last:after:border-border")}>
+                    <div className={cn("group/row relative flex items-center gap-3 py-2.5 pr-3", many ? "pl-11" : "pl-3")}>
+                      {many && <span aria-hidden className={cn(STEM, "top-0 left-6 h-1/2 w-3.5 rounded-bl-md border-b")} />}
                       <AccountAvatar name={a.name} kind={a.kind} />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate text-sm font-medium">{a.name}</span>
                         {/* Can't post: said once, on the row's second line; Reconnect sits on the login's row when
                             there is one, else on this row. */}
                         {lost && !many ? (
-                          <span className="truncate text-sm text-destructive-soft-foreground">Needs reconnecting</span>
+                          <Faulty why="Saella lost access. Connect again" />
+                        ) : a.status === "disabled" ? (
+                          <span className="truncate text-sm text-destructive-soft-foreground">Disconnected</span>
                         ) : !a.canPublish ? (
                           // Lost the right to post (EC-SOC-08).
                           <Hint label="Ask for Content Admin on this page">
@@ -261,65 +317,59 @@ function Body({
                             {admin && (
                               <>
                                 <span aria-hidden>·</span>
-                                <Button variant="link" className="h-auto border-0 p-0 text-sm" onClick={() => onConnect(network, "reconnect", a.loginId)}>
+                                <Button variant="link" className="-mx-1 h-auto rounded-sm border-0 px-1 py-0 text-sm font-medium text-foreground hover:bg-muted hover:no-underline" onClick={() => onConnect(network, "reconnect", a.loginId)}>
                                   Reconnect
                                 </Button>
                               </>
                             )}
                           </span>
-                        ) : network === "facebook" && a.realtime !== undefined ? (
-                          // Live updates for comments and messages (AC-SOC-C-09).
-                          a.realtime ? (
-                            <span className="truncate text-sm text-muted-foreground">Real-time updates: On</span>
-                          ) : (
-                            <Hint label="Reconnect and allow every permission">
-                              <span tabIndex={0} className="w-fit truncate text-sm text-warning-soft-foreground">
-                                Real-time updates: Off
+                        ) : (
+                          // Real-time updates off (AC-SOC-C-09) is not said here: the page still posts; Inbox warns
+                          // where it shows (designer 2026-12-10).
+                          // The Page its comments come through is in the tooltip, not a cut-off second half
+                          // (designer 2026-12-10).
+                          sub &&
+                          (viaPage ? (
+                            <Hint label={`Comments come in through ${viaPage.name}`}>
+                              <span tabIndex={0} className="w-fit max-w-full truncate text-sm text-muted-foreground">
+                                {sub}
                               </span>
                             </Hint>
-                          )
-                        ) : (
-                          (sub || viaPage) && (
-                            <span className="truncate text-sm text-muted-foreground">
-                              {[sub, viaPage && `comments via ${viaPage.name}`].filter(Boolean).join(" · ")}
-                            </span>
-                          )
+                          ) : (
+                            <span className="truncate text-sm text-muted-foreground">{sub}</span>
+                          ))
                         )}
                       </span>
+                      {/* One control per row (designer 2026-12-10, was a pause switch + Disconnect in ⋯): turning a
+                          page on is connecting it. A row that needs connecting always shows Connect / Reconnect; a
+                          connected row's Disconnect shows on hover or keyboard focus only, and asks first. */}
                       {lost ? (
                         !many && reconnect
                       ) : (
-                        <Hint label={a.status === "active" ? "Posts can go here. Switch off to pause" : "Paused. Switch on to post here again"}>
-                          {/* Wrapped: the tooltip trigger's data-state would override the switch's own. */}
-                          <span className="flex">
-                            <Switch
-                              checked={a.status === "active"}
-                              aria-label={`Post to ${a.name}`}
-                              onCheckedChange={(v) => onSetStatus(a.id, v ? "active" : "disabled")}
-                            />
-                          </span>
-                        </Hint>
+                        admin &&
+                        (a.status === "active" ? (
+                          // Always shown, in red (designer 2026-12-10, was hover-only): the page's way out is in sight.
+                          <Hint label="Disconnect">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Disconnect ${a.name}`}
+                              className="text-destructive-soft-foreground hover:bg-destructive-soft hover:text-destructive-soft-foreground"
+                              onClick={() => setConfirm({ a, whole: false })}
+                            >
+                              <UnplugIcon />
+                            </Button>
+                          </Hint>
+                        ) : (
+                          <Hint label="Connect">
+                            <Button variant="ghost" size="icon-sm" aria-label={`Connect ${a.name}`} onClick={() => onSetStatus(a.id, "active")}>
+                              <PlugIcon />
+                            </Button>
+                          </Hint>
+                        ))
                       )}
-                      {!many && admin && <RowMenu label={`${a.name} options`} onDisconnect={() => setConfirm({ a, whole: false })} />}
                     </div>
-                    {network === "facebook" &&
-                      (ig ? (
-                        <div className="flex items-center gap-3 py-2 pr-3 pl-12">
-                          <CornerDownRightIcon className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
-                          <NetworkIcon network="instagram" size={20} />
-                          <span className="flex min-w-0 flex-col">
-                            <span className="truncate text-sm">{ig.handle ? `@${ig.handle}` : ig.name}</span>
-                            <Hint label="Its comments come in through this Page">
-                              <span tabIndex={0} className="w-fit truncate text-xs text-muted-foreground">
-                                Linked Instagram account
-                              </span>
-                            </Hint>
-                          </span>
-                        </div>
-                      ) : (
-                        <p className="py-2 pr-3 pl-12 text-xs text-muted-foreground">No Instagram account is linked to this Page.</p>
-                      ))}
-                    </Fragment>
+                    </div>
                   );
                 })}
               </div>
@@ -327,11 +377,15 @@ function Body({
           })}
         </section>
 
-        <QueueSettings accounts={accounts.filter((a) => a.status !== "lost")} />
+        <QueueSettings
+          accounts={accounts.filter((a) => a.status !== "lost")}
+          initial={slotsFor}
+          drafts={slotDrafts}
+          onChange={(id, s) => setSlotDrafts((d) => ({ ...d, [id]: s }))}
+        />
 
         {/* Lean (designer 2026-12-03): the label says what it is, the placeholder shows an example and the default; the
-            count shows only near the limit. Save only while there are unsaved changes, Saving… with a spinner, then
-            ✓ Saved. Untouched, nothing shows under it (designer 2026-12-08: the placeholder already says it). */}
+            count shows only near the limit. Saved with the sheet's Save (designer 2026-12-10). */}
         <section className="flex flex-col gap-2">
           <Field data-invalid={over || undefined}>
             <FieldLabel htmlFor="nc-prompt">Writing style</FieldLabel>
@@ -341,43 +395,23 @@ function Body({
               aria-invalid={over || undefined}
               placeholder={`Saella's usual ${brand(network)} style. Or your own, e.g. friendly, 1–2 emoji, 3 hashtags`}
               className="min-h-20"
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setJustSaved(false);
-              }}
+              onChange={(e) => setDraft(e.target.value)}
             />
           </Field>
-          {(saving || changed || justSaved || len > MAX_PROMPT * 0.8) && (
-            <div className="flex min-h-8 items-center justify-end gap-3 text-sm" aria-live="polite">
-              {len > MAX_PROMPT * 0.8 && (
-                <span className={cn("mr-auto text-xs tabular-nums", over ? "text-destructive-soft-foreground" : "text-muted-foreground")}>
-                  {len.toLocaleString("en-US")} / {MAX_PROMPT.toLocaleString("en-US")}
-                </span>
-              )}
-              {saving ? (
-                <span className="flex items-center gap-1.5 text-muted-foreground">
-                  <Spinner className="size-3.5" />
-                  Saving…
-                </span>
-              ) : changed ? (
-                <>
-                  <span className="text-xs text-muted-foreground">Unsaved changes</span>
-                  <Button variant="outline" size="sm" onClick={save}>
-                    Save
-                  </Button>
-                </>
-              ) : (
-                justSaved && (
-                  <span className="flex items-center gap-1.5 text-success-soft-foreground">
-                    <CheckIcon className="size-3.5" aria-hidden />
-                    Saved
-                  </span>
-                )
-              )}
-            </div>
+          {len > MAX_PROMPT * 0.8 && (
+            <span className={cn("text-right text-xs tabular-nums", over ? "text-destructive-soft-foreground" : "text-muted-foreground")}>
+              {len.toLocaleString("en-US")} / {MAX_PROMPT.toLocaleString("en-US")}
+            </span>
           )}
         </section>
       </div>
+
+      <SheetFooter className="flex-row justify-end border-t px-6 py-4">
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button onClick={save}>Save</Button>
+      </SheetFooter>
 
       <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && setConfirm(null)}>
         <AlertDialogContent>
@@ -406,6 +440,17 @@ function Body({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+/** A fault on a connection reads as Disconnected, in red (designer 2026-12-10); what went wrong is in the tooltip. */
+function Faulty({ why }: { why: string }) {
+  return (
+    <Hint label={why}>
+      <span tabIndex={0} className="w-fit truncate text-sm text-destructive-soft-foreground">
+        Disconnected
+      </span>
+    </Hint>
   );
 }
 

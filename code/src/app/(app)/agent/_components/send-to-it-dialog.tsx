@@ -44,7 +44,7 @@ export function SendToItDialog({ onSent, asLink = false }: { onSent?: (to: strin
     >
       <DialogTrigger asChild>
         {asLink ? (
-          <Button variant="link" className="h-auto p-0 text-sm font-medium text-foreground underline-offset-4 hover:underline">
+          <Button variant="link" className="-mx-1 h-auto rounded-sm px-1 py-0.5 text-sm font-medium text-foreground hover:bg-muted">
             Send to my IT
           </Button>
         ) : (

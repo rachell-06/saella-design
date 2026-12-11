@@ -1,7 +1,9 @@
 import { toast } from "sonner";
-import type { SocialPost, SocialTarget } from "@/lib/mock/social";
+import type { SocialAccount, SocialPost, SocialTarget } from "@/lib/mock/social";
 import { socialActions, socialNow } from "@/lib/mock/social-store";
-import { failedOf, NOW_MS, phaseOf, publishingNow, startedOf, whenText } from "./model";
+import { clashAt, failedOf, NOW_MS, phaseOf, publishingNow, startedOf, targetAt, whenText, withTimes } from "./model";
+import { accountProblem, reconnectLogin } from "./reconnect";
+import { brand } from "./rules";
 
 // What a post's buttons do (mock of /api/social/posts/:id), shared by the Posts row and the post sheet.
 
@@ -41,41 +43,45 @@ export function moveBlocked(p: SocialPost): string | null {
 }
 
 /** Moves a post to a new time, says where with Undo, and says when one of its pages already has a post then (the
- *  composer's clash, never blocking). */
+ *  composer's clash, never blocking). A piece of a post whose pages go at different times (`timeParts`) moves only its
+ *  own pages; the rest keep their times. */
 export function reschedule(p: SocialPost, at: string) {
-  const before = p.scheduledAt;
   const { posts, accounts } = socialNow();
-  const pages = new Set(p.targets.filter((t) => t.status !== "cancelled").map((t) => t.accountId));
-  const clash = accounts.filter(
-    (a) =>
-      pages.has(a.id) &&
-      posts.some(
-        (q) =>
-          q.id !== p.id &&
-          !!q.scheduledAt &&
-          Date.parse(q.scheduledAt) === Date.parse(at) &&
-          q.targets.some((t) => t.accountId === a.id && t.status === "queued")
-      )
-  );
-  socialActions.reschedulePost(p.id, at);
+  const before = posts.find((q) => q.id === p.id);
+  if (!before) return;
+  const moving = new Set(p.targets.map((t) => t.id));
+  const pages = accounts.filter((a) => p.targets.some((t) => t.accountId === a.id && t.status !== "cancelled"));
+  const clash = clashAt(pages, posts, at, p.id);
+  socialActions.savePost(withTimes(before, (t) => (moving.has(t.id) ? at : targetAt(before, t))));
   toast.success(`Moved to ${whenText(at)}`, {
     id: `soc-move-${p.id}`,
     description: clash.length
       ? `${clash.length === 1 ? clash[0].name : `${clash.length} pages`} already ${clash.length === 1 ? "has" : "have"} a post then.`
       : undefined,
-    action: { label: "Undo", onClick: () => socialActions.reschedulePost(p.id, before) },
+    action: { label: "Undo", onClick: () => socialActions.savePost(before) },
   });
 }
 
 /** Sends only the failed pages again (PRD-12 EC-SOC-03), or just `only`; the live ones are left alone. */
 export function retryFailed(p: SocialPost, only?: number) {
-  const again = (t: SocialTarget) => retryable(t) && (only === undefined || t.id === only);
-  const n = p.targets.filter(again).length;
-  socialActions.updatePost(p.id, (q) => ({
-    ...q,
-    targets: q.targets.map((t) => (again(t) ? { ...t, status: "publishing", issue: null } : t)),
-  }));
-  toast.success(n === 1 ? "Retrying the failed page" : `Retrying ${n} failed pages`);
+  const { accounts } = socialNow();
+  const asked = p.targets.filter((t) => retryable(t) && (only === undefined || t.id === only));
+  // A page whose account still needs reconnecting would only fail again: it waits, and the toast offers Reconnect.
+  const broken = asked.map((t) => accounts.find((a) => a.id === t.accountId)).filter((a): a is SocialAccount => !!a && !!accountProblem(a));
+  const go = asked.filter((t) => !broken.some((a) => a.id === t.accountId));
+  if (go.length) {
+    socialActions.updatePost(p.id, (q) => ({
+      ...q,
+      targets: q.targets.map((t) => (go.some((g) => g.id === t.id) ? { ...t, status: "publishing", issue: null } : t)),
+    }));
+    toast.success(go.length === 1 ? "Retrying the failed page" : `Retrying ${go.length} failed pages`);
+  }
+  if (broken.length)
+    toast.error(`Reconnect ${brand(broken[0].network)} first`, {
+      id: `soc-retry-${p.id}`,
+      description: go.length ? `${broken[0].name} waits until then.` : undefined,
+      action: { label: "Reconnect", onClick: () => reconnectLogin(broken[0], () => retryFailed(p, only)) },
+    });
 }
 
 /** A scheduled post goes out now instead of at its time. */
@@ -83,7 +89,9 @@ export function publishNow(p: SocialPost) {
   socialActions.updatePost(p.id, (q) => ({
     ...q,
     scheduledAt: nowIso(),
-    targets: q.targets.map((t) => (t.status === "queued" ? { ...t, status: "publishing" } : t)),
+    sentNow: true,
+    // Every page goes now: none keeps its own later time.
+    targets: q.targets.map((t) => (t.status === "queued" ? { ...t, status: "publishing", scheduledAt: undefined } : t)),
   }));
   toast.success("Publishing now");
 }
@@ -102,7 +110,8 @@ export function scheduleAgain(p: SocialPost, at: string) {
   socialActions.updatePost(p.id, (q) => ({
     ...q,
     scheduledAt: at,
-    targets: q.targets.map((t) => (t.status === "cancelled" ? { ...t, status: "queued" } : t)),
+    // Every page back on the schedule goes at the one picked time.
+    targets: q.targets.map((t) => (t.status === "cancelled" ? { ...t, status: "queued", scheduledAt: undefined } : t)),
   }));
   toast.success(`Scheduled for ${whenText(at)}`);
 }

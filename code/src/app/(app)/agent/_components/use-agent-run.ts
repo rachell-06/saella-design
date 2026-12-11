@@ -15,6 +15,7 @@ import { type LeadsContext, type LeadsTask, leadsDescribe, leadsText, runLeadsTa
 import { type FollowItem, type PageRef, pageFollow, pageText, startPage } from "./page-answers";
 import type { ChoiceOption } from "./choice-card";
 import { routeTask } from "./tasks";
+import { syncInboxReplies, type InboxDraft } from "./tasks/inbox-data";
 import { syncSocialPost } from "./tasks/social";
 import type { SocialDraft } from "./tasks/social-flow";
 import {
@@ -24,6 +25,7 @@ import {
   goTask,
   resumeTask,
   retryItem,
+  runTaskNow,
   startTask,
   stopTask,
   taskBusy,
@@ -120,6 +122,15 @@ export function useAgentRunState() {
     // execKey stands for the entry and each page's state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [execKey]);
+
+  // Inbox replies the agent sent land in Social › Inbox as each goes out, so its unanswered counts drop.
+  const inboxExec = exec?.t === "texec" && exec.snap.kind === "inbox" ? exec : null;
+  const inboxKey = inboxExec ? `${inboxExec.id}:${inboxExec.items.map((x) => inboxExec.states[x.id]).join()}` : "";
+  useEffect(() => {
+    if (inboxExec) syncInboxReplies(inboxExec.id, inboxExec.snap as InboxDraft, inboxExec.items, inboxExec.states);
+    // inboxKey stands for the entry and each reply's state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inboxKey]);
 
   // Step 4: the agent's updates come in one after another (the days between them played fast), until one needs the
   // user (a reply) or the batch is wrapped up.
@@ -338,6 +349,25 @@ export function useAgentRunState() {
     openAgentDock();
   };
 
+  /** "New post with agent" on Posts (designer 2026-12-09): a new chat in the dock where Saella asks what to post first;
+   *  nothing runs until the user answers, and the answer starts the social task. */
+  const askForPost = () => {
+    closeAgentDetail();
+    setViewed(null);
+    setS({ ...say({ ...freshRun(), mode: "run" }, "What do you want to post? Tell me what it's about, plus any offer or date."), ask: "post" });
+    openAgentDock();
+  };
+
+  /** A task handed over from its own screen (Social › Inbox's "Let Saella reply"): a new chat in the dock, in place of
+   *  any run there (like New task), its steps running at once; the page underneath stays. The same task still under way
+   *  (running, or its Review waiting) is not restarted: the click just brings the dock back to it (designer 2026-12-08). */
+  const startTaskInDock = (said: string, draft: TaskDraft) => {
+    closeAgentDetail();
+    setViewed(null);
+    if (!(s.task?.kind === draft.kind && s.task.phase !== "done")) setS(runTaskNow(freshRun(), said, draft));
+    openAgentDock();
+  };
+
   /** A follow-up at the end of a page answer: asked (or done) and answered in the same chat. */
   const followPage = (item: FollowItem) => setS(pageFollow(s, item));
   /** A page suggestion clicked in the dock (page-answers.ts): a new chat, sent and answered at once. */
@@ -391,6 +421,7 @@ export function useAgentRunState() {
     const v = text.trim();
     if (!v) return;
     if (s.mode === "start") return start(v);
+    if (s.ask === "post") return setS(beginTask({ ...s, ask: null }, "social", v));
     if (s.task) return setS(taskText(s, v));
     // The follow-up of step 1: the typed words fill who or where.
     if (s.ask === "brief") return setS(find(answered(s, v, "bubble"), fillFromText(s.brief!, v)));
@@ -449,6 +480,8 @@ export function useAgentRunState() {
     newTask,
     handleText,
     startLeads,
+    startTaskInDock,
+    askForPost,
     answerTask,
     startTask: startTaskRun,
     goTask: goTaskRun,

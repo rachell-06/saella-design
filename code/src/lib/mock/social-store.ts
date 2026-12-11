@@ -50,6 +50,7 @@ export function useSocial() {
 }
 export const socialNow = () => state;
 
+const seeded = new Set<string>();
 let seq = 0;
 /** A fresh id for something made in this session, above every seeded id. */
 export const newId = () => 10_000 + Date.now() % 1_000_000 + seq++;
@@ -63,10 +64,13 @@ export const socialActions = {
   updatePost(id: number, fn: (p: SocialPost) => SocialPost) {
     set({ posts: state.posts.map((p) => (p.id === id ? fn(p) : p)) });
   },
-  /** A new time for a post (Posts › Schedule › Week drag, PRD-12 AC-SOC-S-03): only the time changes; its pages keep
-   *  their status. */
-  reschedulePost(id: number, at: string | null) {
-    set({ posts: state.posts.map((p) => (p.id === id ? { ...p, scheduledAt: at } : p)) });
+  /** A preview's sample posts (`/social?state=many`) join the session once, so they edit, duplicate and delete like any
+   *  post; one deleted stays deleted until reload. */
+  seedPosts(key: string, list: readonly SocialPost[]) {
+    if (seeded.has(key)) return;
+    seeded.add(key);
+    const have = new Set(state.posts.map((p) => p.id));
+    set({ posts: [...state.posts, ...list.filter((p) => !have.has(p.id))] });
   },
   removePost(id: number) {
     set({ posts: state.posts.filter((p) => p.id !== id) });
@@ -91,10 +95,23 @@ export const socialActions = {
   removeInbox(id: string) {
     set({ inbox: state.inbox.filter((m) => m.id !== id) });
   },
-  /** A new collection (an optional tag), made inline from the composer. Returns its id. */
+  /** A new collection, made on Collections or inline from the composer. Returns its id. */
   addCollection(name: string) {
     const id = newId();
     set({ collections: [...state.collections, { id, name }] });
     return id;
+  },
+  renameCollection(id: number, name: string) {
+    set({ collections: state.collections.map((c) => (c.id === id ? { ...c, name } : c)) });
+  },
+  /** A collection deleted. Every post belongs to one (designer 2026-12-09), so its posts move to `moveTo` first; with
+   *  posts and nowhere to move them, nothing is deleted. */
+  removeCollection(id: number, moveTo?: number) {
+    const has = state.posts.some((p) => p.collectionId === id);
+    if (has && (moveTo === undefined || moveTo === id || !state.collections.some((c) => c.id === moveTo))) return;
+    set({
+      collections: state.collections.filter((c) => c.id !== id),
+      posts: has ? state.posts.map((p) => (p.collectionId === id ? { ...p, collectionId: moveTo! } : p)) : state.posts,
+    });
   },
 };

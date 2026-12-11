@@ -5,18 +5,18 @@ import type { SocialAccount, SocialMedia, SocialNetwork } from "@/lib/mock/socia
 import { socialAccounts } from "@/lib/mock/social";
 import { brand, checkPost, NETWORK_RULES, textLength } from "./rules";
 
-/** The pages picked last time, remembered for the tab. */
-export const STORE_TARGETS = "saella.post.targets";
-
 /** Pages a post can go to: every connected account (blocked ones say why, `blockedReason`). */
 export const POST_ACCOUNTS: SocialAccount[] = socialAccounts;
 
-/** Why a page can't be picked right now, or null when it can. One name for a broken page everywhere: "Needs
- *  reconnecting" (Posts alert, New post, Accounts). No permission (EC-SOC-08) has no fix here: a page admin gives it. */
-export function blockedReason(a: SocialAccount): { text: string; fix: string | null } | null {
-  if (a.login.status === "expired" || a.status === "lost") return { text: "Needs reconnecting", fix: "Reconnect" };
-  if (!a.canPublish) return { text: "No permission", fix: null };
-  if (a.status === "disabled") return { text: "Turned off", fix: "Turn on" };
+/** Why a page can't be picked right now, or null when it can. One name for a broken page everywhere: "Disconnected"
+ *  + Connect (designer 2026-12-10: Accounts, New post, Insights). No permission (EC-SOC-08) has no fix here: a page admin gives it. */
+export function blockedReason(a: SocialAccount): { text: string; fix: string | null; kind: "disconnected" | "permission" } | null {
+  // One state for the user (designer 2026-12-09): a page that lost its login, was removed or was turned off is
+  // "Disconnected", and Connect brings it back. Checked before permission: reconnecting also asks for it again.
+  if (a.login.status === "expired" || a.status === "lost" || a.status === "disabled") return { text: "Disconnected", fix: "Connect", kind: "disconnected" };
+  // The login lost its role on the page (EC-SOC-08): only a page admin on the network can fix it, so there is no button
+  // here (designer 2026-12-09, option C); Saella checks again by itself and Accounts says how to fix it.
+  if (!a.canPublish) return { text: "No permission", fix: null, kind: "permission" };
   return null;
 }
 

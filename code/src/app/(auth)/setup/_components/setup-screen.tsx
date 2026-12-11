@@ -17,7 +17,7 @@ import { DOMAIN_RE, ISIC_SECTIONS, WEBSITE_DRAFT, normaliseDomain } from "@/app/
 import { SUGGESTED_SITE, handOffFromSetup } from "@/app/(app)/agent/_components/guide";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { MultiSelect } from "@/components/saella/multi-select";
-import { SaellaMini } from "@/components/saella/saella-mini";
+import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -143,7 +143,7 @@ export function SetupScreen() {
     <div className="flex min-h-svh flex-col bg-background">
       <header className="flex h-14 items-center justify-between px-5">
         <span className="flex items-center gap-2 font-heading text-base font-semibold">
-          <SaellaMini size={28} aria-hidden />
+          <SaellaAvatar variant="nav" size={28} />
           Saella
         </span>
         {/* The round outlined ×, as on the agent's full-screen modals (ModalPage), named in its tooltip

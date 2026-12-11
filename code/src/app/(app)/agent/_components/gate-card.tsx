@@ -52,7 +52,7 @@ export function ShortOfCredits({ cost, balance }: { cost: number; balance: numbe
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-warning-soft px-3 py-2 text-[15px] text-warning-soft-foreground">
       <TriangleAlertIcon className="size-4 shrink-0" aria-hidden />
       <span className="tabular-nums">Not enough credits. You have {n(balance)}.</span>
-      <TopUpButton need={cost - balance} variant="link" className="h-auto border-0 p-0 text-warning-soft-foreground underline">
+      <TopUpButton need={cost - balance} variant="link" className="-mx-1 h-auto rounded-sm border-0 px-1 py-0 font-medium text-warning-soft-foreground hover:bg-foreground/5">
         Top up credits
       </TopUpButton>
     </div>
@@ -71,9 +71,10 @@ export const CHIP_LINK =
 /** A text link in the thread: the results are part of the agent's message, so their way in
  *  reads as words, not a button (Grok, designer 2026-12-02). Neutral, not orange (PATTERNS 9.19 "Màu"). */
 export const TEXT_LINK =
-  "h-auto shrink-0 gap-1 rounded-sm border-0 p-0 text-[15px] font-medium text-foreground underline-offset-4 hover:underline aria-pressed:underline [&_svg]:text-subtle-foreground";
-/** The same link inside a sentence: underlined, the sentence's size. */
-export const INLINE_LINK = "h-auto border-0 p-0 align-baseline text-[length:inherit] font-medium text-foreground underline underline-offset-4";
+  "-mx-1 h-auto shrink-0 gap-1 rounded-sm border-0 px-1 py-0 text-[15px] font-medium text-foreground hover:bg-muted aria-pressed:bg-muted [&_svg]:text-subtle-foreground";
+/** The same link inside a sentence: the sentence's size, ink + medium, a light background on hover, never underlined. */
+export const INLINE_LINK =
+  "-mx-0.5 h-auto rounded-sm border-0 px-0.5 py-0 align-baseline text-[length:inherit] font-medium text-foreground hover:bg-muted";
 
 /** "Open list →": shows the object in full in the result modal over the whole app (result-modal.tsx). */
 export function OpenLink({ card, children, className }: { card: CardKind; children: React.ReactNode; className?: string }) {

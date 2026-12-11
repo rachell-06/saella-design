@@ -6,7 +6,7 @@ import { CopyIcon, PencilLineIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-r
 import { toast } from "sonner";
 import { splitMentions, mentionTokens } from "@/components/features/agent-chat/prompt-menu";
 import { Hint } from "@/components/saella/hint";
-import { SaellaMini } from "@/components/saella/saella-mini";
+import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent } from "@/components/ui/message";
@@ -401,7 +401,7 @@ function OosBlock({ e, run }: { e: Extract<Entry, { t: "oos" }>; run: AgentRun }
 
 /** The agent's mark under the last bubble of its group (Grok), on the bubble's left edge. */
 function AgentAvatar() {
-  return <SaellaMini size={24} className="size-6" />;
+  return <SaellaAvatar variant="nav" size={24} />;
 }
 
 // One shared clock for "2 min ago": ticks every 30s while a thread is on screen, 0 on the server.

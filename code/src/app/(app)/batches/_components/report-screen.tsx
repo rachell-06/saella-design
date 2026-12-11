@@ -314,9 +314,9 @@ without them (seed data, or after a reload) starts at Recipients. */}
 
 // The full value in a tooltip, since long ones truncate (shadcn Tooltip, not a native title).
 // The strip is context for the numbers below, which are what the user reads this tab for (the rates, the reply rate
-// first). Its links stay ink with a faint underline, so the orange is left to the active tab (designer 2026-12-07:
-// Template, Sent to and Recipients were three orange words in one row).
-const QUIET_LINK = "underline decoration-border underline-offset-4 hover:decoration-foreground";
+// first). Its links stay ink, a light background on hover and never underlined, so the orange is left to the active tab
+// (designer 2026-12-07: Template, Sent to and Recipients were three orange words in one row).
+const QUIET_LINK = "-mx-0.5 rounded-sm px-0.5 hover:bg-muted";
 
 function Meta({ label, value, href, children }: { label: string; value: string; href?: string; children?: React.ReactNode }) {
   return (
@@ -657,7 +657,7 @@ function OtherBatches({ batch }: { batch: ReportBatch }) {
                     {current ? (
                       <span className="font-medium">This batch</span>
                     ) : (
-                      <Link href={`/batches/${b.id}/report`} className="truncate text-primary underline-offset-4 hover:underline">
+                      <Link href={`/batches/${b.id}/report`} className="-mx-0.5 truncate rounded-sm px-0.5 font-medium text-foreground hover:bg-muted">
                         {batchTitle(b)}
                       </Link>
                     )}

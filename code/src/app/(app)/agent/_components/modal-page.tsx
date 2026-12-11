@@ -19,7 +19,7 @@ export type TocItem = { id: string; title: string; sub?: { id: string; title: st
 const goTo = (id: string) =>
   document.getElementById(id)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 
-const TOC_LINK = "h-auto justify-start border-0 p-0 text-left text-[15px] font-normal whitespace-normal text-muted-foreground hover:text-foreground";
+const TOC_LINK = "h-auto justify-start border-0 p-0 text-left text-[15px] font-normal whitespace-normal text-muted-foreground hover:text-foreground hover:no-underline";
 
 /** "On this page" (Claude's research documents): a framed card of section links, sub-items indented. */
 function OnThisPage({ items }: { items: TocItem[] }) {

@@ -594,9 +594,9 @@ export function WorkspaceScreen() {
                 · Review, then save
               </span>
             </span>
-          ) : (
-            dirty && <span className="text-sm text-muted-foreground">Unsaved changes</span>
-          )}
+          ) : null}
+          {/* No "Unsaved changes" beside Save / Discard: they show only when there is something to save (designer
+              2026-12-10). */}
           </span>
         </div>
     </form>

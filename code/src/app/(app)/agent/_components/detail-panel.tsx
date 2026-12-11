@@ -59,9 +59,10 @@ const listBusy = (s: RunState) =>
 
 type ListSort = "name" | "city";
 
-/** A quiet text action beside a sentence ("Keep registry names"): grey, underlined, no button chrome. */
+/** A quiet text action beside a sentence ("Keep registry names"): grey, medium weight, a light background on hover,
+ *  never underlined, no button chrome. */
 const QUIET_LINK =
-  "h-auto rounded-sm border-0 p-0 text-base font-normal text-muted-foreground underline underline-offset-4 hover:text-foreground";
+  "-mx-1 h-auto rounded-sm border-0 px-1 py-0 text-base font-medium text-muted-foreground hover:bg-muted hover:text-foreground";
 
 /**
  * Every hotel with an email: one line on the names the agent tidied (the names behind a fold), a search when the list

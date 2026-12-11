@@ -6,7 +6,7 @@ export function generateStaticParams() {
   return socialCollections.map((c) => ({ id: String(c.id) }));
 }
 
-// The old per-campaign builder: a post is now written in New post, the collection set as its tag.
+// The old per-campaign builder: a post is now written in New post, that collection filled in.
 export default function SocialNewPostRedirect({ params }: { params: Promise<{ id: string }> }) {
   return (
     <Suspense>

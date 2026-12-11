@@ -47,7 +47,8 @@ export type AltRow = ({ kind: "link" } & Alternative) | { kind: "job"; text: str
 /** The questions: the one follow-up of step 1 when who or where is missing (`brief`); in a Leads session
  *  (leads-session.ts) which task (`leads`) and which companies to look for (`leadsWho`). Options are ↳ rows under the
  *  agent's words (choice-card ChoiceRows); the composer takes any other answer. */
-export type Ask = "brief" | "leads" | "leadsWho" | "task";
+/** `post`: "New post with agent" asked what to post (designer 2026-12-09); the answer starts the social task. */
+export type Ask = "brief" | "leads" | "leadsWho" | "task" | "post";
 /** A piece of work between two stops: one line in the thread, live while it runs, one result line once done. */
 export type WorkKey = "find" | "write" | "send";
 /** Where the conversation waits: the plan (step 2), the review (step 3), the agent's updates coming in (step 4), a
@@ -371,9 +372,11 @@ export const waitingOk = (s: RunState) =>
 
 /** The composer's hint at each stop: what can be typed to change the card waiting, or any answer. */
 export function composerHint(s: RunState) {
-  if (s.task && !s.task.ask && s.task.phase === "plan") return taskDef(s.task.kind).planHint;
-  if (s.task && s.task.phase === "review") return taskDef(s.task.kind).reviewHint;
+  const hint = (h: string | ((d: TaskDraft) => string), d: TaskDraft) => (typeof h === "string" ? h : h(d));
+  if (s.task && !s.task.ask && s.task.phase === "plan") return hint(taskDef(s.task.kind).planHint, s.task.draft);
+  if (s.task && s.task.phase === "review") return hint(taskDef(s.task.kind).reviewHint, s.task.draft);
   if (!s.task && s.step === "plan" && !s.work) return PLAN_HINT;
+  if (s.ask === "post") return "Describe your post…";
   if (s.ask || waitingOk(s)) return "Or tell me what you want…";
   return s.leads?.awaiting ? "Type your answer" : "Ask anything";
 }

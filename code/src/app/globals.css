@@ -57,6 +57,11 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Hint text in an empty field: very light neutral everywhere (designer 2026-12-10), also on raw inputs (Ctrl K). */
+  ::placeholder {
+    color: var(--placeholder);
+    opacity: 1;
+  }
   body {
     @apply bg-background text-foreground;
     font-feature-settings: var(--font-features);
@@ -81,38 +86,6 @@
   }
 }
 
-/* Saella mini (components/saella/saella-mini.tsx): blink and head tilt only, as in the brand spec. Off with reduced motion. */
-@layer components {
-  .saella-mini .saella-mini-eyes,
-  .saella-mini .saella-mini-head {
-    transform-box: fill-box;
-  }
-  .saella-mini .saella-mini-eyes {
-    transform-origin: 50% 60%;
-    animation: saella-mini-blink 5s infinite;
-  }
-  .saella-mini[data-state="thinking"] .saella-mini-head {
-    transform-origin: 50% 100%;
-    animation: saella-mini-tilt 1.6s var(--ease-standard-curve) infinite alternate;
-  }
-  /* The agent's start page (start-view.tsx, designer 2026-11-30): she floats gently over the question and tilts her
-     head when hovered. */
-  .saella-mini-float {
-    animation: saella-mini-float 3.2s ease-in-out infinite alternate;
-  }
-  .saella-mini-float:hover .saella-mini-head {
-    transform-origin: 50% 100%;
-    animation: saella-mini-tilt 0.5s var(--ease-standard-curve) 2 alternate;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .saella-mini .saella-mini-eyes,
-    .saella-mini .saella-mini-head,
-    .saella-mini-float,
-    .saella-mini-float:hover .saella-mini-head {
-      animation: none;
-    }
-  }
-}
 /* Saella on her envelope (components/saella/saella-character.tsx, draft 2026-12-01). Both uses blink and swing their
    shins. fly (the intro, saella-intro-flight.tsx): waves twice on the way. hover (over the agent page's question, from
    her arrival): she and the envelope float up and down over a shadow that breathes with the height; the wave rides on
@@ -126,7 +99,7 @@
   }
   .saella-char-eye {
     transform-origin: 50% 70%;
-    animation: saella-mini-blink 4.4s infinite;
+    animation: saella-face-blink 4.4s infinite;
   }
   .saella-char-look {
     transition: transform 0.3s var(--ease-standard-curve);
@@ -216,17 +189,307 @@
   from { transform: rotate(-7deg); }
   to { transform: rotate(7deg); }
 }
-@keyframes saella-mini-float {
-  from { transform: translateY(0); }
-  to { transform: translateY(-6px); }
+/* ==================== Saella avatar, agent bubble, sidebar Agent item ====================
+   Ported from the designer's spec files (2026-12-10: saella-agent-bubble.html, saella-agent-nav-item.html): sizes,
+   easing, keyframes and phases as given. Components: saella/saella-avatar.tsx (the drawing), layout/agent-panel.tsx
+   AgentLauncher (.saella-bubble), layout/app-sidebar.tsx AgentButton (.saella-nav-item). Unlayered on purpose: these
+   rules reset the project Button / sidebar button the bubble is built on, so they must beat Tailwind's utilities.
+   Bubble phases (data-phase): start → hello (label + 2 waves + hop, first visit only) → linger (label) → idle, and a
+   timed "wave" while untouched: the named exception to DESIGN.md §7's no-loop rule. data-open="yes" hides it while
+   the agent is open; data-dot="yes" shows the "needs you" dot. All motion off under reduced motion. */
+.saella-face-art {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
-@keyframes saella-mini-blink {
+.saella-face-disc {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-style: solid;
+  border-color: var(--saella-ink);
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--saella-disc);
+}
+.saella-face-head {
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.saella-face-eye {
+  animation: saella-face-blink 4.4s infinite;
+}
+
+/* The bubble: 64px (designer 2026-12-10: bigger, clearer shadow), fixed by FloatingLauncher. The project Button underneath, reset. */
+.saella-bubble {
+  --saella-bubble-size: 64px;
+  position: relative;
+  width: var(--saella-bubble-size);
+  height: var(--saella-bubble-size);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+  translate: none;
+  overflow: visible;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.15s cubic-bezier(0, 0, 0.35, 1),
+    opacity 0.2s ease;
+  animation: saella-bubble-enter 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.25s backwards;
+}
+.saella-bubble:hover,
+.saella-bubble:focus-visible {
+  background: none;
+  box-shadow: none;
+  border: 0;
+}
+.saella-bubble-hop {
+  position: absolute;
+  inset: 0;
+}
+.saella-bubble .saella-face-disc {
+  box-shadow: var(--elevation-bubble);
+  transition: box-shadow 0.15s ease;
+}
+
+/* The label slides out from behind the bubble (toward the page: left of her on the right edge, right on the left). */
+.saella-bubble-tag {
+  position: absolute;
+  right: calc(var(--saella-bubble-size) - 16px);
+  top: calc(var(--saella-bubble-size) / 2 - 18px);
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 26px 0 14px;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--foreground);
+  color: var(--background);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(18px);
+  transition:
+    opacity 0.16s ease,
+    transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.saella-bubble[data-side="left"] .saella-bubble-tag {
+  right: auto;
+  left: calc(var(--saella-bubble-size) - 16px);
+  padding: 0 14px 0 26px;
+  transform: translateX(-18px);
+}
+
+/* "Needs you" dot: data-dot="yes" */
+.saella-bubble-dot {
+  position: absolute;
+  left: -2px;
+  top: 9px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--background);
+  transform: scale(0);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.saella-bubble[data-dot="yes"] .saella-bubble-dot {
+  transform: scale(1);
+}
+
+/* At rest the arm is drawn back into the shoulder; she only blinks. */
+.saella-face-line {
+  stroke-dashoffset: 19.4;
+  transition: stroke-dashoffset 0.22s cubic-bezier(0.4, 0, 0.6, 1);
+}
+.saella-face-hand {
+  opacity: 0;
+  transition:
+    transform 0.22s cubic-bezier(0.4, 0, 0.6, 1),
+    opacity 0.08s linear 0.05s;
+}
+
+/* Hover, keyboard focus, press */
+.saella-bubble:hover {
+  transform: translateY(-2px);
+}
+.saella-bubble:hover .saella-face-disc {
+  box-shadow: var(--elevation-bubble-hover);
+}
+.saella-bubble:active {
+  transform: scale(0.96);
+}
+.saella-bubble:focus-visible .saella-face-disc {
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 4px var(--ring),
+    var(--elevation-bubble);
+}
+
+/* Label: on hover and focus, and through the first hello */
+.saella-bubble:is(:hover, :focus-visible, [data-phase="hello"], [data-phase="linger"]) .saella-bubble-tag {
+  opacity: 1;
+  transform: none;
+}
+
+/* Arm up and waving: on hover and focus, in the hello, and in each timed wave */
+.saella-bubble:is(:hover, :focus-visible, [data-phase="hello"], [data-phase="wave"]) .saella-face-line {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.saella-bubble:is(:hover, :focus-visible, [data-phase="hello"], [data-phase="wave"]) .saella-face-hand {
+  opacity: 1;
+  transform: translate(11.5px, -10.5px);
+  transition:
+    transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1),
+    opacity 0.08s linear 0.04s;
+}
+.saella-bubble:is(:hover, :focus-visible, [data-phase="hello"], [data-phase="wave"]) .saella-face-arm {
+  animation: saella-face-wave 1.2s ease-in-out 0.3s 1;
+}
+.saella-bubble:is(:hover, :focus-visible, [data-phase="hello"], [data-phase="wave"]) .saella-face-head {
+  transform: rotate(-5deg);
+}
+.saella-bubble:is(:hover, :focus-visible, [data-phase="hello"], [data-phase="wave"]) .saella-face-tuft {
+  animation: saella-face-tuft 0.8s ease-in-out 0.1s 1;
+}
+.saella-bubble[data-phase="hello"] .saella-face-arm {
+  animation-iteration-count: 2;
+}
+.saella-bubble[data-phase="hello"] .saella-bubble-hop {
+  animation: saella-bubble-hop 0.5s cubic-bezier(0.3, 0, 0.3, 1) 1;
+}
+
+/* Out of the way while the agent is open */
+.saella-bubble[data-open="yes"] {
+  opacity: 0;
+  transform: scale(0.8);
+  pointer-events: none;
+}
+
+/* Thinking (agent panel header while it works): her head tilts side to side. */
+.saella-face[data-state="thinking"] .saella-face-head {
+  animation: saella-face-think 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
+}
+/* The agent's start page (start-view.tsx, designer 2026-11-30): she floats gently over the question; hover tilts her head. */
+.saella-face-float {
+  animation: saella-face-float 3.2s ease-in-out infinite alternate;
+}
+.saella-face-float:hover .saella-face-head {
+  transform: rotate(-6deg);
+}
+.saella-face-float:hover .saella-face-tuft {
+  animation: saella-face-tuft 0.8s ease-in-out 1;
+}
+
+/* Sidebar Agent item: on hover she tilts her head and her tuft wiggles (no arm). */
+.saella-nav-item:hover .saella-face-head {
+  transform: rotate(-6deg);
+}
+.saella-nav-item:hover .saella-face-tuft {
+  animation: saella-face-tuft 0.8s ease-in-out 1;
+}
+
+@keyframes saella-bubble-enter {
+  0% { opacity: 0; transform: translateY(10px) scale(0.6); }
+}
+@keyframes saella-face-blink {
   0%, 94%, 100% { transform: scaleY(1); }
   97% { transform: scaleY(0.1); }
 }
-@keyframes saella-mini-tilt {
+@keyframes saella-face-wave {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-7deg); }
+  40% { transform: rotate(12deg); }
+  60% { transform: rotate(-7deg); }
+  80% { transform: rotate(12deg); }
+}
+@keyframes saella-face-tuft {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(12deg); }
+  60% { transform: rotate(-8deg); }
+  80% { transform: rotate(4deg); }
+}
+@keyframes saella-face-think {
   from { transform: rotate(-6deg); }
   to { transform: rotate(6deg); }
+}
+@keyframes saella-face-float {
+  from { transform: translateY(0); }
+  to { transform: translateY(-6px); }
+}
+@keyframes saella-bubble-hop {
+  0%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-5px); }
+  75% { transform: translateY(0) scale(1.03, 0.97); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .saella-bubble,
+  .saella-bubble *,
+  .saella-nav-item,
+  .saella-nav-item *,
+  .saella-face,
+  .saella-face *,
+  .saella-face-float {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+/* Shine on the sidebar's Agent item (back 2026-12-10: designer kept the old motion, no outline), after the landing page's CTA (Saella LP src/index.css .btn-shine): a soft light
+   streak sweeps across it. Loops every 3.6s like the LP (designer 2026-12-10, a named exception to DESIGN.md §7's
+   no-loop rule); hover or keyboard focus sweeps it once at once. Off under reduced motion. */
+.btn-shine {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.btn-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -60%;
+  z-index: -1;
+  width: 42%;
+  background: linear-gradient(100deg, transparent, oklch(1 0 0 / 0.75), transparent);
+  transform: translateX(0) skewX(-18deg);
+  animation: btn-shine 3.6s cubic-bezier(0.16, 1, 0.3, 1) 0.6s infinite both;
+  pointer-events: none;
+}
+.dark .btn-shine::after {
+  background: linear-gradient(100deg, transparent, oklch(1 0 0 / 0.14), transparent);
+}
+/* On a white or outlined button a white streak would vanish: a primary-tinted one instead. */
+.btn-shine-primary::after {
+  background: linear-gradient(100deg, transparent, color-mix(in oklch, var(--primary) 22%, transparent), transparent);
+}
+.btn-shine:hover::after,
+.btn-shine:focus-visible::after {
+  animation: btn-shine-again 1.1s cubic-bezier(0.16, 1, 0.3, 1) 1 both;
+}
+/* translateX instead of left (no relayout per frame): -60% → 130% of the button = 452.381% of the streak's own width. */
+/* Looping (designer 2026-12-10: "hiệu ứng liên tục"), LP's 3.6s cadence: the sweep takes the first ~45%, then rests. */
+@keyframes btn-shine {
+  0% { transform: translateX(0) skewX(-18deg); }
+  45%, 100% { transform: translateX(452.381%) skewX(-18deg); }
+}
+@keyframes btn-shine-again {
+  from { transform: translateX(0) skewX(-18deg); }
+  to { transform: translateX(452.381%) skewX(-18deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-shine::after { display: none; }
 }
 /* Route progress (components/saella/route-progress.tsx, PATTERNS.md §9.17): the sidebar item the user clicked
    looks selected at once, before its route renders; the old one lets go. Same look as data-active in ui/sidebar. */
@@ -244,48 +507,6 @@
 }
 [data-sidebar="sidebar"]:has([data-nav-pending]) [data-sidebar="menu-button"][data-active]:not([data-active="false"]):not([data-nav-pending]) svg {
   color: inherit;
-}
-/* Shine on the sidebar's Agent button, after the landing page's CTA (Saella LP src/index.css .btn-shine): a soft light
-   streak sweeps across it. LP loops it every 3.6s; here it runs once when the page opens and again on each hover or
-   keyboard focus, never on a loop (DESIGN.md §7: no infinitely looping animation on controls). Off under reduced motion. */
-.btn-shine {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-}
-.btn-shine::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 -60%;
-  z-index: -1;
-  width: 42%;
-  background: linear-gradient(100deg, transparent, oklch(1 0 0 / 0.75), transparent);
-  transform: translateX(0) skewX(-18deg);
-  animation: btn-shine 1.6s cubic-bezier(0.16, 1, 0.3, 1) 0.6s 1 both;
-  pointer-events: none;
-}
-.dark .btn-shine::after {
-  background: linear-gradient(100deg, transparent, oklch(1 0 0 / 0.14), transparent);
-}
-/* On a white or outlined button a white streak would vanish: a primary-tinted one instead. */
-.btn-shine-primary::after {
-  background: linear-gradient(100deg, transparent, color-mix(in oklch, var(--primary) 22%, transparent), transparent);
-}
-.btn-shine:hover::after,
-.btn-shine:focus-visible::after {
-  animation: btn-shine-again 1.1s cubic-bezier(0.16, 1, 0.3, 1) 1 both;
-}
-/* translateX instead of left (no relayout per frame): -60% → 130% of the button = 452.381% of the streak's own width. */
-@keyframes btn-shine {
-  from { transform: translateX(0) skewX(-18deg); }
-  to { transform: translateX(452.381%) skewX(-18deg); }
-}
-@keyframes btn-shine-again {
-  from { transform: translateX(0) skewX(-18deg); }
-  to { transform: translateX(452.381%) skewX(-18deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .btn-shine::after { display: none; }
 }
 
 /* Page entrance (app-shell `data-enter`, designer 2026-12-01; as Linear, Vercel, Stripe): on each page, its blocks fade

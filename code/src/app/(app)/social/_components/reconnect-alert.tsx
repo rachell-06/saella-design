@@ -9,8 +9,8 @@ import { accountProblem, reconnectLogin } from "./reconnect";
 import { brand } from "./rules";
 
 /**
- * One line when a page needs reconnecting (Posts and Accounts, PATTERNS.md 9.24): "Instagram needs reconnecting" +
- * Reconnect. Several logins: one line naming them, the way out is Accounts (or nothing more when already there).
+ * One line when a connection broke (Accounts, PATTERNS.md 9.24): "Instagram is disconnected" + Connect, the same
+ * words as the map and the network sheet (designer 2026-12-10, was "needs reconnecting" + Reconnect). Several logins: one line naming them, the way out is Accounts (or nothing more when already there).
  */
 export function ReconnectAlert({
   accounts,
@@ -30,15 +30,15 @@ export function ReconnectAlert({
       <PlugZapIcon />
       <AlertTitle>
         {logins.length === 1
-          ? `${brand(logins[0].network)} needs reconnecting`
-          : `${logins.map((a) => brand(a.network)).join(" and ")} need reconnecting`}
+          ? `${brand(logins[0].network)} is disconnected`
+          : `${logins.map((a) => brand(a.network)).join(" and ")} are disconnected`}
       </AlertTitle>
-      {!canConnect && <AlertDescription>Ask a workspace admin to reconnect it.</AlertDescription>}
+      {!canConnect && <AlertDescription>Ask a workspace admin to connect it again.</AlertDescription>}
       {canConnect && (
       <AlertAction>
         {logins.length === 1 || onAccounts ? (
           <Button variant="outline" size="sm" onClick={() => logins.forEach((a) => reconnectLogin(a))}>
-            Reconnect
+            Connect
           </Button>
         ) : (
           <Button variant="outline" size="sm" asChild>

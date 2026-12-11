@@ -45,6 +45,13 @@ export function beginTask(s: RunState, kind: AutoKind, text: string): RunState {
   return think(st, kind, text);
 }
 
+/** A task started from its own screen (Social › Inbox's "Let Saella reply"): the click said what to do on what, so no
+ *  Plan: the steps run at once, then the Review, still the only gate. `said`: the click in the user's words. */
+export function runTaskNow(s: RunState, said: string, draft: TaskDraft): RunState {
+  const st = push({ ...s, mode: "run", startedAt: s.startedAt || Date.now() }, { t: "user", text: said });
+  return push({ ...st, ask: null, task: { kind: draft.kind, draft, phase: "steps", stopped: false } }, { t: "tsteps", step: 0 });
+}
+
 /** The clarifying question answered: a pick (its full ask) or typed words added to the first sentence. */
 export function answerTask(s: RunState, o: ChoiceOption | string): RunState {
   if (!s.task) return s;

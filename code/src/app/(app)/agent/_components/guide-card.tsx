@@ -242,7 +242,7 @@ export function GuideCard({ e }: { e: Extract<Entry, { t: "guide" }> }) {
           )}
           <Button
             variant="link"
-            className="h-auto p-0 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            className="-mx-1 h-auto rounded-sm px-1 py-0.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
             onClick={() => skipStep(step.key)}
           >
             {GUIDE_NOT_NOW}
@@ -473,7 +473,7 @@ function RouteCard({ live, done, go }: { live: boolean; done: ReadonlySet<SetupS
               not orange (PATTERNS 9.19 "Màu"). */}
           <Button
             variant="link"
-            className="h-auto shrink-0 gap-1 p-0 text-sm font-medium text-foreground underline-offset-4 hover:underline"
+            className="-mx-1 h-auto shrink-0 gap-1 rounded-sm px-1 py-0.5 text-sm font-medium text-foreground hover:bg-muted"
             onClick={() => {
               setSeeing(true);
               setupActions.dataShown();
@@ -598,7 +598,7 @@ function EmailCard() {
           </Button>
           {/* Opens the email itself in the agent's modal, in the Templates editor (designer 2026-12-08: it went to the
               Templates list, away from the chat). */}
-          <Button variant="link" className="h-auto p-0 text-sm font-medium text-foreground underline-offset-4 hover:underline" onClick={() => setEditing(true)}>
+          <Button variant="link" className={QUIET_LINK} onClick={() => setEditing(true)}>
             Edit email
           </Button>
           <EmailEditModal open={editing} onOpenChange={setEditing} email={email} />
@@ -755,8 +755,9 @@ function EmailEditModal({ open, onOpenChange, email }: { open: boolean; onOpenCh
   );
 }
 
-/** A quiet link beside a card's one solid button (Back, I'll do it myself): ink, not orange. */
-const QUIET_LINK = "h-auto p-0 text-sm font-medium text-foreground underline-offset-4 hover:underline";
+/** A quiet link beside a card's one solid button (Back, I'll do it myself): ink, not orange, a light background on
+ *  hover, never underlined. */
+const QUIET_LINK = "-mx-1 h-auto rounded-sm px-1 py-0.5 text-sm font-medium text-foreground hover:bg-muted";
 /** Mock: how long the check takes. */
 const CHECK_MS = 1500;
 /** DNS changes don't show at once (live app dm4.helpbody: "usually minutes but can take up to 48h"). */
@@ -1002,7 +1003,7 @@ function SendCard() {
       "To",
       <span key="to">
         {k < found.length ? `${n(k)} of the ${n(found.length)} companies that match` : `${n(k)} ${k === 1 ? "company" : "companies"} that match`} ·{" "}
-        <Button variant="link" className="h-auto p-0 align-baseline text-[15px] text-foreground underline underline-offset-4" onClick={() => setOpen(true)}>
+        <Button variant="link" className="-mx-0.5 h-auto rounded-sm px-0.5 py-0 align-baseline text-[15px] font-medium text-foreground hover:bg-muted" onClick={() => setOpen(true)}>
           See them
         </Button>
       </span>,
@@ -1059,7 +1060,7 @@ function DraftCard({ go }: { go: (href: string) => void }) {
           <Button size="sm" onClick={() => confirmDraft("keep")}>
             {DRAFT_CONFIRM}
           </Button>
-          <Button variant="link" className="h-auto p-0 text-sm font-medium text-foreground underline-offset-4 hover:underline" onClick={() => editDraft(go)}>
+          <Button variant="link" className={QUIET_LINK} onClick={() => editDraft(go)}>
             {DRAFT_EDIT}
           </Button>
         </>

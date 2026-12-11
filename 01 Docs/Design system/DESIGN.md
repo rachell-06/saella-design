@@ -27,6 +27,7 @@ Section numbers in this file are cited by code and docs (`DESIGN.md §2`, `PATTE
 | Settings pages: sections and rows | PATTERNS 9.22 |
 | First run after onboarding: Getting started chat (no product tour) | PATTERNS 9.25 |
 | Social: Posts, New post, Inbox, Accounts | PATTERNS 9.24 |
+| Social Insights: KPIs, compare to a past range, numbers per network | PATTERNS 9.26 |
 | Density, page header, pagination, forms, charts: details not recorded elsewhere | PATTERNS 9.16 (following Studio Admin) |
 
 ## 1. Spirit
@@ -49,7 +50,7 @@ Decisions that have been approved. Do not change them unless the change is recor
 **Layout**
 - No shadows on in-page backgrounds, cards, frames or tables; separate layers with hairlines. Shadows only for floating elements: popover, menu, toast, dialog, sheet, floating button.
 - Each page has **one** solid orange button; every other button is `outline` or `ghost`. Dialogs, sheets and the agent panel are separate surfaces and may have their own orange primary button (designer 2026-11-18). Second exception: the "Write with Saella" button in the editor toolbar stays solid orange as in the live app, with an animated ✨ icon (designer 2026-11-18); other AI buttons still use the `ai` variant.
-- **Context links stay ink.** Links in a facts strip under a page title (Template, Sent to, Recipients on a batch report) and small "All … →" links on a card are ink with a faint underline (`decoration-border`, darker on hover), not orange: they are context for the numbers the page is read for. A bar that measures a metric takes that metric's chart colour (Top links = Clicks gold), not the brand (designer 2026-12-07).
+- **Context links stay ink.** Links in a facts strip under a page title (Template, Sent to, Recipients on a batch report) and small "All … →" links on a card are ink, never underlined (designer 2026-12-08: no underlined UI anywhere): medium weight with a light background on hover, or a ghost button with an icon (→, ↗, ›); not orange: they are context for the numbers the page is read for. A bar that measures a metric takes that metric's chart colour (Top links = Clicks gold), not the brand (designer 2026-12-07).
 - Content max width 1536px, centered. The header bar and the line below it span the full width (only the inner content is constrained).
 - The top of every page is a `PageHeader`; new screens go in `code/src/app/(app)/<screen>/`.
 - Parent–child data (campaign → template) uses master–detail (`PATTERNS.md` 9.6).
@@ -69,7 +70,7 @@ Decisions that have been approved. Do not change them unless the change is recor
   | Sheet body | header, footer fixed; only the body scrolls | `SCROLL_SHEET_BODY` |
   | Two-pane screen (Social › Inbox: list \| conversation) | viewport below the page header, min 28rem, ends above the floating "Ask the agent" button; each pane scrolls on its own | `SCROLL_TWO_PANE` (frame), `SCROLL_PANE` (each pane) |
   | Hour grid (Social › Posts › Schedule › Week) | `max(24rem, 100svh − 22rem)`, sticky day header, only the hours scroll | `SCROLL_TIME_GRID` |
-  | Sticky side panel (Social › New post › Preview) | `100svh − 10rem` on wide screens: from its sticky top to above the "Ask the agent" button, scrolls inside | `SCROLL_STICKY_SIDE` |
+  | Sticky side panel (Social › New post › Write: Saella's panel) | `100svh − 14rem` on wide screens: from its sticky top to above the "Ask the agent" button (lifted over the step footer), scrolls inside | `SCROLL_STICKY_SIDE` |
 
   A scroll area inside a page or dialog that is itself scrolling gets `overscroll-contain` (already included in the constant). Does not apply to: the app frame, sidebar, agent message pane, email preview frame and editor canvas.
 - At most 2 lines of text per row. One display style per column: do not mix badges with text.
@@ -97,7 +98,7 @@ Decisions that have been approved. Do not change them unless the change is recor
 - Show only text the user **uses to do something**; business logic is expressed through how the UI behaves, not written out as explanatory text. Details: `PATTERNS.md` 9.15.
 - Secondary information goes in ⓘ or a tooltip. Tooltip: at most 10 words, only what the user needs, never repeating visible text (`PATTERNS.md` 9.13; lint `saella/short-hint`). No methodology footnote paragraph at the end of a page.
 - Call it **agent**, never "assistant". Voice: `PRODUCT.md` §4.
-- The full-body chibi character appears **only** on the sign-in / sign-up screens (standing beside the form in the left column, pointing at the form, animated) and the onboarding welcome screen (waving above the title) (user decision 2026-11-12). Component: `(auth)/_components/saella-character.tsx`. Brand panel on auth screens: dark `deep` background (dark mode `deep-2`) + `WarpBackground` (faint white grid, `brand` beams, each beam with a light-colored envelope at its head, the beam being its trailing streak: prop `beamHead`; reduced motion: grid only), with a welcome card in the middle of the panel (translucent Card). The agent uses Saella mini. Empty screens use icons.
+- The full-body chibi character appears **only** on the sign-in / sign-up screens (standing beside the form in the left column, pointing at the form, animated) and the onboarding welcome screen (waving above the title) (user decision 2026-11-12). Component: `(auth)/_components/saella-character.tsx`. Brand panel on auth screens: dark `deep` background (dark mode `deep-2`) + `WarpBackground` (faint white grid, `brand` beams, each beam with a light-colored envelope at its head, the beam being its trailing streak: prop `beamHead`; reduced motion: grid only), with a welcome card in the middle of the panel (translucent Card). The agent uses her avatar (`SaellaAvatar`). Empty screens use icons.
 - Sample data: fictional people and company names, no real customers (FTK, Vinex, VMA, Exquee, Aegis); numbers are illustrative only, not marketing claims; enough to show every state that needs review.
 
 **Controls**
@@ -152,7 +153,7 @@ Named by **role**, not by color: changing a value does not mean changing code.
 ### 4.1 Principles
 - **One accent family.** White background, fog secondary frames, ink-blue text, one orange family.
 - **Two shades of orange, two jobs.** `brand` (the LP orange) for accent icons, big numbers, focus. The primary button uses the darker `primary` because white text on `brand` does not pass AA. Primary button hover gets darker in light, lighter in dark: always "away from the background".
-- **The faintest text level still passes AA.** `subtle-foreground` replaces the LP's ink-3 (3.77:1, fails AA). `input` is a light border, a little darker than the hairline, as Studio Admin (designer 2026-12-01: the 3:1 borders read too heavy). Controls stay findable by their fill, placeholder, icon and the orange focus (fields: 1px orange border; other controls: 2px ring).
+- **The faintest text level still passes AA.** `subtle-foreground` replaces the LP's ink-3 (3.77:1, fails AA). `input` is a light border, a little darker than the hairline, as Studio Admin (designer 2026-12-01: the 3:1 borders read too heavy). Controls stay findable by their fill, placeholder, icon and the orange focus (fields: 1px orange border; other controls: 2px ring). Exception: hint text in an empty field uses `--placeholder` (very light neutral, 2.2:1, designer 2026-12-10): it is not content, and typed text stays `foreground`.
 - **Semantic families** (applied the same way to `destructive`, `success`, `warning`, `info`, `primary`):
 
 | Token | Used for |
@@ -283,7 +284,7 @@ No glow, no colored shadows. One exception: the agent's start page (`/agent`, be
 | Loading | skeleton or spinner | |
 
 - Not carried over from the LP: shine sweep on buttons, text scrolling on hover, reveal on scroll, parallax.
-- Every animation turns off under `prefers-reduced-motion`. No infinitely looping animation on controls.
+- Every animation turns off under `prefers-reduced-motion`. No infinitely looping animation on controls. Hai ngoại lệ: (1) bong bóng "Ask the agent" (designer 2026-12-10, spec `saella-agent-bubble.html`): Saella vẫy tay một lần mỗi 3s khi không ai chạm vào (`WAVE_EVERY`, `layout/agent-panel.tsx`), lần đầu vào app chào một lần (hiện nhãn, vẫy hai lần, nhún); vẫn tắt khi reduced motion. (2) vệt sáng `.btn-shine` trên mục Agent ở sidebar chạy lặp mỗi 3.6s như LP (designer 2026-12-10: "hiệu ứng liên tục"); rê / focus thì quét ngay một lần; tắt khi reduced motion.
 
 **Icons.** Lucide, stroke 1.75–2; 16px in controls, 20px in nav. Color follows the accompanying text; accent icons use `brand`. Meaningful icons must reach 3:1. **Exception: social network logos** (Facebook, Instagram, Threads, LinkedIn, TikTok, YouTube, Pinterest…) keep the network's own brand color and must be recognizable in both light and dark; used only to indicate that network, never as decoration. Every network logo is a **circle** of the same size: brand-color background, white glyph in the middle; when stacked, each logo has a 2px border in the background color to separate them. Defined in `code/src/app/(app)/social/_components/network-icon.tsx` (settled 2026-11-11).
 
@@ -314,9 +315,10 @@ Applies to every component in `ui/`, including newly added ones:
 
 | Component | Saella |
 |---|---|
-| Button | `default` = `primary`, hover `primary-hover`. `outline` border `input`. `destructive` background `destructive-soft`. `ai` = AI action (✨): solid `peach` background, text and icon `primary-soft-foreground`, no border (designer 2026-11-18: the light-border version was too faint); never solid orange, does not count as the page's single orange button |
-| Input, Textarea | `input` border; placeholder `subtle-foreground` |
+| Button | `default` = `primary`, hover `primary-hover`. `outline` border `input`. `destructive` background `destructive-soft`. `ai` = AI action (✨): solid `peach` background, text and icon `primary-soft-foreground`, no border (designer 2026-11-18: the light-border version was too faint); never solid orange, does not count as the page's single orange button. `link` is never underlined (designer 2026-12-09): hover dims it; text links in a sentence add ink + medium + a light hover background. Links inside Alert, Dialog, Empty, Field, Item, Marker text: ink + medium + hover background, no underline |
+| Input, Textarea | `input` border; placeholder `placeholder` (very light neutral, designer 2026-12-10; also Select, Ctrl K, email editor) |
 | Select | Popover `shadow-card`; selected item has a check mark |
+| Popover | Hides while its trigger is scrolled out of view (`hideWhenDetached`, default in `ui/popover.tsx`), so it never floats loose over a scrolled modal or page (designer 2026-12-10). A picker in a scrolling step closes when the step scrolls (New post's collection list); scrolling inside the list doesn't |
 | Checkbox, Radio, Switch | On = `primary`, off = `input` border. Checkbox has an "indeterminate" state |
 | Badge | 12px pill, weight 500 (user decision 2026-11-13; previously 600). Tones: neutral, `brand`, `success`, `warning`, `info`, `destructive` (`-soft` family) |
 | Table | Following Studio Admin: column header row without background, 14px **600** text in the primary text color (designer 2026-12-07, was 500: the header must read apart from the rows; same in the agent's modal and inline tables); 16px cell padding; hover background `muted/50`; selected row `primary-subtle`, grey badges (tags) in a selected row switch to `card` background (white) so they don't sink; status badges stay unchanged (designer 2026-11-18). A header that sticks on scroll gets a `background` fill |
@@ -343,7 +345,7 @@ Applies to every component in `ui/`, including newly added ones:
 | `ChartCard`, `Sparkline` | Chart frame, small trend line |
 | `Stepper` | Multi-step forms (`PATTERNS.md` 9.2) |
 | `ApprovalCard`, `AgentSteps` | Proposals awaiting approval, agent steps in progress (`PATTERNS.md` 9.4) |
-| `SaellaMini` | The agent's face: round `primary-soft` background, 20–96px, `state` idle / thinking |
+| `SaellaAvatar` | The agent's face on the floating bubble (`variant="bubble"`, 64px, waving arm) and the sidebar Agent item (`variant="nav"`, 22px, no arm). Every other agent face uses one of the two cuts at its own `size` (designer 2026-12-10, replaces Saella mini): `nav` lines up to 32px (Ctrl K 20, selection bar 18, messages 24, panel header and setup 28, `state="thinking"` tilts the head while it works), `bubble` lines above (start page 48 floating, first panel message 56). Drawing and motion from the designer's spec files (2026-12-10); keeps brand colours in dark mode (`--saella-*`). Motion CSS in `globals.css` (`.saella-bubble`, `.saella-nav-item`) |
 | `CopyButton`, `LanguagePicker` | Copy a value (DNS record…), pick a language |
 | `Hint` | Short tooltip for any element, replaces native `title=` (`PATTERNS.md` 9.13) |
 | `ListRow` | A selectable row in the left list of a master–detail (campaign, agent thread, approval queue), built on `Item` (`PATTERNS.md` 9.6) |
@@ -370,7 +372,7 @@ Applies to every component in `ui/`, including newly added ones:
 | `PageHeader` | Breadcrumb (optional), 24px title (§5), one `text-sm` context line, actions on the right: `size="sm"` buttons, secondary buttons (outline) first, main orange button last, ⋯ menu (if any) at the very end |
 | `SearchCommand` | Command palette (Ctrl/⌘K) |
 | `NotificationsMenu` | Notifications |
-| `AgentPanel` + floating "Ask the agent" button | Entry point to the agent (`PATTERNS.md` 9.4). The floating button is a key feature, so it is large and high-contrast: `foreground` (ink) pill 48px tall, Saella mini 30px, `shadow-float`; not solid orange so it does not compete with the page's primary button (2026-11-11) |
+| `AgentPanel` + floating "Ask the agent" button | Entry point to the agent (`PATTERNS.md` 9.4). Floating button (designer spec 2026-12-10): only Saella's round 64px face (`SaellaAvatar`; 52px → 64px with a clearer shadow `--elevation-bubble`, designer 2026-12-10), right 32px / bottom 108px (designer 2026-12-10: the spec's 12px covered sticky footers), draggable; hover or keyboard focus slides the ink "Ask the agent" label out from behind her and she waves; waves every 3s while untouched, hello once on the first visit (localStorage); orange dot when an agent needs you (`data-dot`); fades out while the agent is open (`data-open`). Sidebar Agent item: her 22px face in the old item look (designer 2026-12-10: no outline, also not on /agent), centred on the nav icons' column with "Agent" lined up with the other labels; no border or fill at rest; hover and /agent `primary-subtle` tint, the label rolls up, the `.btn-shine` streak loops every 3.6s, her head tilts |
 | `LeadsTabs` | Tabs of the Leads group |
 | `ThemeProvider` | Theme, light by default |
 

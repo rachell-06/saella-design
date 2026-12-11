@@ -210,7 +210,7 @@ function ActivityBody({ state, events, onRetry }: { state?: ActivityState; event
                   {e.url && <p className="truncate text-sm text-muted-foreground">{e.url}</p>}
                   <p className="text-sm text-muted-foreground tabular-nums">
                     {formatEventTime(e.at)} ·{" "}
-                    <Link href={`/batches/${e.batchId}/report`} className="underline-offset-4 hover:text-foreground hover:underline">
+                    <Link href={`/batches/${e.batchId}/report`} className="-mx-0.5 rounded-sm px-0.5 font-medium hover:bg-muted hover:text-foreground">
                       {e.batchTitle}
                     </Link>
                   </p>

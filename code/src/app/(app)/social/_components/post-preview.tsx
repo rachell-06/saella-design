@@ -21,10 +21,26 @@ import {
   XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Hint } from "@/components/saella/hint";
 import { cn } from "@/lib/utils";
 import type { SocialMedia, SocialNetwork } from "@/lib/mock/social";
 import { FILL } from "./network-icon";
-import { AccountAvatar, MediaTile, SQUARE_AVATAR } from "./shared";
+import {
+  CountButton,
+  HeartToggle,
+  LikeBurst,
+  LikeMark,
+  PeoplePopover,
+  PostComments,
+  Reactable,
+  ReactionIcon,
+  reactionOf,
+  TikTokComments,
+  type PreviewPeople,
+} from "./preview-people";
+import { brand } from "./rules";
+import { AccountAvatar, MediaTile, PlayVideoContext, SQUARE_AVATAR } from "./shared";
 
 export type PreviewMedia = SocialMedia & { preview?: string };
 
@@ -39,9 +55,8 @@ const FOLD: Record<SocialNetwork, { chars: number; lines: number }> = {
   tiktok: { chars: 90, lines: 2 },
   youtube: { chars: 100, lines: 2 },
   pinterest: { chars: 100, lines: 2 },
-  douyin: { chars: 90, lines: 2 },
 };
-const VERTICAL: SocialNetwork[] = ["tiktok", "youtube", "douyin"];
+const VERTICAL: SocialNetwork[] = ["tiktok", "youtube"];
 /** The width each network's preview is drawn at (the max-w classes below), so what sits above a preview can line up
  *  with it (designer 2026-12-08: the page's note sat wider than its preview). */
 export function previewWidth(network: SocialNetwork) {
@@ -183,29 +198,110 @@ function EmptyMedia({ className }: { className?: string }) {
 const n = (v?: number) => (typeof v === "number" ? v.toLocaleString("en-US") : undefined);
 
 /** A labelled action, as Facebook and LinkedIn print them. */
-function LabelBar({ items, divider }: { items: [typeof HeartIcon, string][]; divider: boolean }) {
+function LabelBar({
+  items,
+  divider,
+  like,
+  onComment,
+  commentsOpen,
+}: {
+  items: [typeof HeartIcon, string][];
+  divider: boolean;
+  /** A live page: Like reacts as the page (with the reactions bar on hover). */
+  like?: React.ReactNode;
+  onComment?: () => void;
+  commentsOpen?: boolean;
+}) {
   return (
     <div className={cn("mx-3 flex items-center justify-around py-1 text-sm font-medium text-muted-foreground", divider && "border-t")}>
-      {items.map(([Icon, label]) => (
-        <span key={label} className="flex items-center gap-1.5 px-2 py-2">
-          <Icon className="size-[18px]" aria-hidden />
-          {label}
-        </span>
-      ))}
+      {items.map(([Icon, label]) =>
+        label === "Like" && like ? (
+          <span key={label}>{like}</span>
+        ) : // A live page: Comment opens the comments, as on the network (designer 2026-12-08).
+        label === "Comment" && onComment ? (
+          <CountButton key={label} className="gap-1.5 px-2 py-2 text-sm font-medium" aria-expanded={commentsOpen} onClick={onComment}>
+            <Icon className="size-[18px]" aria-hidden />
+            {label}
+          </CountButton>
+        ) : (
+          <span key={label} className="flex items-center gap-1.5 px-2 py-2">
+            <Icon className="size-[18px]" aria-hidden />
+            {label}
+          </span>
+        )
+      )}
     </div>
   );
 }
 
-export function PostPreview({
+/** The post as the network shows it, and its video full size in a modal on click (designer 2026-12-10: every network
+ *  with a video). TikTok / Shorts: the phone itself, large; the small phone (review) opens it from anywhere on it. Other
+ *  networks: the video alone, large, with its controls when it's an upload. */
+export function PostPreview(props: React.ComponentProps<typeof PreviewBody>) {
+  const [watch, setWatch] = useState<{ media: PreviewMedia | null } | null>(null);
+  const vertical = VERTICAL.includes(props.network);
+  const who = props.handle ? `@${props.handle}` : props.name;
+  return (
+    <>
+      <PlayVideoContext.Provider value={props.large ? null : (m) => setWatch({ media: m })}>
+        {props.compact && vertical ? (
+          <div className="relative">
+            <PreviewBody {...props} />
+            <Hint label="Watch full size">
+              <Button
+                variant="ghost"
+                aria-label={`Watch ${who}'s ${brand(props.network)} full size`}
+                className="absolute inset-0 size-full rounded-xl p-0 hover:bg-foreground/5"
+                onClick={() => setWatch({ media: props.media[0] ?? null })}
+              />
+            </Hint>
+          </div>
+        ) : (
+          <PreviewBody {...props} />
+        )}
+      </PlayVideoContext.Provider>
+      <Dialog open={watch !== null} onOpenChange={(o) => !o && setWatch(null)}>
+        <DialogContent className="w-auto gap-3 sm:max-w-none">
+          <DialogTitle className="pr-8 text-sm font-medium">
+            {who} · {brand(props.network)}
+          </DialogTitle>
+          <PlayVideoContext.Provider value={null}>
+            {vertical ? (
+              <PreviewBody {...props} compact={false} large />
+            ) : (
+              watch?.media && (
+                // At the video's own shape (16:9 when unknown), as big as the screen allows.
+                <MediaTile
+                  media={watch.media}
+                  playing
+                  className="rounded-lg"
+                  style={(() => {
+                    const r = watch.media.width && watch.media.height ? watch.media.width / watch.media.height : 16 / 9;
+                    return { aspectRatio: r, width: `min(56rem, calc(100vw - 4rem), calc((100dvh - 8rem) * ${r}))` };
+                  })()}
+                />
+              )
+            )}
+          </PlayVideoContext.Provider>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function PreviewBody({
   network,
   name,
   handle,
   text,
   media,
   metrics,
+  people,
   ago,
   kind,
   aiLabel,
+  compact,
+  large,
 }: {
   network: SocialNetwork;
   name: string;
@@ -214,32 +310,75 @@ export function PostPreview({
   media: PreviewMedia[];
   /** Live numbers once the post is out; absent in the composer. */
   metrics?: Record<string, number> | null;
+  /** A live page's comments and who reacted: the counts open them (post sheet only, designer 2026-12-08). */
+  people?: PreviewPeople | null;
   /** "2h", "Just now". */
   ago?: string;
   /** The page's account kind: a LinkedIn member profile is round, a company page (default) square. */
   kind?: string | null;
   /** Media marked as made with AI: Instagram shows its "AI info" label under the name (PRD-12 AC-SOC-P-06). */
   aiLabel?: boolean;
+  /** TikTok, Shorts: a small phone (New post › Review, ~168px wide beside the TikTok settings), smaller icons and text. */
+  compact?: boolean;
+  /** TikTok, Shorts: the full-size phone in a modal (New post › Review, click the small one), as tall as the screen allows. */
+  large?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const slides = useCarousel(media.length);
   const { chars, lines } = FOLD[network];
-  const { shown, cut } = open ? { shown: text, cut: false } : fold(text, chars, lines);
+  // The small phone (New post's review) is about half as wide: fold the caption shorter so it stays clear of the play button.
+  const { shown, cut } = open ? { shown: text, cut: false } : fold(text, compact ? Math.round(chars * 0.5) : chars, lines);
   const m = metrics ?? {};
   const when = ago ?? "Just now";
   const user = handle ?? name;
+  // The comments, opened from a count or the comment button; TikTok slides them up over the video.
+  const [talk, setTalk] = useState(false);
+  const talkRef = useRef<HTMLButtonElement>(null);
+  const closeTalk = () => {
+    setTalk(false);
+    talkRef.current?.focus();
+  };
+  const page = { name, handle, kind };
+  const total = m.comments ?? 0;
+  const canTalk = !!people && total > 0;
+  const comments = canTalk && (
+    <PostComments network={network} comments={people.comments} total={total} page={page} inboxHref={people.inboxHref} />
+  );
+  // The page's own like or reaction on a live page (mock, nothing is sent): the count and who reacted include it.
+  const [mine, setMine] = useState<string | null>(null);
+  const likeTotal = (m.likes ?? 0) + (mine ? 1 : 0);
+  const likers = people ? (mine ? [{ name, handle: user, headline: "" }, ...people.likers] : people.likers) : [];
+  // Double-tap on the photo or video likes it (never un-likes), with the big heart (Instagram, TikTok).
+  const [tap, setTap] = useState(0);
+  const doubleLike = (e: React.MouseEvent) => {
+    if (!people || (e.target as HTMLElement).closest("button")) return;
+    if (!mine) setMine("like");
+    setTap((t) => t + 1);
+  };
+  const heart = (className: string, iconClassName: string) => (
+    <HeartToggle network={network} on={!!mine} onToggle={() => setMine(mine ? null : "like")} className={className} iconClassName={iconClassName} />
+  );
+  /** The like count, opening who reacted on a live page. */
+  const likes = (content: React.ReactNode, className: string) =>
+    people && likeTotal ? (
+      <PeoplePopover network={network} people={likers} total={likeTotal}>
+        <CountButton className={className}>{content}</CountButton>
+      </PeoplePopover>
+    ) : (
+      <span className={cn(className, "mx-0")}>{content}</span>
+    );
 
   const more = (label: string, className?: string) =>
     cut && (
       <>
         {"… "}
-        <Button variant="link" className={cn("h-auto border-0 p-0 align-baseline text-muted-foreground", className)} onClick={() => setOpen(true)}>
+        <Button variant="link" className={cn("h-auto border-0 p-0 align-baseline text-muted-foreground hover:text-foreground hover:no-underline", className)} onClick={() => setOpen(true)}>
           {label}
         </Button>
       </>
     );
 
-  // TikTok, Shorts, Douyin: full-height video, caption over its foot, the action rail on the right. Always dark.
+  // TikTok, Shorts: full-height video, caption over its foot, the action rail on the right. Always dark.
   if (VERTICAL.includes(network)) {
     const rail: [typeof HeartIcon, string | undefined, string][] =
       network === "youtube"
@@ -250,28 +389,54 @@ export function PostPreview({
             [ForwardIcon, n(m.shares), "Share"],
           ]
         : [
-            [HeartIcon, n(m.likes), "Like"],
+            [HeartIcon, people ? n(likeTotal) : n(m.likes), "Like"],
             [MessageCircleIcon, n(m.comments), "Comments"],
             [BookmarkIcon, n(m.saves), "Save"],
             [ForwardIcon, n(m.shares), "Share"],
           ];
     return (
-      <div className="dark mx-auto w-full max-w-72">
-        <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-background text-foreground">
-          {media[0] ? <MediaTile media={media[0]} className="absolute inset-0" /> : <div className="absolute inset-0 bg-muted" />}
+      <div className={cn("dark mx-auto", compact ? "w-42" : large ? "w-[min(24rem,calc((100dvh-8rem)*9/16))]" : "w-full max-w-72")}>
+        <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-background text-foreground" onDoubleClick={doubleLike}>
+          {media[0] ? <MediaTile media={media[0]} playing={large} className="absolute inset-0" /> : <div className="absolute inset-0 bg-muted" />}
+          <LikeBurst network={network} tap={tap} />
           <div aria-hidden className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-background/85 to-transparent" />
-          <div className="absolute right-2 bottom-4 flex flex-col items-center gap-4">
-            {network !== "youtube" && <AccountAvatar name={name} size="default" className="size-10" />}
-            {rail.map(([Icon, count, label]) => (
-              <span key={label} className="flex flex-col items-center gap-0.5 text-xs font-semibold drop-shadow">
-                <Icon className={cn("size-7", Icon !== ForwardIcon && "fill-current")} strokeWidth={Icon === ForwardIcon ? 2.25 : 1.5} aria-label={label} />
-                {count}
-              </span>
-            ))}
+          <div className={cn("absolute right-2 flex flex-col items-center", compact ? "bottom-3 gap-2.5" : "bottom-4 gap-4")}>
+            {network !== "youtube" && <AccountAvatar name={name} size={compact ? "sm" : "default"} className={compact ? "size-7" : "size-10"} />}
+            {rail.map(([Icon, count, label]) => {
+              const icon = (
+                <Icon className={cn(compact ? "size-5" : "size-7", Icon !== ForwardIcon && "fill-current")} strokeWidth={Icon === ForwardIcon ? 2.25 : 1.5} aria-label={label} />
+              );;
+              // A live page: the heart likes it (TikTok doesn't list who liked a video, so the count stays a number);
+              // the comment icon slides the comments up, as in the app.
+              if (label === "Like" && people && network === "tiktok")
+                return (
+                  <span key={label} className="flex flex-col items-center gap-0.5 text-xs font-semibold drop-shadow">
+                    {heart("size-auto rounded-lg p-1 hover:bg-foreground/15 [&_svg]:fill-current", "size-7")}
+                    {count}
+                  </span>
+                );
+              return label === "Comments" && canTalk ? (
+                <CountButton
+                  key={label}
+                  ref={talkRef}
+                  className="flex-col gap-0.5 rounded-lg p-1 text-xs font-semibold drop-shadow hover:bg-foreground/15"
+                  aria-expanded={talk}
+                  onClick={() => setTalk(true)}
+                >
+                  {icon}
+                  {count}
+                </CountButton>
+              ) : (
+                <span key={label} className="flex flex-col items-center gap-0.5 text-xs font-semibold drop-shadow">
+                  {icon}
+                  {count}
+                </span>
+              );
+            })}
           </div>
-          <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 py-3 pr-14 pl-3 drop-shadow">
-            <span className="text-[15px] font-semibold">{network === "youtube" ? `@${user}` : user}</span>
-            <p className="text-sm leading-snug whitespace-pre-wrap break-words">
+          <div className={cn("absolute inset-x-0 bottom-0 flex flex-col gap-1 drop-shadow", compact ? "py-2.5 pr-10 pl-2.5" : "py-3 pr-14 pl-3")}>
+            <span className={cn("font-semibold", compact ? "text-xs" : "text-[15px]")}>{network === "youtube" ? `@${user}` : user}</span>
+            <p className={cn("leading-snug whitespace-pre-wrap break-words", compact ? "text-xs" : "text-sm")}>
               <Rich text={shown} />
               {more("more", "font-semibold text-foreground")}
             </p>
@@ -282,6 +447,7 @@ export function PostPreview({
               </span>
             )}
           </div>
+          {canTalk && <TikTokComments open={talk} onClose={closeTalk} comments={people.comments} total={total} page={page} />}
         </div>
       </div>
     );
@@ -301,28 +467,43 @@ export function PostPreview({
           </span>
           <EllipsisIcon className="size-5" aria-hidden />
         </div>
-        {media.length ? (
-          <CarouselSlides media={media} {...slides} className="aspect-[4/5] w-full" />
-        ) : (
-          <EmptyMedia className="aspect-[4/5] w-full" />
-        )}
+        <div className="relative" onDoubleClick={doubleLike}>
+          {media.length ? (
+            <CarouselSlides media={media} {...slides} className="aspect-[4/5] w-full" />
+          ) : (
+            <EmptyMedia className="aspect-[4/5] w-full" />
+          )}
+          <LikeBurst network={network} tap={tap} />
+        </div>
         <CarouselDots count={media.length} at={slides.at} />
         <div className={cn("flex items-center gap-4 px-3 pb-2", media.length > 1 ? "pt-1" : "pt-3")}>
-          <HeartIcon className="size-6" aria-label="Like" />
-          <MessageCircleIcon className="size-6 -scale-x-100" aria-label="Comment" />
+          {people ? heart("-m-1 size-8 rounded-full", "size-6") : <HeartIcon className="size-6" aria-label="Like" />}
+          {canTalk ? (
+            <CountButton className="-m-1 size-8 rounded-full p-0" aria-label="Comments" aria-expanded={talk} onClick={() => setTalk(!talk)}>
+              <MessageCircleIcon className="size-6 -scale-x-100" aria-hidden />
+            </CountButton>
+          ) : (
+            <MessageCircleIcon className="size-6 -scale-x-100" aria-label="Comment" />
+          )}
           <Repeat2Icon className="size-6" aria-label="Repost" />
           <SendIcon className="size-6" aria-label="Share" />
           <BookmarkIcon className="ml-auto size-6" aria-label="Save" />
         </div>
         <div className="flex flex-col gap-1 px-3 pb-3">
-          {m.likes !== undefined && <span className="text-sm font-semibold">{n(m.likes)} likes</span>}
+          {m.likes !== undefined && likes(`${n(likeTotal)} likes`, "-mx-1 w-fit text-sm font-semibold text-foreground")}
           <p className="text-sm whitespace-pre-wrap break-words">
             <span className="mr-1 font-semibold">{user}</span>
             <Rich text={shown} />
             {more("more")}
           </p>
+          {canTalk && !talk && (
+            <CountButton className="-mx-1 w-fit text-sm text-muted-foreground" aria-expanded={false} onClick={() => setTalk(true)}>
+              {total === 1 ? "View 1 comment" : `View all ${n(total)} comments`}
+            </CountButton>
+          )}
           <span className="text-xs text-muted-foreground">{when}</span>
         </div>
+        {talk && <div className="border-t pt-1">{comments}</div>}
       </div>
     );
   }
@@ -363,16 +544,40 @@ export function PostPreview({
               [
                 [HeartIcon, n(m.likes), "Like"],
                 [MessageCircleIcon, n(m.comments), "Reply"],
-                [Repeat2Icon, n(m.shares), "Repost"],
+                // Threads reports reposts under their own name (MetricList); older numbers called them shares.
+                [Repeat2Icon, n(m.reposts ?? m.shares), "Repost"],
                 [SendIcon, undefined, "Share"],
               ] as const
-            ).map(([Icon, count, label]) => (
-              <span key={label} className="flex items-center gap-1 p-1.5">
-                <Icon className="size-5 text-foreground" aria-label={label} />
-                {count}
-              </span>
-            ))}
+            ).map(([Icon, count, label]) => {
+              const content = (
+                <>
+                  <Icon className="size-5 text-foreground" aria-label={label} />
+                  {count}
+                </>
+              );
+              // A live page: the heart's count lists who liked it, the reply count opens the replies.
+              // The heart likes it; its count lists who did.
+              if (label === "Like" && people)
+                return (
+                  <span key={label} className="flex items-center">
+                    {heart("size-8 text-foreground", "size-5")}
+                    {!!likeTotal && likes(n(likeTotal), "-ml-1 px-1 py-1.5 text-sm")}
+                  </span>
+                );
+              if (label === "Reply" && canTalk)
+                return (
+                  <CountButton key={label} className="gap-1 p-1.5 text-sm" aria-expanded={talk} onClick={() => setTalk(!talk)}>
+                    {content}
+                  </CountButton>
+                );
+              return (
+                <span key={label} className="flex items-center gap-1 p-1.5">
+                  {content}
+                </span>
+              );
+            })}
           </div>
+          {talk && comments}
         </div>
       </div>
     );
@@ -409,7 +614,7 @@ export function PostPreview({
               {!open && fold(desc, 160, 3).cut && (
                 <>
                   {"… "}
-                  <Button variant="link" className="h-auto border-0 p-0 align-baseline text-muted-foreground" onClick={() => setOpen(true)}>
+                  <Button variant="link" className="h-auto border-0 p-0 align-baseline text-muted-foreground hover:text-foreground hover:no-underline" onClick={() => setOpen(true)}>
                     more
                   </Button>
                 </>
@@ -423,11 +628,12 @@ export function PostPreview({
 
   // Facebook and LinkedIn: header, text, full-width media, counts, then the labelled action bar.
   const linkedin = network === "linkedin";
-  const counts = [
-    m.likes !== undefined ? `${n(m.likes)} ${linkedin ? "reactions" : "likes"}` : null,
-    m.comments !== undefined ? `${n(m.comments)} comments` : null,
-    m.shares !== undefined ? `${n(m.shares)} ${linkedin ? "reposts" : "shares"}` : null,
-  ].filter(Boolean);
+  // As the networks print them: reactions on the left, comments and shares on the right.
+  const plural = (v: number, one: string) => `${n(v)} ${one}${v === 1 ? "" : "s"}`;
+  const commentCount = m.comments ? plural(m.comments, "comment") : null;
+  const shareCount = m.shares ? plural(m.shares, linkedin ? "repost" : "share") : null;
+  const counts = likeTotal || commentCount || shareCount ? [likeTotal] : [];
+  const reacted = reactionOf(network, mine);
   return (
     <div className={cn("mx-auto flex w-full flex-col overflow-hidden rounded-lg border bg-card", linkedin ? "max-w-[555px]" : "max-w-[500px]")}>
       <div className="flex items-start gap-2.5 px-4 pt-3 pb-2">
@@ -446,11 +652,59 @@ export function PostPreview({
         {more(linkedin ? "see more" : "See more")}
       </p>
       <Collage media={media} ratio={linkedin ? "aspect-[4/3]" : "aspect-[4/5]"} />
-      {counts.length > 0 && <div className="px-4 pt-2 text-xs text-muted-foreground">{counts.join(" · ")}</div>}
+      {counts.length > 0 && (
+        <div className={cn("flex items-center gap-2 px-4 pt-2.5 pb-1.5 text-muted-foreground", linkedin ? "text-xs" : "text-sm")}>
+          {!!likeTotal &&
+            likes(
+              <>
+                {/* The network's own blue like mark, like the network marks elsewhere: theirs, not a Saella colour. With
+                    the page's own reaction beside it once it reacts. */}
+                <span className="flex -space-x-1">
+                  {(!!m.likes || reacted?.key === "like") && <LikeMark network={network} />}
+                  {reacted && reacted.key !== "like" && <ReactionIcon network={network} r={reacted} />}
+                </span>
+                {n(likeTotal)}
+              </>,
+              cn("-mx-1 flex items-center gap-1.5", linkedin ? "text-xs" : "text-sm")
+            )}
+          {(commentCount || shareCount) && (
+            <span className="ml-auto flex items-center gap-1">
+              {commentCount &&
+                (canTalk ? (
+                  <CountButton className={cn("-mr-1", linkedin ? "text-xs" : "text-sm")} aria-expanded={talk} onClick={() => setTalk(!talk)}>
+                    {commentCount}
+                  </CountButton>
+                ) : (
+                  <span>{commentCount}</span>
+                ))}
+              {commentCount && shareCount && <span aria-hidden>·</span>}
+              {shareCount && <span>{shareCount}</span>}
+            </span>
+          )}
+        </div>
+      )}
       <div className="pt-1">
         {/* Facebook keeps the hairline over its buttons even with no reactions yet; LinkedIn draws it only under the
             counts (Mobbin, LinkedIn web 2026-12-03). */}
         <LabelBar
+          like={
+            people && (
+              <Reactable network={linkedin ? "linkedin" : "facebook"} value={mine} onChange={setMine} className="gap-1.5 px-2 py-2 text-sm font-medium">
+                {(cur) => (
+                  <>
+                    {cur && cur.key !== "like" ? (
+                      <ReactionIcon network={network} r={cur} className="size-[18px]" />
+                    ) : (
+                      <ThumbsUpIcon className={cn("size-[18px]", cur && "fill-current")} aria-hidden />
+                    )}
+                    {cur?.label ?? "Like"}
+                  </>
+                )}
+              </Reactable>
+            )
+          }
+          onComment={canTalk ? () => setTalk(!talk) : undefined}
+          commentsOpen={talk}
           divider={!linkedin || counts.length > 0}
           items={
             linkedin
@@ -468,6 +722,7 @@ export function PostPreview({
           }
         />
       </div>
+      {talk && comments}
     </div>
   );
 }

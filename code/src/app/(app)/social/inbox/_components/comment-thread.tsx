@@ -71,7 +71,8 @@ export type Thread = {
   items: InboxItem[];
 };
 
-const firstName = (who: string) => who.split(/[ .]/)[0];
+/** A person's first name; a handle ("lan.home.saigon") stays whole, its first part ("lan") reads like a typo. */
+const firstName = (who: string) => (who.includes(" ") ? who.split(" ")[0] : who);
 /** When a comment last moved: its newest reply, else itself. */
 export const activityOf = (c: InboxItem) => Math.max(Date.parse(c.at), ...(c.replies ?? []).map((r) => Date.parse(r.at)));
 /** The comment the reply box answers by default: the newest one from someone else still waiting, else the newest. */
@@ -87,7 +88,8 @@ export function threadTitle(t: Thread, post?: SocialPost) {
 
 // A post and every comment under it, newest activity first (PRD-12 AC-SOC-I-10). The reply box answers the newest
 // comment from someone else; "Reply to {name}" moves it. Each comment has its own ⋯: Hide / Delete (AC-SOC-I-11) and
-// Message privately (AC-SOC-I-13). Assign, No reply needed and View on the network act on the whole thread.
+// Message privately (AC-SOC-I-13); a Threads reply only Hide, a mention none (Meta: read and reply only, `moderation`).
+// Assign, No reply needed and View on the network act on the whole thread.
 export function CommentThread({
   thread: t,
   account,
@@ -123,8 +125,13 @@ export function CommentThread({
 
   const all = (fn: (c: InboxItem) => InboxItem) => t.items.forEach((c) => socialActions.updateInbox(c.id, fn));
   const setDone = (done: boolean) => {
-    all((c) => (done ? (c.status === "open" ? { ...c, status: "done" } : c) : c.status === "done" ? { ...c, status: "open" } : c));
-    toast.success(done ? "Closed, no reply needed" : "Moved back to unanswered");
+    // Only what this click changed comes back on Undo.
+    const changed = t.items.filter((c) => c.status === (done ? "open" : "done")).map((c) => c.id);
+    const put = (to: "open" | "done") => changed.forEach((id) => socialActions.updateInbox(id, (c) => ({ ...c, status: to })));
+    put(done ? "done" : "open");
+    toast.success(done ? "Marked as no reply needed" : "Moved back to unanswered", {
+      action: { label: "Undo", onClick: () => put(done ? "open" : "done") },
+    });
   };
   const assign = (who: string) => {
     all((c) => ({ ...c, assignee: who || null }));
@@ -174,12 +181,12 @@ export function CommentThread({
           ) : (
             <span className="truncate text-base leading-tight font-medium">{threadTitle(t, post)}</span>
           )}
-          <span className="truncate text-xs text-muted-foreground">
-            {t.notLoaded
-              ? "It shows up after the next check for new comments."
-              : `${brand(t.network)} · ${page} · ${t.items.length} ${t.items.length === 1 ? (t.mention ? "mention" : "comment") : "comments"}`}
-            {otherHas && ` · ${personName(holder!)} is on this one`}
-          </span>
+          {/* No network · page · count line (designer 2026-12-09): the list row already says it. Only what needs saying. */}
+          {(t.notLoaded || otherHas) && (
+            <span className="truncate text-xs text-muted-foreground">
+              {t.notLoaded ? "It shows up after the next check for new comments." : `${personName(holder!)} is on this one`}
+            </span>
+          )}
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -260,7 +267,7 @@ export function CommentThread({
                   )}
                   <span className="ml-auto flex items-center gap-1">
                     {!answering && !c.spam && (
-                      <Button variant="link" className="h-auto border-0 p-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => setTargetId(c.id)}>
+                      <Button variant="ghost" size="xs" className="px-1.5 text-sm font-normal text-muted-foreground hover:text-foreground" onClick={() => setTargetId(c.id)}>
                         Reply to {firstName(c.who)}
                       </Button>
                     )}
@@ -353,6 +360,8 @@ export function CommentThread({
           draft={target.spam ? null : (target.draft ?? `Thank you, ${firstName(target.who)}! That means a lot to the studio.`)}
           onSend={send}
           onNext={onNext}
+          // Thank-yous ("So pretty!") wait like questions until closed: one quiet click, beside Send (designer 2026-12-08).
+          onNoReply={open.length && !open.some((c) => c.asks) ? () => setDone(true) : undefined}
           extra={
             canTag && (
               <span className="flex items-center gap-2">
@@ -432,6 +441,7 @@ export function CommentThread({
 /** "Message privately" (AC-SOC-I-13): one message to the person who commented. */
 function PrivateDialog({ to, page, onClose, onSend }: { to: InboxItem | null; page: string; onClose: () => void; onSend: (c: InboxItem, text: string) => void }) {
   const [text, setText] = useState("");
+  const [missing, setMissing] = useState(false);
   return (
     <Dialog
       open={to !== null}
@@ -439,6 +449,7 @@ function PrivateDialog({ to, page, onClose, onSend }: { to: InboxItem | null; pa
         if (!o) {
           onClose();
           setText("");
+          setMissing(false);
         }
       }}
     >
@@ -449,14 +460,33 @@ function PrivateDialog({ to, page, onClose, onSend }: { to: InboxItem | null; pa
             One message from {page}. You can chat once they reply.
           </DialogDescription>
         </DialogHeader>
-        <Textarea aria-label="Message" value={text} placeholder="Write a message…" className="min-h-24" onChange={(e) => setText(e.target.value)} />
+        <div className="flex flex-col gap-1.5">
+          <Textarea
+            aria-label="Message"
+            value={text}
+            placeholder="Write a message…"
+            className="min-h-24"
+            aria-invalid={missing || undefined}
+            aria-describedby={missing ? "private-missing" : undefined}
+            onChange={(e) => {
+              setText(e.target.value);
+              setMissing(false);
+            }}
+          />
+          {missing && (
+            <p id="private-missing" role="alert" className="text-sm text-destructive-soft-foreground">
+              Write a message first.
+            </p>
+          )}
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
+          {/* Never silently disabled (DESIGN.md §2): empty, it says what's missing. */}
           <Button
-            disabled={!text.trim()}
             onClick={() => {
+              if (!text.trim()) return setMissing(true);
               if (to) onSend(to, text.trim());
               setText("");
             }}

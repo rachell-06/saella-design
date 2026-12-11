@@ -46,6 +46,7 @@ export function DataTable<TData extends RowData>({
   defaultExpanded = {},
   onRowClick,
   activeRowId,
+  countNoun = "rows",
 }: {
   data: TData[];
   columns: DataTableColumn<TData>[];
@@ -73,6 +74,8 @@ export function DataTable<TData extends RowData>({
   onRowClick?: (row: TData) => void;
   /** Row id whose detail is open: the row stays highlighted while it is. */
   activeRowId?: string | null;
+  /** What the rows are, for the pager's count ("1–10 of 24 pages"). */
+  countNoun?: string;
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
   const [rowSelection, setRowSelection] = useState({});
@@ -226,7 +229,12 @@ export function DataTable<TData extends RowData>({
       {/* With several page sizes, the shared pager (Rows per page 20 / 50 / 100), as Posts, Templates and Find
           companies (designer 2026-12-08). */}
       {!loading && data.length > pageSizeOptions[0] && pageSizeOptions.length > 1 && (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        {/* "1–10 of 24 pages" left of the pager, as the Posts drafts list (PATTERNS.md §9.1). */}
+        <span className="text-muted-foreground tabular-nums" aria-live="polite">
+          {pagination.pageIndex * pagination.pageSize + 1}–{Math.min((pagination.pageIndex + 1) * pagination.pageSize, data.length)} of{" "}
+          {data.length.toLocaleString("en-US")} {countNoun}
+        </span>
         <TablePager
           id={`dt-${label.toLowerCase().replace(/\W+/g, "-")}`}
           label={`${label} pages`}

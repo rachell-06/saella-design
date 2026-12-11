@@ -113,7 +113,7 @@ export function WelcomeScreen() {
           {" · "}
           <Button
             variant="link"
-            className="h-auto border-0 p-0 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            className="-mx-1 h-auto rounded-sm border-0 px-1 py-0 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
             disabled={busy}
             onClick={signOut}
           >

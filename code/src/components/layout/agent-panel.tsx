@@ -1,7 +1,7 @@
 "use client";
 
 import { SCROLL_POPOVER_LIST } from "@/lib/scroll";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { CheckIcon, HistoryIcon, Maximize2Icon, Minimize2Icon, SquarePenIcon, XIcon } from "lucide-react";
 import { useAgentChat } from "@/components/features/agent-chat/agent-chat-provider";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
@@ -26,8 +26,9 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import { SaellaMini } from "@/components/saella/saella-mini";
+import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useLiveAgents } from "@/lib/mock/agent-status";
 import { cn } from "@/lib/utils";
 
 /**
@@ -86,7 +87,7 @@ export function AgentPanel({
       className={cn("flex h-full min-h-0 flex-col bg-background text-foreground", className)}
     >
       <header className="flex items-center gap-1 border-b py-2 pr-2 pl-3">
-        <SaellaMini size={28} state={busy ? "thinking" : "idle"} />
+        <SaellaAvatar variant="nav" size={28} state={busy ? "thinking" : "idle"} />
         <div className="ml-1 flex min-w-0 flex-1 flex-col leading-tight">
           <h2 className="font-heading text-sm font-semibold">Agent</h2>
           {/* The name the agent gave the conversation; none until its first answer. 14px: a title. */}
@@ -426,7 +427,7 @@ function AgentWelcome({
 }) {
   return (
     <MessageScrollerItem className="flex flex-1 flex-col justify-end gap-3">
-      <SaellaMini size={56} />
+      <SaellaAvatar size={56} />
       <p className="font-heading text-lg font-medium tracking-title">What should we work on?</p>
       <p className="text-muted-foreground">
         I can find companies, write emails and send campaigns.
@@ -446,35 +447,144 @@ function AgentWelcome({
   );
 }
 
-// Floating entry point on every dashboard route (AC-AG-C-01). Large and high-contrast: an ink pill, 48px tall, with
-// the Saella mini face. Ink, not solid orange: the page's own primary action keeps the only solid orange button
-// (DESIGN.md). Floats, so it has the float shadow.
+// Floating entry point on every dashboard route (AC-AG-C-01), ported from the designer's spec (2026-12-10,
+// saella-agent-bubble.html): Saella's round 52px face. Hover or keyboard focus lifts it 2px, slides the "Ask the agent"
+// label out from behind her toward the page, and she waves. First visit: one hello (label + two waves + a hop); after
+// that she waves every WAVE_EVERY while nobody touches her. Hidden (data-open) while the agent is open. An orange dot
+// (data-dot) when an agent needs you. Ink label, not solid orange: the page keeps the only solid orange button.
+type LauncherPhase = "start" | "hello" | "linger" | "idle" | "wave";
+/** ms between waves while untouched (designer 2026-12-10: every 3s; the spec file had 5s). */
+const WAVE_EVERY = 3000;
+/** ms the arm stays up for one wave. */
+const WAVE_UP = 1600;
+/** Set once the hello has played in this browser: later visits start idle. */
+const HELLO_KEY = "saella:launcher-hello";
+
 export function AgentLauncher({
   ref,
   onClick,
+  open = false,
+  side = "right",
   className,
   style,
 }: {
   ref?: React.Ref<HTMLButtonElement>;
   onClick?: () => void;
+  /** The agent is open (dock or window): the bubble fades out of the way. */
+  open?: boolean;
+  /** The screen edge it sits on; the label slides out toward the page. */
+  side?: "left" | "right";
   className?: string;
   /** Inline position, e.g. lifted above a sticky action bar (app-shell.tsx). */
   style?: React.CSSProperties;
 }) {
+  const needs = useLiveAgents().some((a) => a.state === "needs-you");
+  const [phase, setPhase] = useState<LauncherPhase>("start");
+  const self = useRef<HTMLButtonElement>(null);
+  const statusId = useId();
+  const live = useRef({ phase: "start" as LauncherPhase, open, count: () => {}, stop: () => {} });
+  useEffect(() => {
+    live.current.open = open;
+  }, [open]);
+
+  // The spec's script: hello once, then a wave every WAVE_EVERY while untouched; any touch restarts the count.
+  useEffect(() => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const set = (p: LauncherPhase) => {
+      live.current.phase = p;
+      setPhase(p);
+    };
+    const touched = () => Boolean(self.current?.matches(":hover, :focus-visible")) || live.current.open;
+    let next = 0;
+    let down = 0;
+    const count = () => {
+      window.clearTimeout(next);
+      if (calm) return;
+      next = window.setTimeout(() => {
+        if (!touched() && live.current.phase === "idle") {
+          set("wave");
+          down = window.setTimeout(() => set("idle"), WAVE_UP);
+        }
+        count();
+      }, WAVE_EVERY);
+    };
+    let greeted = true;
+    try {
+      greeted = window.localStorage.getItem(HELLO_KEY) === "1";
+    } catch {
+      // storage blocked: no hello
+    }
+    // The flag is written when the hello starts, not here: a remount before it plays still gets it.
+    const hello = greeted
+      ? []
+      : [
+          window.setTimeout(() => {
+            try {
+              window.localStorage.setItem(HELLO_KEY, "1");
+            } catch {
+              // storage blocked: it may say hello again next visit
+            }
+            set("hello");
+          }, 1000),
+          window.setTimeout(() => set("linger"), 3900),
+          window.setTimeout(() => {
+            set("idle");
+            count();
+          }, 5600),
+        ];
+    if (greeted) {
+      set("idle");
+      count();
+    }
+    live.current.count = count;
+    live.current.stop = () => {
+      hello.forEach((t) => window.clearTimeout(t));
+      window.clearTimeout(down);
+      set("idle");
+      count();
+    };
+    return () => {
+      hello.forEach((t) => window.clearTimeout(t));
+      window.clearTimeout(next);
+      window.clearTimeout(down);
+    };
+  }, []);
+
   return (
     <Button
-      ref={ref}
-      onClick={onClick}
+      ref={(node) => {
+        self.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      }}
+      variant="ghost"
+      onClick={() => {
+        live.current.stop();
+        onClick?.();
+      }}
+      onPointerEnter={() => live.current.count()}
+      onPointerLeave={() => live.current.count()}
+      onFocus={() => live.current.count()}
+      onBlur={() => live.current.count()}
       style={style}
-      className={cn(
-        "h-12 gap-2.5 rounded-full border-0 bg-foreground pr-5 pl-1.5 text-[length:var(--text-sm)] font-semibold text-background shadow-float transition-transform hover:-translate-y-0.5 hover:bg-foreground/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:hover:translate-y-0",
-        className
-      )}
+      data-phase={phase}
+      data-open={open ? "yes" : "no"}
+      data-dot={needs ? "yes" : "no"}
+      data-side={side}
+      aria-describedby={needs ? statusId : undefined}
+      aria-hidden={open || undefined}
+      tabIndex={open ? -1 : undefined}
+      className={cn("saella-bubble", className)}
     >
-      <span className="flex size-9 items-center justify-center rounded-full bg-background">
-        <SaellaMini size={30} className="size-7.5" />
-      </span>
-      Ask the agent
+      <span className="saella-bubble-tag">Ask the agent</span>
+      <SaellaAvatar variant="bubble" size={64} className="saella-bubble-hop">
+        <span className="saella-bubble-dot" />
+      </SaellaAvatar>
+      {needs && (
+        <span id={statusId} className="sr-only">
+          An agent needs you
+        </span>
+      )}
     </Button>
   );
 }

@@ -68,7 +68,7 @@ export function useLiveAgents() {
 // ---------- the agent dock ----------
 // The /agent agent, minimised: docked on the right of every other page (Apollo's AI Assistant). The one agent chat in
 // the app (the old floating chat is gone). `available` is set by the run (a conversation exists); `open` by the user
-// (the top bar's "Ask the agent", Ctrl K, openAgent() from other screens, "Open in …", the sidebar's Agent button or
+// (the floating "Ask the agent" bubble, Ctrl K, openAgent() from other screens, "Open in …", the sidebar's Agent button or
 // live row; Close hides it, the run keeps going). With no run yet the dock shows the compact start view.
 
 export type AgentDock = { available: boolean; open: boolean };

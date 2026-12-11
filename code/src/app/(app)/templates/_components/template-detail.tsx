@@ -204,7 +204,7 @@ export function TemplateDetailScreen({ id }: { id: string }) {
               ·
             </span>
             <FolderIcon aria-hidden className="size-3.5" />
-            <Link href={`/campaigns?c=${campaign.id}`} className="font-medium text-foreground underline-offset-4 hover:underline">
+            <Link href={`/campaigns?c=${campaign.id}`} className="-mx-0.5 rounded-sm px-0.5 font-medium text-foreground hover:bg-muted">
               {campaign.name}
             </Link>
             {ended && " (ended)"}
@@ -909,7 +909,7 @@ function RecipientsCard({
                         <TableCell className={divider}>
                           <Link
                             href={`/batches/${r.batchId}/report`}
-                            className="block truncate rounded-sm tabular-nums underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            className="-mx-0.5 block truncate rounded-sm px-0.5 font-medium tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           >
                             {r.batchName}
                           </Link>
@@ -1052,7 +1052,7 @@ function LinksCard({ links }: { links: { url: string; clicks: number }[] }) {
                 return (
                   <TableRow key={l.url}>
                     <TableCell className={divider}>
-                      <a href={l.url} target="_blank" rel="noopener noreferrer" className="block truncate underline-offset-4 hover:underline" title={short}>
+                      <a href={l.url} target="_blank" rel="noopener noreferrer" className="-mx-0.5 block truncate rounded-sm px-0.5 font-medium hover:bg-muted" title={short}>
                         {short}
                       </a>
                     </TableCell>

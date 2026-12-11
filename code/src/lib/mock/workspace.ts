@@ -124,12 +124,14 @@ export const batches: Batch[] = [
 
 export type AppNotification = {
   id: string;
-  kind: "batch" | "campaign" | "member" | "domain" | "share" | "credits";
+  kind: "batch" | "campaign" | "member" | "domain" | "share" | "credits" | "social";
   title: string;
   body: string;
   at: string;
   read: boolean;
   href?: string;
+  /** A fix done from the bell itself (a Facebook Page to connect again), in place of opening a page. */
+  action?: { label: string; onSelect: () => void };
 };
 
 export const notifications: AppNotification[] = [

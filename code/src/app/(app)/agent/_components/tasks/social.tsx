@@ -12,12 +12,13 @@ import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { closeAgentDetail } from "@/lib/mock/agent-status";
 import { CURRENT_USER, NOW } from "@/lib/mock/constants";
 import type { SocialAccount, SocialMedia, SocialTarget } from "@/lib/mock/social";
-import { newId, socialActions } from "@/lib/mock/social-store";
+import { newId, socialActions, socialNow, useSocial } from "@/lib/mock/social-store";
 import { cn } from "@/lib/utils";
 import { NetworkIcon } from "@/app/(app)/social/_components/network-icon";
 import { PostPreview, type PreviewMedia } from "@/app/(app)/social/_components/post-preview";
@@ -31,6 +32,9 @@ import {
   POST_COST,
   atOf,
   chosenOf,
+  collectionLine,
+  fitCollection,
+  newCollectionName,
   pagesOf,
   pagesPhrase,
   planSentence,
@@ -59,7 +63,8 @@ function begin(text: string): SocialDraft {
   const intent = readIntent(text);
   const { picked, why } = suggestPages(intent, false, ACCOUNTS);
   const when = /\b(now|today|right away)\b/i.test(text) ? "now" : "suggested";
-  return { kind: "social", intent, style: BASE_STYLE, media: [], picked, why, dropped: [], when, own: {} };
+  const { collections, posts } = socialNow();
+  return { kind: "social", intent, style: BASE_STYLE, media: [], picked, why, dropped: [], when, own: {}, collectionId: fitCollection(text, collections, posts) };
 }
 
 /** The post's media as the user adds it (Add photo, Add video): every page that takes it gets it. */
@@ -109,9 +114,19 @@ export function syncSocialPost(d: SocialDraft, items: ExecItem[], states: Record
   const at = atOf(d);
   const now = NOW;
   const body = postText(d);
+  // Every post has a collection (designer 2026-12-09): the plan's, else the one this post already went in, else the
+  // best fit now (the plan's was deleted meanwhile), else a new one named after the post.
+  const { collections, posts } = socialNow();
+  const exists = (c: number | null | undefined): c is number => c != null && collections.some((x) => x.id === c);
+  const had = posts.find((p) => p.id === id)?.collectionId;
+  const collectionId = exists(d.collectionId)
+    ? d.collectionId
+    : exists(had)
+      ? had
+      : (fitCollection(d.intent.text, collections, posts) ?? socialActions.addCollection(newCollectionName(d)));
   socialActions.savePost({
     id,
-    collectionId: null,
+    collectionId,
     title: null,
     createdBy: CURRENT_USER,
     createdAt: now,
@@ -155,6 +170,7 @@ export const SOCIAL_TASK: TaskDef = {
     { k: "Post", v: postLine(S(d)) },
     { k: "Where", v: pagesPhrase(chosenOf(S(d), ACCOUNTS)), open: "where" },
     { k: "When", v: whenOf(S(d)) },
+    { k: "Collection", v: collectionLine(S(d), socialNow().collections) },
     { k: "Cost", v: plural(POST_COST, "credit") },
   ],
   planMeta: (d) => `${plural(chosenOf(S(d), ACCOUNTS).length, "page")} · ${slotOf(S(d))}`,
@@ -162,11 +178,11 @@ export const SOCIAL_TASK: TaskDef = {
   planHint: "Tell me what to change, e.g. post now, only Facebook, no discount",
   reviewHint: "Tell me what to change, e.g. shorter, no hashtags",
   changeHelp: {
-    plan: "I can change where, when or the offer here, e.g. post now, only Facebook, no discount.",
+    plan: "I can change where, when, the offer or the collection here, e.g. post now, only Facebook, no discount.",
     review: "I can change the wording, the pages or the time here, e.g. shorter or only Facebook. To edit one page by hand, use Preview.",
   },
   change: (text, d) => {
-    const r = readChange(text, S(d), ACCOUNTS);
+    const r = readChange(text, S(d), ACCOUNTS, socialNow().collections);
     return r && "next" in r ? { next: r.next, said: r.said } : r;
   },
   steps: (d, { live, update }) => {
@@ -215,7 +231,7 @@ export const SOCIAL_TASK: TaskDef = {
 function SocialView({ view, d, editable, update, exec }: TaskViewProps) {
   const sd = S(d);
   if (view === "where") return <WhereView d={sd} />;
-  if (view === "post") return <PostView d={sd} />;
+  if (view === "post") return <PostView d={sd} editable={editable} update={update} />;
   if (view === "results" && exec) return <ResultsView d={sd} exec={exec} />;
   return <PagesView d={sd} editable={editable} title={view === "preview" ? "Preview" : "Pages"} update={update} />;
 }
@@ -273,14 +289,38 @@ function PageName({ a }: { a: { network: SocialAccount["network"]; name: string 
 }
 
 /** "Wrote the post · Details": the words as Saella wrote them, before each network's changes. The line Saella added
- *  (not from the user's words) is marked, so it is checked before anything goes out. */
-function PostView({ d }: { d: SocialDraft }) {
+ *  (not from the user's words) is marked, so it is checked before anything goes out. Its collection sits above the
+ *  words; before it goes out (`editable`) it can be changed here. */
+function PostView({ d, editable, update }: { d: SocialDraft; editable: boolean; update: TaskViewProps["update"] }) {
+  const { collections } = useSocial();
   const text = postText(d);
   const added = addedLine(d.intent, d.style);
   const at = added ? text.indexOf(added) : -1;
+  const picked = collections.some((c) => c.id === d.collectionId) ? String(d.collectionId) : undefined;
   return (
     <ModalPage pill="Post" title={`${d.intent.product ? cap(d.intent.product.name) : "Studio news"} post`} description={postLine(d)}>
       <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-3 text-[15px]">
+          <Label htmlFor="agent-post-collection" className="text-[15px] font-normal text-muted-foreground">
+            Collection
+          </Label>
+          {editable && collections.length > 0 ? (
+            <Select value={picked} onValueChange={(v) => update((x) => ({ ...S(x), collectionId: Number(v) }))}>
+              <SelectTrigger id="agent-post-collection" className="w-64">
+                <SelectValue placeholder="Select a collection" />
+              </SelectTrigger>
+              <SelectContent>
+                {collections.map((c) => (
+                  <SelectItem key={c.id} value={String(c.id)}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <span id="agent-post-collection">{collectionLine(d, collections)}</span>
+          )}
+        </div>
         <p className="rounded-xl border border-border/70 p-5 whitespace-pre-line">
           {at < 0 ? (
             text
@@ -383,7 +423,7 @@ function PagesView({ d, editable, title, update }: { d: SocialDraft; editable: b
                       {adapted.notes.map((x) => (
                         <li key={x.text}>
                           <Hint label={x.why}>
-                            <span tabIndex={x.why ? 0 : undefined} className={cn(x.why && "underline decoration-dotted underline-offset-4")}>
+                            <span tabIndex={x.why ? 0 : undefined} className={cn(x.why && "-mx-0.5 rounded-sm px-0.5 hover:bg-muted")}>
                               {cap(x.text)}
                             </span>
                           </Hint>

@@ -321,7 +321,7 @@ export function DomainScreen() {
                   {verified && (
                     <>
                       {" · "}
-                      <Link href="/settings/sending" className="text-foreground underline-offset-4 hover:underline">
+                      <Link href="/settings/sending" className="-mx-0.5 rounded-sm px-0.5 font-medium text-foreground hover:bg-muted">
                         View health
                       </Link>
                     </>

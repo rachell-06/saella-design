@@ -162,7 +162,7 @@ function TurnUsage({ usage, charge }: { usage?: string; charge?: TurnCharge }) {
       {usage && credits && " · "}
       {credits && cost > 0 ? (
         <Hint label={`${actionList(charge!.actions)}: ${charge!.actions.length > 1 ? "1 credit each" : "1 credit"}`}>
-          <span tabIndex={0} className="rounded-sm underline decoration-dotted underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <span tabIndex={0} className="-mx-0.5 rounded-sm px-0.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             {credits}
           </span>
         </Hint>

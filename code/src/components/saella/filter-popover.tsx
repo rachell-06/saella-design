@@ -38,8 +38,13 @@ export function FilterPopover({
   disabled = false,
   size = "sm",
   iconOnly = false,
+  open: openProp,
+  onOpenChange,
   children,
 }: {
+  /** Opened from elsewhere too (Posts: "Change dates" at the foot of List). Leave out to let the button own it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   /** Icon-only trigger for narrow panes (e.g. the Inbox list), with a tooltip; the active count stays as a badge. */
   iconOnly?: boolean;
   /** Active values, shown as a badge on the button. */
@@ -51,7 +56,12 @@ export function FilterPopover({
   size?: "sm" | "default";
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (o: boolean) => {
+    setOwnOpen(o);
+    onOpenChange?.(o);
+  };
   return (
     <Popover open={open} onOpenChange={setOpen}>
       {iconOnly ? (

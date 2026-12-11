@@ -346,7 +346,7 @@ export function AutomationPanel({
                                 </Button>
                                 {/* Live app names a flow by what it starts from; it has no name of its own. */}
                                 <span className="truncate font-medium">
-                                  After {own ? "this template" : <Link href={`/templates/${f.templateId}`} className="underline-offset-4 hover:underline">{nameOf(f.templateId)}</Link>}
+                                  After {own ? "this template" : <Link href={`/templates/${f.templateId}`} className="-mx-0.5 rounded-sm px-0.5 hover:bg-muted">{nameOf(f.templateId)}</Link>}
                                 </span>
                               </span>
                             </TableCell>
@@ -399,7 +399,7 @@ export function AutomationPanel({
                                       <CornerDownRightIcon aria-hidden className="size-4 shrink-0 text-brand" />
                                       <span className="shrink-0 text-muted-foreground tabular-nums">Trigger {i + 1}</span>
                                       {name ? (
-                                        <Link href={`/templates/${st.templateId}`} className="truncate font-medium underline-offset-4 hover:underline">
+                                        <Link href={`/templates/${st.templateId}`} className="-mx-0.5 truncate rounded-sm px-0.5 font-medium hover:bg-muted">
                                           {name}
                                         </Link>
                                       ) : (

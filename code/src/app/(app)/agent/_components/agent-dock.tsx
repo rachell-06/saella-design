@@ -20,7 +20,7 @@ import { composerHint, running } from "./run-model";
 import { COLUMN, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } from "./thread-view";
 
 // The /agent agent minimised, docked on the right of every other page (Apollo's AI Assistant). It is the app's one
-// agent chat: the top bar's "Ask the agent", Ctrl K and openAgent() from other screens open it. With no run yet it shows
+// agent chat: the floating "Ask the agent" bubble, Ctrl K and openAgent() from other screens open it. With no run yet it shows
 // the compact start (the question, the composer, the suggestion lines) and Send starts the run right here. With a run
 // it shows the same thread as /agent, still running, so the user keeps talking while looking at the real page.
 // Header, after Gemini's side panel (designer 2026-12-01): the chat's title, a dropdown of every chat (ChatSwitcher; a

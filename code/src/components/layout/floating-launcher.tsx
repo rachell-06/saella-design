@@ -10,8 +10,14 @@ import { cn } from "@/lib/utils";
 // click: it opens the agent. Keyboard users reach it by Tab as before; Alt+↑/↓ moves it up or down, Alt+←/→ to a side.
 
 type Spot = { side: "left" | "right"; bottom: number };
-const DEFAULT: Spot = { side: "right", bottom: 24 };
-const EDGE = 24;
+/** Right 32px (designer 2026-12-10: the spec's 20px sat too tight on the edge once it grew to 64px). Bottom 108px, back where it was (designer 2026-12-10): at the spec's 12px it
+ *  covered the sticky footers (New post's Next) and pagers. Its top is 100svh − 172px (64px bubble)
+ *  (lib/scroll.ts SCROLL_TWO_PANE stops above it). */
+const DEFAULT: Spot = { side: "right", bottom: 108 };
+/** Gap to the screen side. */
+const EDGE = 32;
+/** Lowest it may be dropped. */
+const MIN_BOTTOM = 12;
 const KEY = "saella:launcher-spot";
 /** Moves under this many pixels are still a click. */
 const DRAG_FROM = 4;
@@ -43,9 +49,19 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-const clampBottom = (b: number, height: number) => Math.round(Math.min(Math.max(b, EDGE), window.innerHeight - height - 64));
+const clampBottom = (b: number, height: number) => Math.round(Math.min(Math.max(b, MIN_BOTTOM), window.innerHeight - height - 64));
 
-export function FloatingLauncher({ onOpen }: { onOpen: () => void }) {
+/** `open`: the agent is open beside the page; the bubble stays mounted and fades out (data-open). */
+export function FloatingLauncher({
+  ref,
+  onOpen,
+  open = false,
+}: {
+  /** The bubble's button: app-shell puts focus back on it when the dock closes. */
+  ref?: React.Ref<HTMLButtonElement>;
+  onOpen: () => void;
+  open?: boolean;
+}) {
   const spot = useSyncExternalStore(subscribe, read, () => DEFAULT);
   // While dragging: the bubble's live top-left, free on the page.
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
@@ -84,7 +100,7 @@ export function FloatingLauncher({ onOpen }: { onOpen: () => void }) {
   };
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!e.altKey) return;
-    const h = box.current?.getBoundingClientRect().height ?? 48;
+    const h = box.current?.getBoundingClientRect().height ?? 64;
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
       write({ ...spot, bottom: clampBottom(spot.bottom + (e.key === "ArrowUp" ? 48 : -48), h) });
@@ -98,7 +114,8 @@ export function FloatingLauncher({ onOpen }: { onOpen: () => void }) {
   return (
     <div
       ref={box}
-      className={cn("fixed z-40 touch-none select-none", drag ? "cursor-grabbing" : "transition-[left,right,bottom] duration-200 ease-out motion-reduce:transition-none")}
+      // flex: no line box around the textless button (its baseline would add a descender gap under it).
+      className={cn("fixed z-40 flex touch-none select-none",drag ? "cursor-grabbing" : "transition-[left,right,bottom] duration-200 ease-out motion-reduce:transition-none")}
       // On the left it sits past the sidebar's icon rail, not on it.
       style={
         drag
@@ -116,7 +133,7 @@ export function FloatingLauncher({ onOpen }: { onOpen: () => void }) {
       }}
       onKeyDown={onKeyDown}
     >
-      <AgentLauncher onClick={onOpen} className={cn(drag && "pointer-events-none")} />
+      <AgentLauncher ref={ref} onClick={onOpen} open={open} side={spot.side} className={cn(drag && "pointer-events-none")} />
     </div>
   );
 }

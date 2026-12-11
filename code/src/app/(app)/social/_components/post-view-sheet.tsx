@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { BanIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, RotateCwIcon, SendIcon, Trash2Icon } from "lucide-react";
+import { BanIcon, Clock3Icon, CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, RotateCwIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,18 +16,21 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Hint } from "@/components/saella/hint";
 import { StatusBadge } from "@/components/saella/status-badge";
 import { WORKSPACE_TZ_LABEL } from "@/lib/time";
-import type { SocialAccount, SocialCollection, SocialPost, SocialTarget } from "@/lib/mock/social";
+import { INBOX_NETWORKS, threadKey, type InboxItem, type SocialAccount, type SocialCollection, type SocialPost, type SocialTarget } from "@/lib/mock/social";
+import { commentsOf, likersOf } from "@/lib/mock/social-people";
+import { useSocial } from "@/lib/mock/social-store";
 import { SCROLL_SHEET_BODY } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
-import { dayKey, dayLabel, NOW_MS, phaseOf, postStatus, timeOf, whenOf, whenShort } from "./model";
+import { dayKey, dayLabel, NOW_MS, phaseOf, postStatus, targetAt, timeOf, timeParts, whenOf, whenShort, whenText } from "./model";
 import { adapt } from "./adapt";
 import { PageMark } from "./page-marks";
 import { ago, PostPreview } from "./post-preview";
 import { cancelPost, postActions, publishNow, retryableOf, retryFailed } from "./post-ops";
 import { PreviewSwitcher, type SwitchItem } from "./preview-switcher";
-import { brand, isMoving, issueText, kindLabel, NET_LABEL, postName, TARGET_STATUS } from "./rules";
+import { brand, isDue, issueText, kindLabel, NET_LABEL, postName } from "./rules";
+import { accountProblem, reconnectLogin } from "./reconnect";
 import { ScheduleAgainButton } from "./schedule-again";
-import { AccountAvatar, MetricList, mediaTypeOf, MovingMark } from "./shared";
+import { MetricList, mediaTypeOf, MovingMark, PageStats } from "./shared";
 
 // One post read back (live PostView.tsx, refined 2026-12-04): each page's status with its reason, Retry for the failed
 // pages only, each page's numbers (never added across networks), the live link; Edit, Duplicate; Delete (asks first,
@@ -40,6 +43,8 @@ export function PostViewSheet({
   onDelete,
   focusAfter,
   modal = false,
+  canConnect = true,
+  onCompose,
 }: {
   post: SocialPost | null;
   accounts: readonly SocialAccount[];
@@ -51,6 +56,10 @@ export function PostViewSheet({
   /** A centred modal instead of the side sheet (Inbox: a quick look at the post a comment is on, designer 2026-12-07).
    *  Same body; both are Radix Dialogs, so the sheet's title and description parts work in it. */
   modal?: boolean;
+  /** A member can't reconnect a page (PRD-12 BR-RULE-SOC-16): the page shows its reason only, no Reconnect. */
+  canConnect?: boolean;
+  /** Posts opens Edit and Duplicate in its composer modal (designer 2026-12-10); elsewhere they go to /social/new. */
+  onCompose?: (query: string) => void;
 }) {
   // The post shown last: on close the prop is already null, but focus still goes back to its row.
   const last = useRef<number | null>(null);
@@ -61,7 +70,7 @@ export function PostViewSheet({
     return (
       <Dialog open={post !== null} onOpenChange={(o) => !o && onClose()}>
         <DialogContent className="flex max-h-[min(90vh,52rem)] w-full flex-col gap-0 p-0 sm:max-w-4xl">
-          {post && <Body key={post.id} post={post} accounts={accounts} collections={collections} onDelete={() => onDelete(post)} />}
+          {post && <Body key={post.id} post={post} accounts={accounts} collections={collections} onDelete={() => onDelete(post)} canConnect={canConnect} inInbox />}
         </DialogContent>
       </Dialog>
     );
@@ -76,7 +85,7 @@ export function PostViewSheet({
           to.focus();
         }}
       >
-        {post && <Body key={post.id} post={post} accounts={accounts} collections={collections} onDelete={() => onDelete(post)} />}
+        {post && <Body key={post.id} post={post} accounts={accounts} collections={collections} onDelete={() => onDelete(post)} canConnect={canConnect} onCompose={onCompose} />}
       </SheetContent>
     </Sheet>
   );
@@ -87,14 +96,23 @@ function Body({
   accounts,
   collections,
   onDelete,
+  canConnect,
+  inInbox = false,
+  onCompose,
 }: {
   post: SocialPost;
   accounts: readonly SocialAccount[];
   collections: readonly SocialCollection[];
   onDelete: () => void;
+  canConnect: boolean;
+  /** Opened from the Inbox: the previews' comments don't point back to it. */
+  inInbox?: boolean;
+  onCompose?: (query: string) => void;
 }) {
+  const { inbox } = useSocial();
   const st = postStatus(post);
   const at = whenOf(post);
+  const multi = timeParts(post).length > 1;
   const phase = phaseOf(post);
   const can = postActions(post);
   const failed = retryableOf(post);
@@ -120,11 +138,15 @@ function Body({
             ) : (
               <StatusBadge status={st.status} label={st.label} />
             )}
-            {st.moving && <MovingMark published={st.label === "Published"} />}
+            {/* Only beside Sending, only while a page really moves (`postStatus`): never for a page the network holds back. */}
+            {st.moving && <MovingMark />}
+            {/* No "1 of 3 pages" (designer 2026-12-09): the rail's marks show which pages failed. */}
             {at ? (
               <Hint label={WORKSPACE_TZ_LABEL}>
                 {/* Hover only: focusable, it took the sheet's first focus and opened by itself. */}
                 <span>
+                  {/* Pages at different times: the first one here, each page's own below. */}
+                  {multi && "From "}
                   {dayLabel(dayKey(at))}, {timeOf(at)}
                 </span>
               </Hint>
@@ -145,7 +167,7 @@ function Body({
         <PreviewSwitcher
           key={post.id}
           label="Pages in this post"
-          items={items(post, accountOf)}
+          items={items(post, accountOf, inbox, inInbox, canConnect)}
           groupByNetwork
           // Open on what needs a look: a failed page.
           initialKey={failed[0] ? String(failed[0].id) : undefined}
@@ -176,12 +198,19 @@ function Body({
                 Cancel post
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem asChild>
-              <Link href={`/social/new?duplicate=${post.id}`}>
+            {onCompose ? (
+              <DropdownMenuItem onSelect={() => onCompose(`duplicate=${post.id}`)}>
                 <CopyIcon />
                 Duplicate
-              </Link>
-            </DropdownMenuItem>
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem asChild>
+                <Link href={`/social/new?duplicate=${post.id}`}>
+                  <CopyIcon />
+                  Duplicate
+                </Link>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={onDelete}>
               <Trash2Icon />
@@ -189,19 +218,26 @@ function Body({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {can.edit && (
-          <Button variant={phase === "draft" ? "default" : "outline"} size="sm" asChild>
-            <Link href={`/social/new?edit=${post.id}`}>
+        {can.edit &&
+          (onCompose ? (
+            <Button variant={phase === "draft" ? "default" : "outline"} size="sm" onClick={() => onCompose(`edit=${post.id}`)}>
               <PencilIcon data-icon="inline-start" />
               Edit
-            </Link>
-          </Button>
-        )}
+            </Button>
+          ) : (
+            <Button variant={phase === "draft" ? "default" : "outline"} size="sm" asChild>
+              <Link href={`/social/new?edit=${post.id}`}>
+                <PencilIcon data-icon="inline-start" />
+                Edit
+              </Link>
+            </Button>
+          ))}
         {can.scheduleAgain && <ScheduleAgainButton post={post} primary />}
-        {failed.length > 0 && (
+        {/* One failed page: its own Retry in the rail is enough (designer 2026-12-08: Retry shown twice). */}
+        {failed.length > 1 && (
           <Button size="sm" onClick={() => retryFailed(post)}>
             <RotateCwIcon data-icon="inline-start" />
-            {failed.length === 1 ? "Retry failed page" : `Retry ${failed.length} failed pages`}
+            Retry {failed.length} failed pages
           </Button>
         )}
       </SheetFooter>
@@ -214,71 +250,136 @@ function Body({
 function previewTime(t: SocialTarget, post: SocialPost) {
   if ((t.status === "published" || t.status === "removed") && t.publishedAt) return ago(t.publishedAt, NOW_MS) ?? "Just now";
   if (t.status === "publishing") return "Just now";
-  return post.scheduledAt ? whenShort(post.scheduledAt) : "No time yet";
+  // A page with its own time (New post › A time per network) shows that time.
+  const at = targetAt(post, t);
+  return at ? whenShort(at) : "No time yet";
 }
 
-function items(post: SocialPost, accountOf: (t: SocialTarget) => SocialAccount | undefined): SwitchItem[] {
+/** Where "Reply in Inbox" goes: this post's thread on that page, or that page's comments when the Inbox has none yet. */
+function inboxHrefOf(post: SocialPost, t: SocialTarget, inbox: readonly InboxItem[]) {
+  if (!INBOX_NETWORKS.includes(t.network)) return null;
+  const has = inbox.some((m) => m.kind === "Comment" && m.postId === post.id && m.accountId === t.accountId);
+  return has ? `/social/inbox?t=${threadKey({ id: "", postId: post.id, accountId: t.accountId })}` : `/social/inbox?page=${t.accountId}`;
+}
+
+function items(
+  post: SocialPost,
+  accountOf: (t: SocialTarget) => SocialAccount | undefined,
+  inbox: readonly InboxItem[],
+  inInbox: boolean,
+  canConnect: boolean
+): SwitchItem[] {
+  // Pages at different times (New post › A time per network): each page says its own, while it hasn't gone out.
+  const times = timeParts(post).length > 1;
   return post.targets.map((t) => {
+    const due = isDue(post, t);
+    const at = targetAt(post, t);
     const a = accountOf(t);
     const name = a?.name ?? NET_LABEL[t.network];
-    const ts = TARGET_STATUS[t.status];
-    const why = issueText(t);
+    // Reconnected from here or elsewhere: the reason moves on to the step left (UX pass 2026-12-08).
+    const fixed = t.status === "failed" && t.issue === "reconnect" && a && !accountProblem(a);
+    const broken = t.status === "failed" && t.issue === "reconnect" && !!a && !!accountProblem(a);
+    // A member can't reconnect: the reason says who can (as Posts' alert does), no button.
+    const why = fixed
+      ? `${brand(t.network)} is connected again. Retry to send it.`
+      : broken
+        ? // One button for a page that failed on a lost login (designer 2026-12-09): Reconnect, then Saella sends it again.
+          `${brand(t.network)} is disconnected. ${canConnect ? "Reconnect to send it." : "Ask a workspace admin."}`
+        : // Held back by the network (limit, down) says nothing more than its Sending tag (designer 2026-12-09):
+          // the page still goes out by itself, so no warning line. A failed page keeps its reason and fix.
+          t.status !== "failed" && t.issue
+          ? null
+          : issueText(t);
     const out = t.status === "published" || t.status === "removed";
+    // What this network actually took (Facebook can't mix photos and video, TikTok takes the video only).
+    const media = t.mediaOverride ?? adapt(t.network, "", post.media).media;
+    // A page that went out shows, in the rail, the post's picture and its Likes and Comments (designer 2026-12-08), so
+    // the networks compare at a glance. A TikTok draft isn't live: no numbers (BR-RULE-SOC-27).
+    const live = out && !t.tiktokDraft;
     return {
       key: String(t.id),
       network: t.network,
       title: name,
       sub: a?.handle ? `@${a.handle}` : kindLabel(t.network, a?.kind),
-      avatar: <AccountAvatar name={name} kind={a?.kind} size="default" />,
-      badge: <PageMark target={t} account={a} size={18} />,
+      stats: live ? <PageStats network={t.network} metrics={t.metrics} /> : undefined,
+      // The page's mark leads the row (its avatar + its state; the network is named on the group above, designer
+      // 2026-12-10), nothing on the right: more room for the name and Retry (designer 2026-12-08).
+      mark: <PageMark target={t} account={a} size={32} due={due} avatar />,
+      // Retry this page only, from its row (with 2+ failed, the footer's Retry sends them all).
+      action:
+        t.status === "failed" && t.issue !== "tiktok_drafts" && !broken ? (
+          <Button variant="outline" size="xs" onClick={() => retryFailed(post, t.id)} aria-label={`Retry ${name}`}>
+            <RotateCwIcon data-icon="inline-start" />
+            Retry
+          </Button>
+        ) : undefined,
       head: (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 empty:hidden">
-            {/* Same as the post's status in the header → no second badge; only a page that differs or has a reason. Pages
-                use the post's four words (BR-RULE-SOC-28): being sent or held by the network's limit is Scheduled with
-                its note, a TikTok draft is Published with "In TikTok drafts". */}
-            {/* Only a page whose word differs from the post's (designer 2026-12-08: "Failed" twice); its reason stands alone. */}
-            {(isMoving(t) || ts.label !== postStatus(post).label) && <StatusBadge status={ts.status} label={ts.label} />}
-            {isMoving(t) && <MovingMark published={ts.label === "Published"} />}
-            {why && (
-              <span className={cn("text-sm", t.status === "failed" ? "text-destructive-soft-foreground" : "text-muted-foreground")}>{why}</span>
+            {/* No status chip for the page (designer 2026-12-09): the header holds the post's one status, and the page's
+                own reads on its mark in the rail (and on Results once it went out). A failed page says why in red words. */}
+            {times && at && (t.status === "queued" || t.status === "draft") && (
+              <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                <Clock3Icon aria-hidden className="size-4" />
+                {whenText(at)}
+              </span>
             )}
-            {/* With one failed page the footer's Retry is the same action: no second button. */}
-            {t.status === "failed" && t.issue !== "tiktok_drafts" && retryableOf(post).length > 1 && (
-              <Button variant="outline" size="sm" onClick={() => retryFailed(post, t.id)}>
-                <RotateCwIcon data-icon="inline-start" />
-                Retry
+            {why && (
+              // Failed is red; removed by the network is the warning colour (designer 2026-12-08); plain notes (cancelled,
+              // TikTok processing, in TikTok drafts) stay grey. Held back by the network shows no note (2026-12-09).
+              <span
+                className={cn(
+                  "text-sm",
+                  t.status === "failed"
+                    ? "text-destructive-soft-foreground"
+                    : t.issue || t.status === "removed"
+                      ? "text-warning-soft-foreground"
+                      : "text-muted-foreground"
+                )}
+              >
+                {why}
+              </span>
+            )}
+            {/* The one fix for a lost login, beside its reason: it reconnects and sends the page again (no Retry beside it). */}
+            {broken && canConnect && a && (
+              <Button variant="outline" size="sm" onClick={() => reconnectLogin(a, () => retryFailed(post, t.id))}>
+                Reconnect
               </Button>
             )}
           </div>
-          {/* Published page, in order of weight (designer 2026-12-04): one quiet context line with the link inline,
-              then the numbers as the KPI strip, then the post itself (the preview below). */}
-          {/* A TikTok draft isn't live: no link, no numbers (BR-RULE-SOC-27); its note above says where it is. */}
-          {t.status === "published" && !t.tiktokDraft && (
-            // A title line for the numbers (designer 2026-12-08: clearer levels): "Results" with when it went out, and
-            // the way to the live post on the right, a small ghost button with ↗ (no underline).
-            // -mb-2: the title sits 8px over its numbers, closer than the column's 16px gap.
-            <div className="-mb-2 flex items-center justify-between gap-3">
-              <p className="flex items-baseline gap-2">
-                <span className="font-heading text-base font-medium">Results</span>
-                {/* The post's time is in the header; a page's own time only when it went out at another time (a retry),
-                    designer 2026-12-08: "Today, 8:00 AM" and "Published 1h ago" read as two times. */}
-                {t.publishedAt && whenOf(post) && Math.abs(Date.parse(t.publishedAt) - Date.parse(whenOf(post)!)) > 60_000 && (
-                  <span className="text-sm text-muted-foreground">Went out at {timeOf(t.publishedAt)}</span>
-                )}
-              </p>
-              {t.permalink && (
-                <Button variant="ghost" size="sm" className="-mr-1.5 h-7 px-1.5 text-sm font-normal text-foreground" asChild>
-                  <a href={t.permalink} target="_blank" rel="noopener noreferrer">
-                    Open on {brand(t.network)}
-                    <ExternalLinkIcon data-icon="inline-end" />
-                  </a>
-                </Button>
-              )}
-            </div>
+          {/* A published page, in order of weight (designer 2026-12-04, card 2026-12-08): the Results card (its title
+              row with the way to the live post, a small ghost button with ↗, no underline; the three numbers; the rest
+              in its foot), then the post itself (the preview below), both at the preview's width. A copy the network
+              removed keeps its numbers (EC-SOC-12). */}
+          {live && (
+            <MetricList
+              network={t.network}
+              metrics={t.metrics}
+              type={mediaTypeOf(post.media)}
+              header={
+                <>
+                  {/* Narrow card (TikTok): the time goes under "Results" instead of being cut ("Went …", QA 2026-12-08). */}
+                  <p className="flex min-w-0 flex-col @sm:flex-row @sm:items-baseline @sm:gap-2">
+                    <span className="font-heading text-base font-medium">Results</span>
+                    {/* The post's time is in the header; a page's own time only when it went out at another time (a
+                        retry), designer 2026-12-08: "Today, 8:00 AM" and "Published 1h ago" read as two times. The few
+                        minutes a network takes to post don't count (QA 2026-12-08: it showed on almost every post). */}
+                    {t.publishedAt && whenOf(post) && Math.abs(Date.parse(t.publishedAt) - Date.parse(whenOf(post)!)) > 10 * 60_000 && (
+                      <span className="text-sm whitespace-nowrap text-muted-foreground">Went out at {timeOf(t.publishedAt)}</span>
+                    )}
+                  </p>
+                  {t.status === "published" && t.permalink && (
+                    <Button variant="ghost" size="sm" className="-mr-2 shrink-0 font-normal" asChild>
+                      <a href={t.permalink} target="_blank" rel="noopener noreferrer">
+                        Open on {brand(t.network)}
+                        <ExternalLinkIcon data-icon="inline-end" />
+                      </a>
+                    </Button>
+                  )}
+                </>
+              }
+            />
           )}
-          {/* A copy the network removed keeps its numbers (EC-SOC-12). */}
-          {out && !t.tiktokDraft && <MetricList network={t.network} metrics={t.metrics} type={mediaTypeOf(post.media)} />}
         </div>
       ),
       body: (
@@ -289,8 +390,11 @@ function items(post: SocialPost, accountOf: (t: SocialTarget) => SocialAccount |
           handle={a?.handle}
           // A TikTok draft carries the video only, no caption (AC-SOC-P-09).
           text={t.tiktokDraft ? "" : t.bodyOverride?.trim() ? t.bodyOverride : post.body}
-          // What this network actually took (Facebook can't mix photos and video, TikTok takes the video only).
-          media={adapt(t.network, "", post.media).media}
+          media={media}
+          // The numbers the network reports for this page, shown where the network shows them (designer 2026-12-08).
+          metrics={live ? t.metrics : null}
+          // Its counts open the comments and who reacted, as on the network (designer 2026-12-08).
+          people={live && t.metrics ? { comments: commentsOf(t, inbox, post.id), likers: likersOf(t), inboxHref: inInbox ? null : inboxHrefOf(post, t, inbox) } : null}
           ago={previewTime(t, post)}
           aiLabel={post.aiMade}
         />

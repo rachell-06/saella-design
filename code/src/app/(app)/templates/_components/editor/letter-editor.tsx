@@ -232,7 +232,7 @@ export function LetterEditor({
           "min-h-64 outline-none",
           // TipTap's placeholder: an empty first paragraph shows the hint.
           "[&_.is-editor-empty:first-child]:before:pointer-events-none [&_.is-editor-empty:first-child]:before:float-left [&_.is-editor-empty:first-child]:before:h-0",
-          "[&_.is-editor-empty:first-child]:before:text-subtle-foreground [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
+          "[&_.is-editor-empty:first-child]:before:text-placeholder [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
         ),
       },
     },

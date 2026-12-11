@@ -5,7 +5,9 @@ import { WORKSPACE_TZ } from "@/lib/time";
 import { NOW as MOCK_NOW } from "@/lib/mock/constants";
 import { useState } from "react";
 import Link from "next/link";
-import { BellIcon, Building2Icon, CoinsIcon, GlobeIcon, MailIcon, Share2Icon, UserPlusIcon } from "lucide-react";
+import { BellIcon, Building2Icon, CoinsIcon, GlobeIcon, MailIcon, MessageSquareWarningIcon, Share2Icon, UserPlusIcon } from "lucide-react";
+import { reconnectLogin } from "@/app/(app)/social/_components/reconnect";
+import { useSocial } from "@/lib/mock/social-store";
 import { type AppNotification, notifications as seed } from "@/lib/mock/workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +31,7 @@ const ICONS: Record<AppNotification["kind"], typeof BellIcon> = {
   domain: GlobeIcon,
   share: Share2Icon,
   credits: CoinsIcon,
+  social: MessageSquareWarningIcon,
 };
 
 // The shared mock clock keeps relative times stable in screenshots.
@@ -45,8 +48,26 @@ function ago(iso: string) {
 }
 
 export function NotificationsMenu({ items: initial = seed }: { items?: AppNotification[] }) {
-  const [items, setItems] = useState(() => [...initial].sort((a, b) => b.at.localeCompare(a.at)));
+  const [seeded, setItems] = useState(() => [...initial].sort((a, b) => b.at.localeCompare(a.at)));
   const [open, setOpen] = useState(false);
+  // A Facebook Page whose comments and messages stopped coming in (real-time updates off, AC-SOC-C-09): one
+  // notification per Page, with Connect right here (designer 2026-12-10, was a banner on Inbox). Only the case the user
+  // can fix (a permission left out); a fault on Saella's side is not shown. Sent to workspace admins only (backend):
+  // the people who reply in Inbox can't fix it. Gone once the Page is connected again.
+  const { accounts } = useSocial();
+  const [readSocial, setReadSocial] = useState<string[]>([]);
+  const social: AppNotification[] = accounts
+    .filter((a) => a.network === "facebook" && a.status === "active" && a.realtime === false)
+    .map((a) => ({
+      id: `rt-${a.id}`,
+      kind: "social",
+      title: `Comments from ${a.name} may be missing`,
+      body: "Connect Facebook again and allow every permission.",
+      at: new Date(NOW - 20 * 60000).toISOString(),
+      read: readSocial.includes(`rt-${a.id}`),
+      action: { label: "Connect", onSelect: () => reconnectLogin(a) },
+    }));
+  const items = [...social, ...seeded];
   const unread = items.filter((n) => !n.read).length;
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const shown = filter === "unread" ? items.filter((n) => !n.read) : items;
@@ -56,8 +77,14 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
     { label: "Earlier", items: shown.filter((n) => n.read) },
   ].filter((g) => g.items.length > 0);
 
-  const markRead = (id: string) => setItems((list) => list.map((n) => (n.id === id ? { ...n, read: true } : n)));
-  const markAll = () => setItems((list) => list.map((n) => ({ ...n, read: true })));
+  const markRead = (id: string) => {
+    if (id.startsWith("rt-")) setReadSocial((r) => [...r, id]);
+    else setItems((list) => list.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  };
+  const markAll = () => {
+    setReadSocial(social.map((n) => n.id));
+    setItems((list) => list.map((n) => ({ ...n, read: true })));
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -140,6 +167,20 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className={cn("text-sm text-foreground", !n.read && "font-semibold")}>{n.title}</span>
                           <span className="line-clamp-2 text-sm text-muted-foreground">{n.body}</span>
+                          {n.action && (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              className="mt-1 self-start"
+                              onClick={() => {
+                                n.action!.onSelect();
+                                markRead(n.id);
+                                setOpen(false);
+                              }}
+                            >
+                              {n.action.label}
+                            </Button>
+                          )}
                           {/* 12px metadata is muted-foreground at the faintest (DESIGN §5). */}
                           <span className="text-xs text-muted-foreground tabular-nums">{ago(n.at)}</span>
                         </span>
@@ -154,7 +195,10 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
                     return (
                       <li key={n.id}>
                         <Item asChild className={cls}>
-                          {n.href ? (
+                          {n.action ? (
+                            // Its own button does the fix: the row itself is not a link or a button.
+                            <div className="hover:bg-transparent">{body}</div>
+                          ) : n.href ? (
                             <Link
                               href={n.href}
                               onClick={() => {

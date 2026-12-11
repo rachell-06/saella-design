@@ -181,7 +181,7 @@ function Contact({ value, masked, link }: { value?: string; masked?: string; lin
   if (link) {
     const href = /^https?:\/\//i.test(value) ? value : `https://${value}`;
     return (
-      // Body colour, underline on hover: an outside link, not a Saella action.
+      // Body colour and a ↗: an outside link, not a Saella action.
       <Hint label={value}>
         <Button
           variant="link"

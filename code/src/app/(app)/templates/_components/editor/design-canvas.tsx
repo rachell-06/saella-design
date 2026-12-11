@@ -117,7 +117,7 @@ function InlineText({
         class: cn(
           "-mx-1 rounded-sm px-1 outline-none focus:ring-2 focus:ring-ring [&_p]:m-0",
           "[&_.is-editor-empty:first-child]:before:pointer-events-none [&_.is-editor-empty:first-child]:before:float-left [&_.is-editor-empty:first-child]:before:h-0",
-          "[&_.is-editor-empty:first-child]:before:opacity-60 [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
+          "[&_.is-editor-empty:first-child]:before:text-placeholder [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
           className
         ),
       },

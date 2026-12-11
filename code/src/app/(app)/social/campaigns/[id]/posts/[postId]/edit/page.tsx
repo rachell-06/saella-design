@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { socialPosts } from "@/lib/mock/social";
 
 export function generateStaticParams() {
-  return socialPosts.map((p) => ({ id: String(p.collectionId ?? 0), postId: String(p.id) }));
+  return socialPosts.map((p) => ({ id: String(p.collectionId), postId: String(p.id) }));
 }
 
 // The old edit route: posts are edited in New post (?edit=).

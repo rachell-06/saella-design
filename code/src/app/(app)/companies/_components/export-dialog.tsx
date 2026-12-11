@@ -129,7 +129,7 @@ function ExportForm({
             <Button
               type="button"
               variant="link"
-              className="h-auto border-0 p-0 text-inherit underline underline-offset-3"
+              className="-mx-0.5 h-auto rounded-sm border-0 px-0.5 py-0 font-medium text-inherit hover:bg-foreground/5"
               onClick={() => setTopUp(true)}
             >
               Top up credits

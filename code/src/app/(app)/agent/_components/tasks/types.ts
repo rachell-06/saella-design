@@ -58,9 +58,10 @@ export type TaskDef = {
   /** The Plan's box once decided: "3 pages · Wed 9:00 AM". */
   planMeta: (d: TaskDraft) => string;
   canStart: (d: TaskDraft) => boolean;
-  /** The composer's hint while the Plan, then the Review, wait: what can be typed to change it. */
-  planHint: string;
-  reviewHint: string;
+  /** The composer's hint while the Plan, then the Review, wait: what can be typed to change it. A function when the
+   *  example depends on the task (the inbox names only networks it holds). */
+  planHint: string | ((d: TaskDraft) => string);
+  reviewHint: string | ((d: TaskDraft) => string);
   /** What the agent says when a typed change isn't one it can make. */
   changeHelp: { plan: string; review: string };
   change: (text: string, d: TaskDraft) => { next: TaskDraft; said: string } | { refuse: string } | null;
@@ -71,6 +72,10 @@ export type TaskDef = {
   /** The Review's one solid button ("Publish now", "Send 8 replies", "Merge 38"); off when nothing can go. */
   goLabel: (d: TaskDraft) => string;
   canGo: (d: TaskDraft) => boolean;
+  /** The Review's second button, which opens the modal ("See drafts"); "Preview" when not given. */
+  previewLabel?: string;
+  /** A quiet extra step in the Review, after its two buttons (Inbox: "Mark 4 as no reply needed", designer 2026-12-08). */
+  ReviewExtra?: React.ComponentType<{ d: TaskDraft }>;
   /** The decided Review's box: "Post · 3 pages · published". */
   sentTitle: string;
   sentMeta: (d: TaskDraft) => string;
