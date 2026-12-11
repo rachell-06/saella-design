@@ -1,101 +1,83 @@
 "use client";
 
-// Pages / Posts (prototype 2026-12-10). Pages ranked by interaction rate (AC-SOC-M-05); every number column sorts and a
-// number too thin to judge sorts last. "Change vs <range>" in the header says what every Change cell compares to;
-// a page that stopped says "Stopped Oct 12" there instead. Posts: each post's numbers at its age, up to day 30.
-// A click on a row opens its sheet (PATTERNS.md 9.1).
+// One network's table (design "L1"; All networks has the cards and top lists instead). Tabs: Facebook "Pages · Posts";
+// Instagram, Threads, TikTok "Accounts · Posts"; LinkedIn "Pages · Accounts · Posts" (Accounts = personal profiles,
+// every number "Not provided"). Pages ranked by interaction rate (AC-SOC-M-05); a rate too thin to judge is grey and
+// sorts last. Posts: 5, then "Show N more". A click on a row opens its sheet (PATTERNS.md 9.1).
 
-import { useMemo } from "react";
-import { ImageIcon } from "lucide-react";
-import { DataTable, type DataTableColumn } from "@/components/saella/data-table";
+import { useMemo, useState } from "react";
 import { Hint } from "@/components/saella/hint";
+import { DataTable, type DataTableColumn } from "@/components/saella/data-table";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { NETWORK_STATS, NOW_DAY, targetsOf, type InsightNetwork, type InsightTarget } from "@/lib/mock/social-insights";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { NETWORK_STATS, type InsightNetwork, type InsightTarget } from "@/lib/mock/social-insights";
 import { cn } from "@/lib/utils";
-import { brand, kindLabel } from "../../_components/rules";
 import {
-  FEW,
-  MIN_POSTS,
+  type Cmp,
   type Page,
   type Span,
   type Totals,
-  type Verdict,
-  ageOf,
-  change,
+  FEW,
+  MIN_POSTS,
+  MIN_REPLIES,
+  MIN_VIEWS,
+  NET_NAME,
+  chg,
+  cmpOf,
+  dayCounts,
   fd,
-  followersOf,
+  follow,
   fr,
   int,
   interactionsOf,
-  judge,
+  kindOf,
   pct0,
   pct1,
+  postAge,
   signed,
   sum,
   valueAt,
 } from "./insights-model";
-import { ConnectButton, GreyNote, NotProvided, PageAvatar, isOff } from "./insights-parts";
+import { ChangeText, ConnectButton, GreyNote, NotProvided, PageAvatar, isOff, npWhy } from "./insights-parts";
+import { PostThumb } from "./top-lists";
 
-export type TableTab = "pages" | "posts";
-
-type PageRow = {
-  p: Page;
-  cur: Totals;
-  cmp: Totals | null;
-  v: Verdict;
-  f: ReturnType<typeof followersOf>;
-  fc: ReturnType<typeof followersOf>;
-  rate: number | null;
-  crate: number | null;
-  /** Fewer than MIN_POSTS posts with numbers: the rate is grey and sorts last. */
-  few: boolean;
-};
-type PostRow = { t: InsightTarget; p: Page; seen: number | null; inter: number | null; rate: number | null; age: number };
-
+export type TableTab = "pages" | "accts" | "posts";
+const POSTS_SHOWN = 5;
 const NUM = { align: "end" } as const;
-const noInbox = (p: Page) => !NETWORK_STATS[p.network].inbox || !p.stats;
-const repliedOf = (r: PageRow) => (noInbox(r.p) || !r.cur.need ? undefined : r.cur.rep / r.cur.need);
 
-export function pageRows(pages: Page[], S: Span): PageRow[] {
-  return pages.map((p) => {
-    const cur = sum([p], S.s, S.e);
-    const cmp = S.on ? sum([p], S.cs, S.ce, S.s) : null;
-    return {
-      p,
-      cur,
-      cmp,
-      v: judge([p], cur, cmp, S),
-      f: followersOf([p], S.s, S.e),
-      fc: S.on ? followersOf([p], S.cs, S.ce) : null,
-      rate: cur.seen ? (cur.inter ?? 0) / cur.seen : null,
-      crate: cmp?.seen ? (cmp.inter ?? 0) / cmp.seen : null,
-      few: cur.n < MIN_POSTS,
-    };
-  });
+type PageRow = { p: Page; cur: Totals; f: ReturnType<typeof follow>; fc: ReturnType<typeof follow>; c: Cmp | null; rate: number | null; crate: number | null; few: boolean };
+type PostRow = { t: InsightTarget; p: Page; views: number | null; rows: Record<string, number | null>; rate: number | null };
+
+/** The tabs a network has. */
+export function tabsOf(net: InsightNetwork): { v: TableTab; label: string }[] {
+  const first = NETWORK_STATS[net].unit === "Page" ? "Pages" : "Accounts";
+  if (net === "linkedin")
+    return [
+      { v: "pages", label: "Pages" },
+      { v: "accts", label: "Accounts" },
+      { v: "posts", label: "Posts" },
+    ];
+  return [
+    { v: "pages", label: first },
+    { v: "posts", label: "Posts" },
+  ];
 }
 
-export function postRows(pages: Page[], S: Span): PostRow[] {
-  const out: PostRow[] = [];
-  for (const p of pages)
-    for (const t of targetsOf(p.accountId)) {
-      if (t.day < S.s || t.day > S.e || !t.ok) continue;
-      const seen = valueAt(t, p, "seen");
-      const inter = interactionsOf(t, p);
-      out.push({ t, p, seen, inter, rate: seen ? (inter ?? 0) / seen : null, age: ageOf(t, p) });
-    }
-  return out;
+function pageRow(p: Page, S: Span): PageRow {
+  const cur = sum([p], S.s, S.e);
+  const c = cmpOf([p], S);
+  const ok = c?.v.k === "ok";
+  return {
+    p,
+    cur,
+    f: follow([p], S.s, S.e),
+    fc: S.on ? follow([p], S.cs, S.ce) : null,
+    c,
+    rate: cur.views ? (cur.inter ?? 0) / cur.views : null,
+    crate: ok && c!.b!.views ? (c!.b!.inter ?? 0) / c!.b!.views : null,
+    few: cur.n < MIN_POSTS || (cur.views ?? 0) < MIN_VIEWS,
+  };
 }
-
-/** "Day 12 of 30", "Final", or "Stopped" for a post whose page disconnected before day 30. */
-export function postAge(r: { t: InsightTarget; p: Page; age: number }) {
-  if (r.age >= 30) return "Final";
-  if (r.p.disc !== undefined && r.p.disc - r.t.day < Math.min(30, NOW_DAY - r.t.day)) return "Stopped";
-  return `Day ${Math.max(1, r.age)} of 30`;
-}
-
-/** A rate change reads "was 6.9%" (prototype); under 1% apart, "About the same". */
-const wasRate = (now: number, was: number) => (change(now, was) === "About the same" ? "About the same" : `was ${pct1(was)}`);
 
 export function InsightsTable({
   pages,
@@ -109,125 +91,143 @@ export function InsightsTable({
   activePost,
 }: {
   pages: Page[];
-  net: InsightNetwork | null;
+  net: InsightNetwork;
   span: Span;
   tab: TableTab;
   onTab: (t: TableTab) => void;
   onPage: (p: Page) => void;
-  onPost: (id: string) => void;
+  onPost: (t: InsightTarget) => void;
   activePage: number | null;
   activePost: string | null;
 }) {
-  const term = net ? NETWORK_STATS[net].term : "Seen";
-  const pRows = useMemo(() => pageRows(pages, S), [pages, S]);
-  const tRows = useMemo(() => postRows(pages, S), [pages, S]);
-  const pageColumns = useMemo(() => pageCols(S, term, !net, onPage), [S, term, net, onPage]);
-  const postColumns = useMemo(() => postCols(term, !net, onPost), [term, net, onPost]);
+  const [more, setMore] = useState(false);
+  const tabs = tabsOf(net);
+  const current = tabs.some((x) => x.v === tab) ? tab : "pages";
+  const acct = current === "accts" || NETWORK_STATS[net].unit === "account";
+  const shown = useMemo(() => pages.filter((p) => net !== "linkedin" || !!p.profile === (current === "accts")), [pages, net, current]);
+  const pRows = useMemo(() => shown.map((p) => pageRow(p, S)), [shown, S]);
+  const tRows = useMemo(() => {
+    const out: PostRow[] = [];
+    for (const p of pages)
+      for (const t of p.targets) {
+        if (t.day < S.s || t.day > S.e || !t.ok) continue;
+        const views = valueAt(t, p, "seen");
+        const rows = Object.fromEntries(NETWORK_STATS[p.network].rows.map(([k]) => [k, valueAt(t, p, k)]));
+        out.push({ t, p, views, rows, rate: views ? (interactionsOf(t, p) ?? 0) / views : null });
+      }
+    return out;
+  }, [pages, S]);
+  const pageColumns = useMemo(() => pageCols(net, S, acct ? "Account" : "Page", onPage), [net, S, acct, onPage]);
+  const postColumns = useMemo(() => postCols(net, onPost), [net, onPost]);
+  const rest = tRows.length - POSTS_SHOWN;
 
   return (
-    // Built like Overview's boards: one card, the tabs inside it, the table edge to edge.
     <section
-      aria-label="Pages and posts"
-      className="flex flex-col gap-0 overflow-hidden rounded-card border bg-card [&_.group\/dt]:rounded-none [&_.group\/dt]:border-x-0 [&_.group\/dt]:border-b-0 [&_.group\/dt+div]:px-5 [&_.group\/dt+div]:py-3 [&_[data-slot=table-container]]:max-h-none [&_td]:px-2.5 [&_td:first-child]:pl-4 [&_th]:px-2.5 [&_th:first-child]:pl-4"
+      aria-label="Table"
+      className="flex flex-col gap-0 overflow-hidden rounded-card border bg-card [&_.group\/dt]:rounded-none [&_.group\/dt]:border-x-0 [&_.group\/dt]:border-b-0 [&_[data-slot=table-container]]:max-h-none [&_td]:px-2 [&_td:first-child]:pl-4 [&_th]:px-2 [&_th:first-child]:pl-4"
     >
-      <Tabs value={tab} onValueChange={(v) => onTab(v as TableTab)}>
-        <div className="flex flex-wrap items-center gap-3 px-5 pt-3 pb-2">
+      <Tabs value={current} onValueChange={(v) => onTab(v as TableTab)} className="gap-0">
+        <div className="flex flex-wrap items-center gap-3 px-4 pt-2">
           <TabsList aria-label="Show">
-            <TabsTrigger value="pages">Pages</TabsTrigger>
-            <TabsTrigger value="posts">Posts</TabsTrigger>
+            {tabs.map((x) => (
+              <TabsTrigger key={x.v} value={x.v}>
+                {x.label}
+              </TabsTrigger>
+            ))}
           </TabsList>
-          {tab === "pages" && S.on && (
-            <span className="ml-auto text-sm text-muted-foreground">
-              Change vs <span className="font-medium text-foreground tabular-nums">{fr(S.cs, S.ce)}</span>
+          {current !== "posts" && S.on && (
+            <span className="ml-auto text-sm text-muted-foreground tabular-nums">
+              Change vs <span className="font-medium text-foreground">{fr(S.cs, S.ce)}</span>
+              {dayCounts(S) && ` · ${dayCounts(S)}`}
             </span>
           )}
         </div>
+        {tabs
+          .filter((x) => x.v !== "posts")
+          .map((x) => (
+            <TabsContent key={x.v} value={x.v} className="mt-2">
+              <DataTable
+                key={`${net}-${x.v}`}
+                label={x.label}
+                data={pRows}
+                columns={pageColumns}
+                getRowId={(r) => String(r.p.accountId)}
+                initialSorting={[{ id: "rate", desc: true }]}
+                countNoun={x.label.toLowerCase()}
+                onRowClick={(r) => onPage(r.p)}
+                activeRowId={activePage !== null ? String(activePage) : null}
+                emptyState={<p className="py-10 text-center text-muted-foreground">No {x.label.toLowerCase()}</p>}
+              />
+            </TabsContent>
+          ))}
+        <TabsContent value="posts" className="mt-2">
+          <DataTable
+            key={`${net}-posts`}
+            label="Posts"
+            data={tRows}
+            columns={postColumns}
+            getRowId={(r) => r.t.id}
+            initialSorting={[{ id: "views", desc: true }]}
+            rowLimit={more ? tRows.length : POSTS_SHOWN}
+            onRowClick={(r) => onPost(r.t)}
+            activeRowId={activePost}
+            emptyState={<p className="py-10 text-center text-muted-foreground">No posts went out in {fr(S.s, S.e)}</p>}
+          />
+          {rest > 0 && (
+            <div className="border-t px-2.5 py-2">
+              <Button variant="ghost" size="sm" onClick={() => setMore(!more)}>
+                {more ? "Show less" : `Show ${int(rest)} more`}
+              </Button>
+            </div>
+          )}
+        </TabsContent>
       </Tabs>
-      {tab === "pages" ? (
-        <DataTable
-          key="pages"
-          label="Pages"
-          data={pRows}
-          columns={pageColumns}
-          getRowId={(r) => String(r.p.accountId)}
-          initialSorting={[{ id: "rate", desc: true }]}
-          pageSizeOptions={[10, 20, 50]}
-          countNoun="pages"
-          onRowClick={(r) => onPage(r.p)}
-          activeRowId={activePage !== null ? String(activePage) : null}
-          emptyState={<p className="py-10 text-center text-muted-foreground">No pages</p>}
-        />
-      ) : (
-        <DataTable
-          key="posts"
-          label="Posts"
-          data={tRows}
-          columns={postColumns}
-          getRowId={(r) => r.t.id}
-          initialSorting={[{ id: "seen", desc: true }]}
-          pageSizeOptions={[10, 20, 50]}
-          countNoun="posts"
-          onRowClick={(r) => onPost(r.t.id)}
-          activeRowId={activePost}
-          emptyState={<p className="py-10 text-center text-muted-foreground">No posts went out in {fr(S.s, S.e)}</p>}
-        />
-      )}
     </section>
   );
 }
 
-/** A number with the network's own word under it, when the table mixes networks. */
-function Seen({ value, network, mixed }: { value: string; network: InsightNetwork; mixed: boolean }) {
-  if (!mixed) return <>{value}</>;
-  return (
-    <span className="flex flex-col leading-tight">
-      <span>{value}</span>
-      <span className="text-xs text-muted-foreground">{NETWORK_STATS[network].term}</span>
-    </span>
-  );
-}
+/** No number yet (no posts in the range, DESIGN.md §2): a grey dash, never a blank next to a 0. */
+const DASH = <span className="text-subtle-foreground">–</span>;
 
-/** Change cells wrap to two short lines so nine columns fit 1440 ("Too few to / judge yet"). */
-const WRAP = "inline-block max-w-28 whitespace-normal leading-tight";
+/** Grey, with the reason on hover, in place of a change. */
+const verdict = (c: Cmp) => (c.v.k === "ok" ? null : <GreyNote text={c.v.text} tip={c.v.tip} className="inline-block max-w-28 leading-tight whitespace-normal" />);
 
-function verdictCell(v: Verdict) {
-  if (v.k === "stop") return <GreyNote text={v.text} tip={v.tip} className={WRAP} />;
-  if (v.k === "few") return <GreyNote text={FEW} tip={v.tip} className={WRAP} />;
-  if (v.k === "new") return <GreyNote text="New" tip={v.tip} />;
-  return null;
-}
-
-function pageCols(S: Span, term: string, mixed: boolean, onPage: (p: Page) => void): DataTableColumn<PageRow>[] {
+function pageCols(net: InsightNetwork, S: Span, first: string, onPage: (p: Page) => void): DataTableColumn<PageRow>[] {
   const cr = fr(S.cs, S.ce);
+  const stats = NETWORK_STATS[net];
+  const np = (r: PageRow) => <NotProvided why={npWhy(r.p)} />;
   const cols: DataTableColumn<PageRow>[] = [
     {
       id: "name",
-      header: "Page",
+      header: first,
       accessorFn: (r) => r.p.account.name,
       cell: ({ row }) => {
         const { p } = row.original;
         const off = isOff(p);
+        const fix = off ? "Connect" : !p.stats && !p.profile ? "Connect again to allow stats" : null;
         return (
           <div className="flex items-center gap-3">
             <PageAvatar page={p} />
             <div className="flex min-w-0 flex-col">
               {/* The row's real button for keyboards; a click anywhere on the row does the same. */}
-              <Button variant="ghost" className="h-auto max-w-40 justify-start border-0 p-0 font-medium hover:bg-transparent" onClick={() => onPage(p)}>
+              <Button variant="ghost" className="h-auto max-w-44 justify-start border-0 p-0 font-medium hover:bg-transparent" onClick={() => onPage(p)}>
                 <span className="truncate">{p.account.name}</span>
               </Button>
               <span className="truncate text-sm text-muted-foreground">
-                {kindLabel(p.network, p.account.kind)}
-                {off && (
+                {kindOf(p)}
+                {off ? (
                   <>
                     {" · "}
                     <span className="text-destructive-soft-foreground">Disconnected</span>
                   </>
+                ) : (
+                  !p.stats && !p.profile && " · No stats"
                 )}
               </span>
             </div>
-            {off && (
+            {fix && (
               <span className="ml-auto">
-                <ConnectButton page={p} />
+                <ConnectButton page={p} label={fix} />
               </span>
             )}
           </div>
@@ -240,7 +240,7 @@ function pageCols(S: Span, term: string, mixed: boolean, onPage: (p: Page) => vo
       meta: NUM,
       accessorFn: (r) => r.f?.end,
       sortUndefined: "last",
-      cell: ({ row }) => (!row.original.p.stats ? <NotProvided network={row.original.p.network} /> : row.original.f ? int(row.original.f.end) : null),
+      cell: ({ row }) => (!row.original.p.stats ? np(row.original) : row.original.f ? int(row.original.f.end) : DASH),
     },
     {
       id: "gained",
@@ -250,50 +250,49 @@ function pageCols(S: Span, term: string, mixed: boolean, onPage: (p: Page) => vo
       sortUndefined: "last",
       cell: ({ row }) => {
         const r = row.original;
-        if (!r.p.stats) return <NotProvided network={r.p.network} />;
-        if (!r.f) return null;
+        if (!r.p.stats) return np(r);
+        if (!r.f) return DASH;
         const tip = r.f.newer ? `Since connected ${fd(r.p.conn)}` : S.on && r.fc ? `${cr}: ${signed(r.fc.gain)}` : undefined;
-        return (
-          <Hint label={tip}>
-            <span tabIndex={tip ? 0 : undefined} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-              {signed(r.f.gain)}
-            </span>
-          </Hint>
-        );
+        return <GreyNote text={signed(r.f.gain)} tip={tip} className="text-foreground" />;
       },
     },
     {
-      id: "seen",
-      header: term,
+      id: "views",
+      header: "Views",
       meta: NUM,
-      accessorFn: (r) => (r.cur.n ? (r.cur.seen ?? undefined) : undefined),
+      accessorFn: (r) => r.cur.views ?? undefined,
       sortUndefined: "last",
-      cell: ({ row }) => {
-        const r = row.original;
-        if (!r.p.stats) return <NotProvided network={r.p.network} />;
-        return r.cur.n ? <Seen value={int(r.cur.seen ?? 0)} network={r.p.network} mixed={mixed} /> : null;
-      },
+      cell: ({ row }) => (!row.original.p.stats ? np(row.original) : row.original.cur.views === null ? DASH : int(row.original.cur.views)),
     },
   ];
   if (S.on)
     cols.push({
-      id: "dseen",
+      id: "dviews",
       header: "Change",
       meta: NUM,
-      accessorFn: (r) => (r.v.k === "ok" && r.cmp?.seen ? ((r.cur.seen ?? 0) - r.cmp.seen) / r.cmp.seen : undefined),
+      accessorFn: (r) => (r.c?.v.k === "ok" && r.c.b!.views ? ((r.c.a!.views ?? 0) - r.c.b!.views) / r.c.b!.views : undefined),
       sortUndefined: "last",
       cell: ({ row }) => {
         const r = row.original;
-        if (r.v.k === "stop") return verdictCell(r.v);
-        if (!r.p.stats || !r.cur.n) return null;
-        if (r.v.k !== "ok") return verdictCell(r.v);
-        return <GreyNote text={change(r.cur.seen, r.cmp!.seen)} tip={`${cr}: ${int(r.cmp!.seen ?? 0)}, same post age`} className="text-foreground/80" />;
+        if (!r.c || r.cur.views === null) return r.c?.v.k === "stop" ? verdict(r.c) : null;
+        if (r.c.v.k !== "ok") return verdict(r.c);
+        const x = chg(r.c.a!.views, r.c.b!.views);
+        return x ? <ChangeText chg={x} tip={`${cr}: ${int(r.c.b!.views ?? 0)}`} /> : null;
       },
+    });
+  for (const [k, label] of stats.rows)
+    cols.push({
+      id: `m-${k}`,
+      header: label,
+      meta: NUM,
+      accessorFn: (r) => (r.cur.views === null ? undefined : (r.cur.rows[k] ?? 0)),
+      sortUndefined: "last",
+      cell: ({ row }) => (!row.original.p.stats ? np(row.original) : row.original.cur.views === null ? DASH : int(row.original.cur.rows[k] ?? 0)),
     });
   cols.push({
     id: "rate",
     header: () => (
-      <Hint label="Likes, comments and shares per person seen">
+      <Hint label="Likes, comments and shares per view">
         <span>Interaction rate</span>
       </Hint>
     ),
@@ -302,15 +301,9 @@ function pageCols(S: Span, term: string, mixed: boolean, onPage: (p: Page) => vo
     sortUndefined: "last",
     cell: ({ row }) => {
       const r = row.original;
-      if (!r.p.stats) return <NotProvided network={r.p.network} />;
-      if (r.rate === null) return null;
-      return (
-        <Hint label={r.few ? `${FEW}: ${r.cur.n} posts` : `${int(r.cur.inter ?? 0)} interactions`}>
-          <span tabIndex={0} className={cn("rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50", r.few && "text-muted-foreground")}>
-            {pct1(r.rate)}
-          </span>
-        </Hint>
-      );
+      if (!r.p.stats) return np(r);
+      if (r.rate === null) return DASH;
+      return <GreyNote text={pct1(r.rate)} tip={r.few ? FEW : `${int(r.cur.inter ?? 0)} of ${int(r.cur.views ?? 0)} views`} className={cn(!r.few && "text-foreground")} />;
     },
   });
   if (S.on)
@@ -318,15 +311,14 @@ function pageCols(S: Span, term: string, mixed: boolean, onPage: (p: Page) => vo
       id: "drate",
       header: "Change",
       meta: NUM,
-      accessorFn: (r) => (r.v.k === "ok" && !r.few && r.rate !== null && r.crate !== null ? r.rate - r.crate : undefined),
+      accessorFn: (r) => (r.c?.v.k === "ok" && !r.few && r.rate !== null && r.crate !== null ? r.rate - r.crate : undefined),
       sortUndefined: "last",
       cell: ({ row }) => {
         const r = row.original;
-        if (r.v.k === "stop") return verdictCell(r.v);
-        if (!r.p.stats || r.rate === null) return null;
-        if (r.v.k !== "ok") return verdictCell(r.v);
-        if (r.few || r.crate === null) return <GreyNote text={FEW} tip={`${r.cur.n} posts in ${fr(S.s, S.e)}`} className={WRAP} />;
-        return <GreyNote text={wasRate(r.rate, r.crate)} tip={cr} className="text-foreground/80" />;
+        if (!r.c || r.rate === null) return r.c?.v.k === "stop" ? verdict(r.c) : null;
+        if (r.c.v.k !== "ok") return verdict(r.c);
+        if (r.few || r.crate === null) return <GreyNote text={FEW} className="inline-block max-w-28 leading-tight whitespace-normal" />;
+        return <GreyNote text={`was ${pct1(r.crate)}`} tip={cr} className="text-foreground" />;
       },
     });
   cols.push(
@@ -338,21 +330,15 @@ function pageCols(S: Span, term: string, mixed: boolean, onPage: (p: Page) => vo
         </Hint>
       ),
       meta: NUM,
-      accessorFn: (r) => (r.cur.need < MIN_POSTS ? undefined : repliedOf(r)),
+      accessorFn: (r) => (!NETWORK_STATS[r.p.network].inbox || !r.p.stats || r.cur.need < MIN_REPLIES ? undefined : r.cur.rep / r.cur.need),
       sortUndefined: "last",
       cell: ({ row }) => {
         const r = row.original;
-        if (!NETWORK_STATS[r.p.network].inbox) return <NotProvided network={r.p.network} why={`${brand(r.p.network)} replies aren't in Inbox yet`} />;
-        if (!r.p.stats) return <NotProvided network={r.p.network} why={`${brand(r.p.network)} shares no numbers for profiles`} />;
-        if (!r.cur.need) return null;
-        const few = r.cur.need < MIN_POSTS;
-        return (
-          <Hint label={few ? FEW : `${int(r.cur.rep)} of ${int(r.cur.need)} replied`}>
-            <span tabIndex={0} className={cn("rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50", few && "text-muted-foreground")}>
-              {pct0(r.cur.rep / r.cur.need)}
-            </span>
-          </Hint>
-        );
+        if (!NETWORK_STATS[r.p.network].inbox) return <NotProvided why={`${NET_NAME[r.p.network]} replies aren't in Inbox`} />;
+        if (!r.p.stats) return np(r);
+        if (!r.cur.need) return DASH;
+        const few = r.cur.need < MIN_REPLIES;
+        return <GreyNote text={pct0(r.cur.rep / r.cur.need)} tip={few ? FEW : `${int(r.cur.rep)} of ${int(r.cur.need)} replied`} className={cn(!few && "text-foreground")} />;
       },
     },
     {
@@ -366,7 +352,8 @@ function pageCols(S: Span, term: string, mixed: boolean, onPage: (p: Page) => vo
   return cols;
 }
 
-function postCols(term: string, mixed: boolean, onPost: (id: string) => void): DataTableColumn<PostRow>[] {
+function postCols(net: InsightNetwork, onPost: (t: InsightTarget) => void): DataTableColumn<PostRow>[] {
+  const np = (r: PostRow) => <NotProvided why={npWhy(r.p)} />;
   return [
     {
       id: "post",
@@ -376,16 +363,12 @@ function postCols(term: string, mixed: boolean, onPost: (id: string) => void): D
         const { t, p } = row.original;
         return (
           <div className="flex items-center gap-3">
-            <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg border text-muted-foreground">
-              <ImageIcon className="size-4" />
-            </span>
+            <PostThumb t={t} />
             <div className="flex min-w-0 flex-col">
-              <Button variant="ghost" className="h-auto max-w-80 justify-start border-0 p-0 font-medium hover:bg-transparent" onClick={() => onPost(t.id)}>
+              <Button variant="ghost" className="h-auto max-w-80 justify-start border-0 p-0 font-medium hover:bg-transparent" onClick={() => onPost(t)}>
                 <span className="truncate">{t.text}</span>
               </Button>
-              <span className="truncate text-sm text-muted-foreground">
-                {p.account.name} · {kindLabel(p.network, p.account.kind)}
-              </span>
+              <span className="truncate text-sm text-muted-foreground">{p.account.name}</span>
             </div>
           </div>
         );
@@ -399,33 +382,36 @@ function postCols(term: string, mixed: boolean, onPost: (id: string) => void): D
       cell: ({ row }) => (
         <span className="flex flex-col leading-tight">
           <span>{fd(row.original.t.day)}</span>
-          <span className="text-xs text-muted-foreground">{postAge(row.original)}</span>
+          <span className="text-xs text-muted-foreground">{postAge(row.original.t, row.original.p)}</span>
         </span>
       ),
     },
     {
-      id: "seen",
-      header: term,
+      id: "views",
+      header: "Views",
       meta: NUM,
-      accessorFn: (r) => r.seen ?? undefined,
+      accessorFn: (r) => r.views ?? undefined,
       sortUndefined: "last",
-      cell: ({ row }) => (row.original.seen === null ? <NotProvided network={row.original.p.network} /> : <Seen value={int(row.original.seen)} network={row.original.p.network} mixed={mixed} />),
+      cell: ({ row }) => (row.original.views === null ? np(row.original) : int(row.original.views)),
     },
-    {
-      id: "inter",
-      header: "Interactions",
-      meta: NUM,
-      accessorFn: (r) => r.inter ?? undefined,
-      sortUndefined: "last",
-      cell: ({ row }) => (row.original.inter === null ? <NotProvided network={row.original.p.network} /> : int(row.original.inter)),
-    },
+    ...NETWORK_STATS[net].rows.map(
+      ([k, label]): DataTableColumn<PostRow> => ({
+        id: `m-${k}`,
+        header: label,
+        meta: NUM,
+        accessorFn: (r) => r.rows[k] ?? undefined,
+        sortUndefined: "last",
+        cell: ({ row }) => (row.original.rows[k] == null ? np(row.original) : int(row.original.rows[k]!)),
+      })
+    ),
     {
       id: "rate",
       header: "Interaction rate",
       meta: NUM,
       accessorFn: (r) => r.rate ?? undefined,
       sortUndefined: "last",
-      cell: ({ row }) => (row.original.rate === null ? null : pct1(row.original.rate)),
+      // A post with no stats: "Not provided", like its other numbers (A9).
+      cell: ({ row }) => (row.original.views === null ? np(row.original) : row.original.rate === null ? null : pct1(row.original.rate)),
     },
   ];
 }

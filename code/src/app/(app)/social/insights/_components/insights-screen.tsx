@@ -1,51 +1,88 @@
 "use client";
 
-// Social › Insights (PRD-12 US-SOC-M; prototype approved by the designer 2026-12-10, PATTERNS.md 9.26). "How did my posts
-// do, and which page needs me?" Top to bottom:
-//   1. Period, Compare to (previous period / same period last year / custom with the period's length / Off) and the
-//      network. The compare range is printed once, under the controls.
-//   2. Five KPIs: Saella's own counts, the same on every network, so they add up. Reply is the page's one orange button.
-//   3. Seen, by network: each network in its own words, never added across networks (AC-SOC-M-03).
-//   4. Over time, one line per network; a focused line shows its compare range dashed, at the same post age.
-//   5. Pages / Posts.
-// All numbers come from insights-model.ts (one source, PATTERNS.md 9.7). URL: ?window=7|30|90|range (&from=&to=)
-// &cmp=year|custom|off (&cfrom=) &net=instagram &metric=inter|followers &tab=posts.
+// Social › Insights (PRD Social US-SOC-M; design "L1" approved by the designer, PATTERNS.md 9.26). "How did my posts
+// do, and where?" Top to bottom:
+//   1. Sticky header: title, the dates (one button: range, Compare), the network.
+//   2. Five KPI cards. With Compare on, a pill each; the compare side counts only pages that were there for both (B1).
+//   3. "<Metric> over time": one line per network (one network: per page).
+//   4. By network (All networks only), then Top posts and Top collections.
+//   5. One network picked: its table (Pages / Accounts / Posts).
+// All numbers come from insights-model.ts (one source, PATTERNS.md 9.7).
+// URL: ?per=month|quarter|custom (&from=&to=) &cmp=off|prev|year|custom (&cfrom=) &net= &metric= &tab= &demo=new|few|lastyear|nostats
 
 import { useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { InfoIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
-import { KpiStrip, KpiStripItem } from "@/components/saella/kpi-strip";
-import { PeriodPicker } from "@/components/saella/period-picker";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { NOW, TODAY } from "@/lib/mock/constants";
-import { INSIGHT_NETWORKS, INSIGHT_PAGES, LAST_DAY, NETWORK_STATS, dayNum, isoOf, type InsightNetwork } from "@/lib/mock/social-insights";
+import { INSIGHT_DEMOS, dayNum, insightData, isoOf, type InsightDemo, type InsightNetwork } from "@/lib/mock/social-insights";
 import { useSocial } from "@/lib/mock/social-store";
+import { usePageScrolled } from "@/lib/use-page-scrolled";
+import { cn } from "@/lib/utils";
 import { NetworkIcon } from "../../_components/network-icon";
-import { brand } from "../../_components/rules";
-import { type ChartMetric, type CompareMode, type Page, MIN_POSTS, change, duration, fr, int, pct0, spanOf, sum } from "./insights-model";
-import { ComparePicker } from "./compare-picker";
+import { DatePicker } from "./date-picker";
+import {
+  type CmpMode,
+  type KpiMetric,
+  type Page,
+  type Per,
+  type RangePick,
+  INSIGHT_NETWORKS,
+  KPI_METRICS,
+  LAST_DAY,
+  NETWORK_STATS,
+  NET_NAME,
+  isUnit,
+  spanOf,
+  topCollections,
+  unitRg,
+  yi,
+} from "./insights-model";
+import { NETWORK_COLOR, PAGE_COLORS, npWhy } from "./insights-parts";
 import { InsightsSheet, type SheetState } from "./insights-sheets";
-import { InsightsTable, type TableTab } from "./insights-table";
+import { InsightsTable, type TableTab, tabsOf } from "./insights-table";
+import { KpiCards } from "./kpi-cards";
 import { NetworkCards } from "./network-cards";
-import { OverTime } from "./over-time";
+import { OverTime, type LineGroup } from "./over-time";
+import { TopCollectionsCard, TopPostsCard } from "./top-lists";
 
-const PRESETS = [
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "90", label: "Last 90 days" },
-];
-const MODES: CompareMode[] = ["prev", "year", "custom", "off"];
-const METRICS: ChartMetric[] = ["seen", "inter", "followers"];
-const NOW_MS = Date.parse(NOW);
+const PERS: Per[] = ["month", "quarter", "custom"];
+const CMPS: CmpMode[] = ["off", "prev", "year", "custom"];
+/** What each demo state opens with (a thin month compares; last year compares a year back). */
+const cmpFor = (d: InsightDemo): CmpMode => (d === "lastyear" ? "year" : d === "few" ? "prev" : "off");
+
+/** The dates from the URL: a month (this month by default), a quarter, or a range of up to a year. */
+function pickOf(params: URLSearchParams, demo: InsightDemo): RangePick {
+  const per = PERS.includes(params.get("per") as Per) ? (params.get("per") as Per) : "month";
+  const cmp = CMPS.includes(params.get("cmp") as CmpMode) ? (params.get("cmp") as CmpMode) : cmpFor(demo);
+  const day = (k: string) => {
+    const v = params.get(k);
+    return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? dayNum(v) : null;
+  };
+  const from = day("from");
+  const to = day("to");
+  const cfrom = day("cfrom");
+  if (isUnit(per) && from !== null && from <= LAST_DAY) {
+    const r = unitRg(per, ...yi(per, from));
+    return { per, s: r.s, e: r.e, cmp, cs: cmp === "custom" ? cfrom : null };
+  }
+  if (per === "custom" && from !== null && to !== null && from <= to) {
+    const e = Math.min(to, LAST_DAY);
+    return { per, s: Math.max(from, e - 364), e, cmp, cs: cmp === "custom" ? cfrom : null };
+  }
+  const r = unitRg("month", ...yi("month", LAST_DAY));
+  return { per: "month", s: r.s, e: r.e, cmp: cmp === "custom" ? "prev" : cmp, cs: null };
+}
+
+const isThisMonth = (p: RangePick) => p.per === "month" && p.e === LAST_DAY;
 
 export function InsightsScreen() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { accounts, inbox } = useSocial();
+  const { accounts, collections } = useSocial();
+  const scrolled = usePageScrolled();
   const [focus, setFocus] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
 
@@ -59,205 +96,143 @@ export function InsightsScreen() {
     router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
   }
 
+  const demo = (INSIGHT_DEMOS as readonly string[]).includes(params.get("demo") ?? "") ? (params.get("demo") as InsightDemo) : null;
+  const data = insightData(demo);
   // Pages with their live accounts: a reconnect on another screen shows here at once.
-  const all: Page[] = INSIGHT_PAGES.flatMap((p) => {
+  const all: Page[] = data.pages.flatMap((p) => {
     const account = accounts.find((a) => a.id === p.accountId);
     return account ? [{ ...p, account }] : [];
   });
+  // Only networks with a page (A11): a network with none isn't shown, it isn't "no stats".
   const networks = INSIGHT_NETWORKS.filter((n) => all.some((p) => p.network === n));
-  const netParam = params.get("net") as InsightNetwork | null;
-  const net = netParam && networks.includes(netParam) ? netParam : null;
+  const netParam = params.get("net") ?? (demo === "nostats" ? "tiktok" : null);
+  const net = netParam && networks.includes(netParam as InsightNetwork) ? (netParam as InsightNetwork) : null;
   const pages = net ? all.filter((p) => p.network === net) : all;
 
-  // Period: a preset ending today, or a custom range up to a year.
-  const win = params.get("window");
-  const from = params.get("from");
-  const to = params.get("to");
-  const custom = win === "range" && from && to && from <= to;
-  const days = PRESETS.some((p) => p.value === win) ? Number(win) : 30;
-  const e = custom ? Math.min(dayNum(to), LAST_DAY) : LAST_DAY;
-  const s = custom ? Math.max(dayNum(from), e - 365) : LAST_DAY - days + 1;
-  const mode: CompareMode = MODES.includes(params.get("cmp") as CompareMode) ? (params.get("cmp") as CompareMode) : "prev";
-  const cfrom = params.get("cfrom");
-  const S = spanOf(s, e, mode, cfrom ? dayNum(cfrom) : null, pages);
-  const metric: ChartMetric = METRICS.includes(params.get("metric") as ChartMetric) ? (params.get("metric") as ChartMetric) : "seen";
-  const tab: TableTab = params.get("tab") === "posts" ? "posts" : "pages";
+  const pick = pickOf(params, demo);
+  const S = spanOf(pick, pages);
+  const metric: KpiMetric = KPI_METRICS.some((m) => m.key === params.get("metric")) ? (params.get("metric") as KpiMetric) : "views";
+  const tabParam = params.get("tab") as TableTab | null;
+  const tab: TableTab = net && tabsOf(net).some((t) => t.v === tabParam) ? tabParam! : "pages";
 
-  const openPage = (p: Page) => setSheet({ type: "page", id: p.accountId });
-  const openPost = (id: string) => setSheet({ type: "post", id });
   const pickNetwork = (n: InsightNetwork | null) => {
     setFocus(null);
-    setParams({ net: n });
+    setParams({ net: n ?? (demo === "nostats" ? "all" : null), tab: null });
   };
+  const apply = (p: RangePick) =>
+    setParams({
+      // This month is the default: no dates in the URL.
+      per: isThisMonth(p) ? null : p.per,
+      from: isThisMonth(p) ? null : isoOf(p.s),
+      to: p.per === "custom" ? isoOf(p.e) : null,
+      cmp: p.cmp === cmpFor(demo) ? null : p.cmp,
+      cfrom: p.cmp === "custom" && p.cs !== null ? isoOf(p.cs) : null,
+    });
+
+  // A network (or a page) left out of the totals when it shares no stats (B8: the name comes from the data).
+  const left = net ? [] : networks.filter((n) => all.filter((p) => p.network === n).every((p) => !p.stats));
+  const groups: LineGroup[] = net
+    ? pages.map((p, i) => ({ key: String(p.accountId), label: p.account.name, color: PAGE_COLORS[i % PAGE_COLORS.length], pages: [p], why: p.stats ? undefined : npWhy(p) }))
+    : networks.map((n) => {
+        const ps = all.filter((p) => p.network === n);
+        return { key: n, label: NET_NAME[n], color: NETWORK_COLOR[n], pages: ps, why: ps.every((p) => !p.stats) ? npWhy(ps[0]) : undefined };
+      });
+  const word = !net ? "accounts" : NETWORK_STATS[net].unit === "Page" ? "Pages" : "accounts";
 
   return (
     <>
-      <PageHeader
-        title="Insights"
-        actions={
-          <div className="flex flex-col items-end gap-1">
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <PeriodPicker
-                presets={PRESETS}
-                value={custom ? "range" : String(days)}
-                from={custom ? isoOf(s) : null}
-                to={custom ? isoOf(e) : null}
-                label={custom ? fr(s, e) : `Last ${days} days`}
-                today={TODAY}
-                maxDays={366}
-                className="w-44"
-                onPreset={(v) => setParams({ window: v === "30" ? null : v, from: null, to: null })}
-                onRange={(f, t) => setParams({ window: "range", from: f, to: t })}
-              />
-              <span className="text-sm text-muted-foreground">Compare to</span>
-              <ComparePicker
-                mode={mode}
-                span={S}
-                onMode={(m) => setParams({ cmp: m === "prev" ? null : m, cfrom: null })}
-                onCustom={(start) => setParams({ cmp: "custom", cfrom: isoOf(start) })}
-              />
-            </div>
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {fr(S.s, S.e)}
-              {S.on && ` · vs ${fr(S.cs, S.ce)}`}
-            </p>
-          </div>
-        }
-      >
-        {networks.length > 1 && (
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            size="sm"
-            aria-label="Network"
-            className="mt-2"
-            value={net ?? "all"}
-            onValueChange={(v) => v && pickNetwork(v === "all" ? null : (v as InsightNetwork))}
-          >
-            <ToggleGroupItem value="all">All networks</ToggleGroupItem>
-            {networks.map((n) => (
-              <ToggleGroupItem key={n} value={n}>
-                <NetworkIcon network={n} size={16} />
-                {brand(n)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+      {/* The background also covers the page padding on both sides (a shadow, so the line stays flush with the cards):
+          what scrolls under it never shows past its edges. */}
+      <div
+        className={cn(
+          "sticky top-0 z-20 -mt-4 border-b bg-background pt-4 pb-5 shadow-[-1.5rem_0_0_var(--background),1.5rem_0_0_var(--background)] transition-colors md:-mt-4 md:pt-4",
+          !scrolled && "border-transparent"
         )}
-      </PageHeader>
+      >
+        <PageHeader title="Insights" description="See how your posts did and which pages need you." actions={<DatePicker pick={pick} pages={pages} first={data.first} onApply={apply} />}>
+          {networks.length > 1 && (
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              aria-label="Network"
+              className="mt-2"
+              value={net ?? "all"}
+              onValueChange={(v) => v && pickNetwork(v === "all" ? null : (v as InsightNetwork))}
+            >
+              <ToggleGroupItem value="all">All networks</ToggleGroupItem>
+              {networks.map((n) => (
+                <ToggleGroupItem key={n} value={n}>
+                  <NetworkIcon network={n} size={16} />
+                  {NET_NAME[n]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          )}
+        </PageHeader>
+      </div>
 
       {S.noData && (
         <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm text-muted-foreground">
           <InfoIcon aria-hidden className="size-4 shrink-0" />
-          Nothing to compare: no numbers for that range.
-          {mode !== "prev" && (
-            <Button variant="outline" size="sm" className="ml-auto" onClick={() => setParams({ cmp: null, cfrom: null })}>
+          Nothing to compare: no data for that range.
+          {pick.cmp !== "prev" && (
+            <Button variant="outline" size="sm" className="ml-auto" onClick={() => apply({ ...pick, cmp: "prev", cs: null })}>
               Compare to previous period
             </Button>
           )}
         </div>
       )}
 
-      <Kpis pages={pages} span={S} net={net} inbox={inbox} />
-
-      <NetworkCards pages={pages} networks={networks} net={net} span={S} onNetwork={(n) => pickNetwork(n)} onPage={openPage} />
+      <KpiCards pages={pages} span={S} word={word} left={left} />
 
       <OverTime
-        pages={pages}
-        net={net}
+        groups={groups}
         span={S}
         metric={metric}
-        onMetric={(m) => setParams({ metric: m === "seen" ? null : m })}
+        onMetric={(m) => setParams({ metric: m === "views" ? null : m })}
         focus={focus}
         onFocus={setFocus}
+        empty={net ? `${NET_NAME[net]} isn't sharing stats` : undefined}
       />
 
-      <InsightsTable
-        pages={pages}
-        net={net}
-        span={S}
-        tab={tab}
-        onTab={(t) => setParams({ tab: t === "pages" ? null : t })}
-        onPage={openPage}
-        onPost={openPost}
-        activePage={sheet?.type === "page" ? sheet.id : null}
-        activePost={sheet?.type === "post" ? sheet.id : null}
-      />
-
-      <InsightsSheet state={sheet} pages={all} span={S} onOpen={setSheet} />
-    </>
-  );
-}
-
-/** Saella's own counts: posts sent and replies. Counts compare only from 20 posts in the compare range ("was N"
- *  below that); "Didn't go out" always reads "was N"; a rate reads "was x%". */
-function Kpis({ pages, span: S, net, inbox }: { pages: Page[]; span: ReturnType<typeof spanOf>; net: InsightNetwork | null; inbox: ReturnType<typeof useSocial>["inbox"] }) {
-  const cur = sum(pages, S.s, S.e);
-  const cmp = S.on ? sum(pages, S.cs, S.ce) : null;
-  const netQ = net ? `&net=${net}` : "";
-  const postsNote = cmp ? (cmp.posts >= MIN_POSTS && cur.posts >= MIN_POSTS ?`${change(cur.posts, cmp.posts)} · was ${int(cmp.posts)}` : `was ${int(cmp.posts)}`) : undefined;
-  const onlyNoInbox = pages.length > 0 && pages.every((p) => !NETWORK_STATS[p.network].inbox);
-
-  // Waiting right now (not tied to the dates): the open questions in Inbox for these pages.
-  const ids = new Set(pages.map((p) => p.accountId));
-  const waiting = inbox.filter((m) => m.status === "open" && m.asks && !m.spam && ids.has(m.accountId));
-  const oldest = waiting.length ? Math.max(...waiting.map((m) => Math.floor((NOW_MS - Date.parse(m.at)) / 86_400_000))) : 0;
-
-  const rate = cur.need ? cur.rep / cur.need : null;
-  const crate = cmp && cmp.need >= MIN_POSTS ? cmp.rep / cmp.need : null;
-  const time = cur.rep ? cur.mins / cur.rep : null;
-  const ctime = cmp?.rep ? cmp.mins / cmp.rep : null;
-  const timeNote =
-    time !== null && ctime !== null ? `${change(time, ctime) === "About the same" ? "About the same" : time < ctime ? "faster" : "slower"} · was ${duration(ctime)}` : undefined;
-
-  return (
-    <KpiStrip>
-      <KpiStripItem label="Posts sent" value={int(cur.posts)} note={postsNote} detail="Each page counts once" href={`/social/posts?status=published${netQ}`} hrefLabel="See posts sent" />
-      <KpiStripItem
-        label="Didn't go out"
-        value={int(cur.failed)}
-        note={cmp ? `was ${int(cmp.failed)}` : undefined}
-        detail={`${int(cur.failed)} of ${int(cur.posts + cur.failed)} tried`}
-        action={
-          cur.failed > 0 ? (
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/social/posts?status=failed${netQ}`}>See posts</Link>
-            </Button>
-          ) : undefined
-        }
-      />
-      {onlyNoInbox ? (
-        <>
-          <KpiStripItem label="Replied" value="Not provided" muted note="TikTok replies aren't in Inbox" />
-          <KpiStripItem label="Reply time" value="Not provided" muted />
-          <KpiStripItem label="Waiting for a reply" value="Not provided" muted />
-        </>
-      ) : (
-        <>
-          <KpiStripItem
-            label="Replied"
-            value={rate === null ? undefined : pct0(rate)}
-            muted={cur.need > 0 && cur.need < MIN_POSTS}
-            note={cur.need ? `${int(cur.rep)}/${int(cur.need)}${crate !== null ? ` · was ${pct0(crate)}` : ""}` : "Nothing to reply to"}
-            detail={cur.noInbox ? "TikTok not counted: no Inbox" : undefined}
-            href="/social/inbox"
-            hrefLabel="Open Inbox"
-          />
-          <KpiStripItem label="Reply time" value={time === null ? undefined : duration(time)} note={timeNote} detail="Average time to first reply" />
-          <KpiStripItem
-            label="Waiting for a reply"
-            value={int(waiting.length)}
-            note={waiting.length ? `oldest ${oldest} day${oldest === 1 ? "" : "s"}` : undefined}
-            detail="Right now, not tied to the dates"
-            action={
-              waiting.length > 0 ? (
-                <Button size="sm" asChild>
-                  <Link href="/social/inbox">Reply</Link>
-                </Button>
-              ) : undefined
-            }
-          />
-        </>
+      {!net && (
+        <NetworkCards
+          pages={all}
+          networks={networks}
+          span={S}
+          onNetwork={(n) => {
+            pickNetwork(n);
+            document.getElementById("page-content")?.scrollTo({ top: 0 });
+          }}
+        />
       )}
-    </KpiStrip>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <TopPostsCard pages={pages} networks={networks} net={net} span={S} onPost={(x) => setSheet({ type: "post", id: x.t.id })} />
+        <TopCollectionsCard
+          rows={topCollections(pages, S, collections)}
+          span={S}
+          onOpen={(id) => setSheet({ type: "col", id })}
+          empty={pages.length && pages.every((p) => !p.stats) ? npWhy(pages[0]) : undefined}
+        />
+      </div>
+
+      {net && (
+        <InsightsTable
+          pages={pages}
+          net={net}
+          span={S}
+          tab={tab}
+          onTab={(t) => setParams({ tab: t === "pages" ? null : t })}
+          onPage={(p) => setSheet({ type: "page", id: p.accountId })}
+          onPost={(t) => setSheet({ type: "post", id: t.id })}
+          activePage={sheet?.type === "page" ? sheet.id : null}
+          activePost={sheet?.type === "post" ? sheet.id : null}
+        />
+      )}
+
+      <InsightsSheet state={sheet} data={data} all={all} pages={pages} net={net} span={S} collections={collections} onState={setSheet} />
+    </>
   );
 }

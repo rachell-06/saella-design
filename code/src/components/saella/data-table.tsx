@@ -47,6 +47,7 @@ export function DataTable<TData extends RowData>({
   onRowClick,
   activeRowId,
   countNoun = "rows",
+  rowLimit,
 }: {
   data: TData[];
   columns: DataTableColumn<TData>[];
@@ -76,6 +77,8 @@ export function DataTable<TData extends RowData>({
   activeRowId?: string | null;
   /** What the rows are, for the pager's count ("1–10 of 24 pages"). */
   countNoun?: string;
+  /** Show only the first N rows after sorting, with no pager (Insights › Posts: 5, then "Show N more"). */
+  rowLimit?: number;
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
   const [rowSelection, setRowSelection] = useState({});
@@ -99,7 +102,7 @@ export function DataTable<TData extends RowData>({
     features: dataTableFeatures,
     data,
     columns: allColumns,
-    state: { sorting, rowSelection, pagination, expanded },
+    state: { sorting, rowSelection, pagination: rowLimit !== undefined ? { pageIndex: 0, pageSize: rowLimit } : pagination, expanded },
     getRowId,
     enableRowSelection: selectable,
     onSortingChange: setSorting,
@@ -228,7 +231,7 @@ export function DataTable<TData extends RowData>({
       {/* Paging only when the list is longer than a page (50; no Rows per page). */}
       {/* With several page sizes, the shared pager (Rows per page 20 / 50 / 100), as Posts, Templates and Find
           companies (designer 2026-12-08). */}
-      {!loading && data.length > pageSizeOptions[0] && pageSizeOptions.length > 1 && (
+      {!loading && rowLimit === undefined && data.length > pageSizeOptions[0] && pageSizeOptions.length > 1 && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         {/* "1–10 of 24 pages" left of the pager, as the Posts drafts list (PATTERNS.md §9.1). */}
         <span className="text-muted-foreground tabular-nums" aria-live="polite">
@@ -247,7 +250,7 @@ export function DataTable<TData extends RowData>({
         />
         </div>
       )}
-      {!loading && data.length > pageSizeOptions[0] && pageSizeOptions.length === 1 && (
+      {!loading && rowLimit === undefined && data.length > pageSizeOptions[0] && pageSizeOptions.length === 1 && (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
           <p className="text-muted-foreground tabular-nums">
             {selectable
