@@ -268,7 +268,7 @@ export function performanceParts(found: Found = findHotel()): Part[] {
   const bounces = results.map((t) => rate(t.bounces, t.sent)!.text).join(" and ");
   const sending = results.find((t) => t.sending);
   const sendingNote = sending
-    ? ` “${sending.name}” is still sending (${sending.sending!.sent.toLocaleString("en-US")} of ${sending.sending!.recipients.toLocaleString("en-US")} so far), so its numbers will move.`
+    ? ` “${sending.name}” is still sending (${sending.sending!.sent.toLocaleString("en-US")} of ${sending.sending!.recipients.toLocaleString("en-US")} sent), so its numbers will move.`
     : "";
   const above = results.every((t) => pct(t.opens, t.delivered) >= BENCH.open && pct(t.clicks, t.delivered) >= BENCH.click);
   const which = results.length === 1 ? "its template" : results.length === 2 ? "both templates" : `all ${results.length} templates`;

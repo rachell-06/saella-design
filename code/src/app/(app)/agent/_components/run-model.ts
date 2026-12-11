@@ -491,7 +491,7 @@ const update = (s: RunState, tone: UpdateTone, time: string, text: string, more:
 function statsLine(s: RunState) {
   const x = stats(s);
   const bounced = x.bounced ? ` ${n(x.bounced)} addresses bounced, I took them off the list.` : "";
-  return `${n(x.sent)} sent. ${n(x.opened)} opened so far.${bounced}`;
+  return `${n(x.sent)} sent. ${n(x.opened)} opened.${bounced}`;
 }
 
 /** The agent's case for the next batch: the bubble above the Next card. */
@@ -511,7 +511,7 @@ function script(s: RunState): ((st: RunState) => RunState)[] {
           { ...st, step: "done" },
           "info",
           "Mon 17:00",
-          `${n(batchSize(st))} more sent, to ${nextWho(st)}. ${n(Math.round(batchSize(st) * 0.58))} opened so far. I'll tell you as soon as one replies.`
+          `${n(batchSize(st))} more sent, to ${nextWho(st)}. ${n(Math.round(batchSize(st) * 0.58))} opened. I'll tell you as soon as one replies.`
         ),
     ];
   const limit: ((st: RunState) => RunState)[] = s.deferred

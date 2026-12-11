@@ -607,7 +607,7 @@ function ScheduleCard({
             ))}
           </div>
         ) : (
-          <Progress value={share} aria-label="Sent so far" className="[&>[data-slot=progress-indicator]]:bg-primary" />
+          <Progress value={share} aria-label="Sent" className="[&>[data-slot=progress-indicator]]:bg-primary" />
         )}
       </div>
       )}

@@ -74,7 +74,7 @@ export function headOf(card: CardKind, s: RunState): Head {
   if (card === "list") return { kind: card, view: "Open list", title: "Hotels with email", object: "Hotels", result: `${n(listCounts(s.startedAt, scopeOf(s), false).total)} with email` };
   if (card === "emails") return { kind: card, view: "Open emails", title: "Email sequence", object: "Emails", result: "3-email sequence" };
   if (card === "campaign") return { kind: card, view: "Open campaign", title: CAMPAIGN_NAME, object: "Campaign", result: campaignStatus(s).status };
-  return { kind: card, view: "Open results", title: "Results so far", object: "Email 1", result: `sent to ${n(s.sent)} hotels` };
+  return { kind: card, view: "Open results", title: "Results", object: "Email 1", result: `sent to ${n(s.sent)} hotels` };
 }
 
 // ---------- the list ----------

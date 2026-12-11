@@ -284,7 +284,7 @@ export function CampaignsBoard() {
           them (designer 2026-12-01, as Overview's toolbar). Its line spans the content column, flush with the cards (designer 2026-12-01). */}
       <div
         className={cn(
-          "sticky top-0 z-20 -mt-4 -mb-1 flex flex-col gap-4 md:gap-6 border-b bg-background pt-4 pb-2 transition-colors md:-mt-4 md:-mb-4 md:pt-4",
+          "sticky top-0 z-20 -mt-4 -mb-1 flex flex-col gap-4 md:gap-6 border-b bg-background pt-4 pb-2 shadow-[-1.5rem_0_0_var(--background),1.5rem_0_0_var(--background)] transition-colors md:-mt-4 md:-mb-4 md:pt-4",
           // The line only once the list scrolls under it (usePageScrolled).
           !scrolled && "border-transparent"
         )}

@@ -327,7 +327,7 @@ function CampaignDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
   const sent = x.sent > 0;
   const fields: [string, string][] = [
     ["Status", status],
-    ["Audience", `Hotels in ${sc.short} · ${n(s.sizes.reduce((a, b) => a + b, 0) || s.edit.first)} so far`],
+    ["Audience", `Hotels in ${sc.short} · ${n(s.sizes.reduce((a, b) => a + b, 0) || s.edit.first)}`],
     ["Sender", SENDER],
     ["Send window", SEND_WINDOW],
     ["Emails", "3 steps · follow-ups go out on their own, stop when a hotel replies"],

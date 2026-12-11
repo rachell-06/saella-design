@@ -297,7 +297,7 @@ export function OverviewScreen() {
           the page padding so the content doesn't show past its edges. */}
       <div
         className={cn(
-          "sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b bg-background py-2 transition-colors",
+          "sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b bg-background py-2 shadow-[-1.5rem_0_0_var(--background),1.5rem_0_0_var(--background)] transition-colors",
           // The line only once the views scroll under it (usePageScrolled).
           !scrolled && "border-transparent"
         )}

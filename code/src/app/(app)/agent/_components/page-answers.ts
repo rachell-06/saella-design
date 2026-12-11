@@ -465,7 +465,7 @@ function report(page: PageRef, key: string): Answer {
       )
     );
   if (key === "summary") {
-    const so = x.status === "sending" ? ` It is still sending: ${b(x.sent)} of ${b(x.recipients)} out so far.` : "";
+    const so = x.status === "sending" ? ` It is still sending: ${b(x.sent)} of ${b(x.recipients)} out.` : "";
     return {
       follow: more("To look closer at this send:", "meet", "bounces"),
       say: `${b(batchTitle(x))} went to ${b(x.sent)} people and ${b(m.delivered)} got it. ${b(pct(m.opens, m.delivered)!)} opened, ${b(pct(m.clicks, m.delivered)!)} clicked and ${b(many(m.replies, "person", "people"))} replied.${so}`,
