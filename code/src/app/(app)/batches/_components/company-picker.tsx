@@ -35,7 +35,6 @@ import {
 import { BATCH_CAP } from "@/lib/mock/batches";
 import { industryLabels } from "@/lib/mock/campaigns";
 import { leadsHref } from "@/lib/mock/company-audience";
-import { creditsUsd } from "@/lib/mock/pricing";
 import { UNLOCK_COST } from "@/lib/mock/unlocks";
 import type { AudienceFilters } from "./company-audience";
 import { BODY_CELL, HEAD_CELL, HEADER, TABLE, TableFrame, usePaging } from "./table-frame";
@@ -50,10 +49,6 @@ import { BODY_CELL, HEAD_CELL, HEADER, TABLE, TableFrame, usePaging } from "./ta
 // one click never spends credits.
 
 const n = (x: number) => x.toLocaleString("en-US");
-// Locked rows read as disabled (every cell); the checkbox cell stays full strength because ticking one is how it
-// gets unlocked.
-const DIMMED = "opacity-55";
-
 const STATUS_LABEL = Object.fromEntries(STATUSES.map((s) => [s.value, s.label])) as Record<Company["status"], string>;
 // Same pill as Find companies (dot + word on the -soft tint). Candidate for components/saella.
 const STATUS_TONE: Record<Company["status"], { pill: string; dot: string }> = {
@@ -124,6 +119,7 @@ export function CompanyPicker({
     filters.isic.length +
     (filters.founded ? 1 : 0) +
     (filters.fdiOnly ? 1 : 0);
+  const hidden = (query.trim() !== "" || filterCount > 0) && selected.size > shownSelected;
   const clearFilters = () => onFilters({ countries: [], isic: [], fdiOnly: false });
   const chips: FilterChip[] = [
     ...filters.countries.map((c) => ({
@@ -245,17 +241,19 @@ export function CompanyPicker({
           status={
             <>
               {/* Selection line above the rows (PATTERNS 9.1): "12 of 36 selected", then every match across pages. */}
-              {/* Counts the rows shown only; picks hidden by a filter or search still go. */}
+              {/* Picks hidden by a search or filter still go: every pick counts, then the rows shown, "19 selected · 2
+                  shown" (designer 2026-12-16; "2 of 2 selected" read as if the other 17 were gone). */}
               <span>
-                <span className="font-medium text-foreground">{n(shownSelected)}</span>
+                <span className="font-medium text-foreground">{n(hidden ? selected.size : shownSelected)}</span>
                 {/* Locked view: "2 selected", the box above already says how many there are. */}
-                {!(onlyLocked && lockedIds.size > 0) && (
+                {!hidden && !(onlyLocked && lockedIds.size > 0) && (
                   <>
                     {" "}
                     of <span className="font-medium text-foreground">{n(all.length)}</span>
                   </>
                 )}{" "}
                 selected
+                {hidden && ` · ${n(all.length)} shown`}
                 {selected.size > BATCH_CAP && ` (first ${n(BATCH_CAP)} sent)`}
                 {status}
               </span>
@@ -325,15 +323,15 @@ export function CompanyPicker({
                         />
                       </div>
                     </TableCell>
-                    <TableCell className={cn(BODY_CELL, "max-w-72 max-[1440px]:max-w-56", masked && DIMMED)}>
+                    <TableCell className={cn(BODY_CELL, "max-w-72 max-[1440px]:max-w-56")}>
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="flex min-w-0 items-center gap-1.5">
-                          {/* Locked rows read as greyed out; the checkbox stays at full strength. */}
+                          {/* Locked: muted text and the lock, no opacity. It is what the user reads to decide on a credit (AA). */}
                           <span className={cn("truncate font-medium", masked && "text-muted-foreground")} title={c.name}>
                             {c.name}
                           </span>
                           {masked && (
-                            <Hint label={`Locked. Tick it to unlock it for ${UNLOCK_COST} credit (${creditsUsd(UNLOCK_COST)}).`}>
+                            <Hint label={`Locked. Tick it to unlock it for ${UNLOCK_COST} credit.`}>
                               <LockIcon
                                 role="img"
                                 aria-label="Locked"
@@ -346,12 +344,12 @@ export function CompanyPicker({
                         <span className="truncate text-sm text-muted-foreground">{location(c)}</span>
                       </div>
                     </TableCell>
-                    <TableCell className={cn(BODY_CELL, "max-w-56 max-[1440px]:max-w-40", masked && DIMMED)}>
+                    <TableCell className={cn(BODY_CELL, "max-w-56 max-[1440px]:max-w-40")}>
                       <span className={cn("block truncate", masked && "text-muted-foreground")} title={isicLabel(c.isic)}>
                         {isicLabel(c.isic)}
                       </span>
                     </TableCell>
-                    <TableCell className={cn(BODY_CELL, "max-w-72 max-[1440px]:max-w-52", masked && DIMMED)}>
+                    <TableCell className={cn(BODY_CELL, "max-w-72 max-[1440px]:max-w-52")}>
                       {masked ? (
                         // The lock sits by the name; here only the masked address.
                         <span className="block truncate text-muted-foreground">{maskEmail(c.email ?? "")}</span>
@@ -361,7 +359,7 @@ export function CompanyPicker({
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className={cn(BODY_CELL, masked && DIMMED)}>
+                    <TableCell className={BODY_CELL}>
                       <Badge variant="outline" className={cn("gap-1.5 px-2", STATUS_TONE[c.status].pill)}>
                         <span aria-hidden className={cn("size-1.5 rounded-full", STATUS_TONE[c.status].dot)} />
                         {STATUS_LABEL[c.status]}

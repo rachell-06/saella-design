@@ -2,6 +2,7 @@ import { workspaceParts } from "@/lib/time";
 import { TODAY, sampleCampaigns } from "@/lib/mock/campaigns";
 import { type Batch, type Sender, batches, members, senders } from "@/lib/mock/workspace";
 import type { Contact } from "@/lib/mock/contacts";
+import type { EditedContent } from "@/lib/mock/template-store";
 
 // Sending + reports data. The shared `batches` mock carries status and counts; everything a report
 // needs on top (engagement, links, domains, recipients) is defined or derived here, deterministically so
@@ -46,25 +47,13 @@ export const LOW_SAMPLE = 20;
 /** Workspace auto-pause level (BR-RULE-EC-18): 10% bounces over 7 days with ≥ 200 sends. */
 export const PAUSE_BOUNCE = 0.1;
 
-import { CURRENT_USER_ID } from "@/lib/mock/constants";
+import { CURRENT_USER_ID, NOW } from "@/lib/mock/constants";
 export { CURRENT_USER_ID };
 
 /** The seed campaign a seed template starts in: only for building the seed batches below. Screens look templates up
  *  with findTemplate in lib/mock/templates.ts, which has this session's changes (moves, deletes, status). */
 const seedCampaignOf = (templateId: string) => sampleCampaigns.find((c) => c.templates.some((t) => t.id === templateId))?.id;
 
-// Subject lines are not in the shared template mock.
-export const SUBJECTS: Record<string, string> = {
-  t1: "Ceramics for {{company_name}}: our 2026 hotel catalog",
-  t2: "Did the catalog reach you, {{recipient_first_name}}?",
-  t3: "Holiday pricing for your 2027 orders",
-  t4: "Great meeting you in Bangkok",
-  t5: "The samples you asked for at the fair",
-  t6: "Time to plan your Q4 reorder",
-  t7: "New tile range: the lookbook",
-  t8: "New tile range: poster edition",
-  t9: "A first look at our spring catalog",
-};
 
 export const senderById = (id: string) => senders.find((s) => s.id === id);
 export const memberById = (id: string) => members.find((m) => m.id === id);
@@ -97,6 +86,14 @@ export type ReportBatch = Batch & {
   /** Who pressed Send (BR-RULE-EC-44: the report shows operator and send-as). */
   operatorId: string;
   metrics?: BatchMetrics;
+  /** The email as it went out, kept at send time: editing the template later doesn't change this report (sentEmail). */
+  email?: EditedContent;
+  /** When a draft was saved, so its code carries the same time as Review showed. */
+  createdAt?: string;
+  /** A Resend: exactly who it goes to. */
+  resentTo?: Pick<RecipientRow, "name" | "company" | "email" | "domain">[];
+  /** Who an agent job sent it to, so the report names the same companies as the chat. */
+  sentTo?: Pick<RecipientRow, "name" | "company" | "email" | "domain">[];
 };
 
 const m = (p: Partial<BatchMetrics> & Pick<BatchMetrics, "delivered" | "opens" | "clicks" | "bounces">): BatchMetrics => ({
@@ -237,19 +234,36 @@ const sharedBatches: ReportBatch[] = batches.map((b) => ({
 
 // Batches created in this browser session by the wizard. Module state survives client navigation, which is
 // all the mock needs; a reload forgets them (the report then says the batch is not found).
-const created: ReportBatch[] = [];
+const NONE: readonly ReportBatch[] = [];
+let created = NONE;
+const listeners = new Set<() => void>();
+function setCreated(next: readonly ReportBatch[]) {
+  created = next;
+  listeners.forEach((l) => l());
+}
+/** For useSyncExternalStore: a screen that lists batches while one is added on it (Resend). */
+export const subscribeBatches = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+export const createdBatches = () => created;
+export const initialCreatedBatches = () => NONE;
 
 export function addCreatedBatch(b: ReportBatch) {
-  created.unshift(b);
+  setCreated([b, ...created]);
 }
 
+/** Also takes a sample batch (the seeded draft, continued): its changed version then stands in for it. */
 export function updateCreatedBatch(id: string, patch: Partial<ReportBatch>) {
-  const i = created.findIndex((b) => b.id === id);
-  if (i >= 0) created[i] = { ...created[i], ...patch };
+  if (created.some((b) => b.id === id)) return setCreated(created.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  const sample = sharedBatches.find((b) => b.id === id);
+  if (sample) setCreated([{ ...sample, ...patch }, ...created]);
 }
 
-export function allBatches(): ReportBatch[] {
-  return [...created, ...sharedBatches, ...historyBatches];
+export const isCreatedBatch = (id: string) => created.some((b) => b.id === id);
+
+export function allBatches(own: readonly ReportBatch[] = created): ReportBatch[] {
+  return [...own, ...sharedBatches.filter((b) => !own.some((c) => c.id === b.id)), ...historyBatches];
 }
 
 export function getBatch(id: string): ReportBatch | undefined {
@@ -257,8 +271,8 @@ export function getBatch(id: string): ReportBatch | undefined {
 }
 
 /** Live app fallback label: #MMDD-HHmm of the send (or creation) time, UTC. */
-export function batchCode(b: Pick<Batch, "sentAt" | "scheduledFor" | "createdOn">) {
-  const iso = b.sentAt ?? b.scheduledFor ?? `${b.createdOn}T00:00:00Z`;
+export function batchCode(b: Pick<ReportBatch, "sentAt" | "scheduledFor" | "createdOn" | "createdAt">) {
+  const iso = b.sentAt ?? b.scheduledFor ?? b.createdAt ?? `${b.createdOn}T00:00:00Z`;
   const d = new Date(iso);
   const p = (n: number) => String(n).padStart(2, "0");
   const t = workspaceParts(d);
@@ -494,6 +508,9 @@ export function recipientRows(b: ReportBatch): RecipientRow[] {
   const gcd = (a: number, c: number): number => (c === 0 ? a : gcd(c, a % c));
   while (sent > 1 && gcd(step, sent) !== 1) step += 2;
   const base = new Date(b.sentAt ?? `${b.createdOn}T02:00:00Z`).getTime();
+  // Nothing happens after now: a recent send's events are squeezed into the time since it went out.
+  const elapsed = Math.max(0, (Date.parse(NOW) - base) / 60_000);
+  const perEmail = Math.min(1, elapsed / Math.max(1, sent));
   const rows: RecipientRow[] = [];
   for (let i = 0; i < n; i++) {
     const r = rng(i * 31 + b.id.length * 7 + b.id.charCodeAt(b.id.length - 1));
@@ -525,13 +542,10 @@ export function recipientRows(b: ReportBatch): RecipientRow[] {
               : opened
                 ? "opened"
                 : "delivered";
-    const minutes = Math.round(5 + r() * 60 * 30);
+    const minutes = Math.floor(Math.min(5, elapsed) + r() * Math.min(60 * 30, Math.max(0, elapsed - 5)));
     rows.push({
       id: `${b.id}-r${i}`,
-      name: `${first} ${last}`,
-      company: company.name,
-      email,
-      domain,
+      ...(b.resentTo?.[i] ?? b.sentTo?.[i] ?? { name: `${first} ${last}`, company: company.name, email, domain }),
       status,
       delivered,
       opened,
@@ -541,7 +555,7 @@ export function recipientRows(b: ReportBatch): RecipientRow[] {
       complained,
       opens: opened ? 1 + Math.floor(r() * 3) : 0,
       clicks: clicked ? 1 + Math.floor(r() * 2) : 0,
-      lastActivity: isSent ? new Date(base + (opened ? minutes : i) * 60_000).toISOString() : undefined,
+      lastActivity: isSent ? new Date(base + (opened ? minutes : Math.floor(i * perEmail)) * 60_000).toISOString() : undefined,
     });
   }
   return rows;
@@ -566,16 +580,15 @@ export function domainStats(rows: RecipientRow[]): DomainStat[] {
   return [...map.values()].sort((a, b) => b.sends - a.sends);
 }
 
-/** 24-hour snapshot (AC-EC-O-03): opens and clicks per hour after the send, decaying from the first hours. */
+/** 24-hour snapshot (AC-EC-O-03): opens and clicks per hour after the send, decaying from the first hours. Hours still
+ *  to come have no value (null), so a batch sent this morning stops at now. */
 export function hourlySnapshot(b: ReportBatch) {
   const met = b.metrics;
-  const weights = Array.from({ length: 24 }, (_, h) => Math.exp(-h / 3.5) * (h === 0 ? 0.7 : 1));
+  const past = b.sentAt ? Math.max(1, Math.floor((Date.parse(NOW) - Date.parse(b.sentAt)) / 3_600_000) + 1) : 24;
+  const weights = Array.from({ length: 24 }, (_, h) => (h < past ? Math.exp(-h / 3.5) * (h === 0 ? 0.7 : 1) : 0));
   const total = weights.reduce((a, w) => a + w, 0);
-  return weights.map((w, h) => ({
-    hour: `${h}h`,
-    opens: met ? Math.round(((met.opens * 0.9) * w) / total) : 0,
-    clicks: met ? Math.round(((met.clicks * 0.9) * w) / total) : 0,
-  }));
+  const at = (x: number | undefined, w: number, h: number) => (h < past ? Math.round(((x ?? 0) * 0.9 * w) / total) : null);
+  return weights.map((w, h) => ({ hour: `${h}h`, opens: at(met?.opens, w, h), clicks: at(met?.clicks, w, h) }));
 }
 
 export { TODAY };

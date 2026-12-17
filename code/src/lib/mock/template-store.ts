@@ -1,4 +1,4 @@
-import type { Campaign, Template } from "@/lib/mock/campaigns";
+import { type Campaign, type Template, sampleCampaigns } from "@/lib/mock/campaigns";
 import type { TemplateDetails } from "@/lib/mock/templates";
 import { members } from "@/lib/mock/workspace";
 
@@ -131,7 +131,11 @@ export const templateActions = {
    * moves to, when the editor changed it.
    */
   update(id: string, fields: Pick<Template, "name" | "status">, content: EditedContent, actor: string, move?: { id: string; name: string }) {
-    const prev = state.patch[id]?.status;
+    // The status it has now: changed this session, else the copy's or the sample's own.
+    const prev =
+      state.patch[id]?.status ??
+      state.copies.find((c) => c.template.id === id)?.template.status ??
+      sampleCampaigns.flatMap((c) => c.templates).find((t) => t.id === id)?.status;
     const s = {
       ...state,
       patch: { ...state.patch, [id]: { ...state.patch[id], ...fields } },

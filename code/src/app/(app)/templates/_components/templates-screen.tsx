@@ -47,13 +47,21 @@ import {
 } from "@/lib/mock/templates";
 import { NewTemplateDialog } from "@/components/features/new-template-dialog";
 import { AutomateDialog } from "@/components/features/automation-panel";
-import { EditIconButton, SendButton, TemplateMenu, TemplateNameCell, useRowOpen } from "@/components/features/template-menu";
+import {
+  EditIconButton,
+  SendButton,
+  TemplateMenu,
+  TemplateNameCell,
+  TemplateOwnerCell,
+  useRowOpen,
+} from "@/components/features/template-menu";
 import { useTemplateStore } from "@/lib/mock/use-template-store";
 
 // All templates across campaigns, one flat table built like the live list (Repo EmailTemplatesList.tsx and
 // app/dashboard/email/templates/page.tsx, same on master and development):
-// - columns in the live order: Template (name + a Letter / Design chip; live shows no type), Campaign, Status,
-//   Delivered, Open, Click, Bounce, Last sent, actions. Live "Delivered / total" is the Delivery rate "98.2% (1,218)"
+// - columns in the live order: Template (name + a Letter / Design chip; live shows no type), Campaign, Owner (PRD
+//   Master: "the template list shows the owner and your access"; TemplateOwnerCell), Status, Delivered, Open, Click,
+//   Bounce, Last sent, actions. Live "Delivered / total" is the Delivery rate "98.2% (1,218)"
 //   with "of 1,240 sent" in its tooltip (PATTERNS.md §9.7: rates are RateCell, no separate count column; Delivery
 //   keeps its threshold);
 // - order: last edited first (live: updated_at desc), no column sorting (live has none);
@@ -62,18 +70,17 @@ import { useTemplateStore } from "@/lib/mock/use-template-store";
 //   up its template (follow-ups themselves are not listed);
 // - paging 20 per page, hidden on a single page (live pagination pageSize 20, hideOnSinglePage);
 // - row actions as live, condensed: Edit and Send on the row (live order), Automate (active templates) / Share /
-//   View log / Transfer / Delete (+ Copy) in ⋯; disabled with the reason when the viewer may not
+//   View log / Transfer / Delete (+ Copy) in ⋯; disabled with the reason when the viewer may not, never hidden
 //   (template-permissions.ts). The same cells and buttons as the Campaigns cards;
 // - a click anywhere on a row opens the template (PATTERNS 9.1).
-// Name only (live shows the subject): the subject appears when the search matched it; owner and access (PRD Master)
-// are in the name's tooltip (TemplateNameCell). Follow-ups are not on the list (PATTERNS 9.6): they show on the
+// Name only (live shows the subject): the subject appears when the search matched it. Follow-ups are not on the list (PATTERNS 9.6): they show on the
 // template's own page (Automation card).
 // Preview states: ?state=loading | error | empty | paused | locked | member (Linh as a plain member, not admin)
 // | many (the 60 fictional campaigns of /campaigns?state=many, ~150 templates; their rows open no detail page).
 
 /** Rows per page (as the Leads tables had them, designer 2026-12-01); 20 first, as the live app. */
 const PAGE_SIZES = [20, 50, 100];
-const COLS = 9;
+const COLS = 10;
 const divider = "border-r border-border/50 last:border-r-0";
 
 type Row = TemplateRow & { subject: string; updatedAt: string };
@@ -213,10 +220,15 @@ export function TemplatesScreen() {
         title="Templates"
         description="Every email you've written and how each one performs."
         actions={
-          <Button size="sm" onClick={() => setCreating(true)} disabled={allCampaigns.length === 0}>
-            <PlusIcon data-icon="inline-start" />
-            New template
-          </Button>
+          // Never greyed without a reason (PATTERNS 9.12): a template needs a campaign to live in.
+          <Hint label={allCampaigns.length === 0 ? "Create a campaign first" : undefined}>
+            <span tabIndex={allCampaigns.length === 0 ? 0 : undefined}>
+              <Button size="sm" onClick={() => setCreating(true)} disabled={allCampaigns.length === 0}>
+                <PlusIcon data-icon="inline-start" />
+                New template
+              </Button>
+            </span>
+          </Hint>
         }
       />
 
@@ -277,13 +289,23 @@ export function TemplatesScreen() {
             </EmptyMedia>
             <EmptyTitle>No templates yet</EmptyTitle>
             <EmptyDescription>
-              Templates live inside campaigns. Create a campaign first, then add a template to it.
+              {allCampaigns.length === 0
+                ? "Templates live inside campaigns. Create a campaign first."
+                : "Write your first email for a campaign."}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button asChild>
-              <Link href="/campaigns">Go to Campaigns</Link>
-            </Button>
+            {/* The header's New template is the page's orange button once a campaign exists. */}
+            {allCampaigns.length === 0 ? (
+              <Button asChild>
+                <Link href="/campaigns">Go to Campaigns</Link>
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={() => setCreating(true)}>
+                <PlusIcon data-icon="inline-start" />
+                New template
+              </Button>
+            )}
           </EmptyContent>
         </Empty>
       ) : (
@@ -349,21 +371,23 @@ export function TemplatesScreen() {
 
           {/* overflow-clip (not hidden) rounds the corners. Below its minimum width (the name must stay readable at 1280)
               the table scrolls sideways inside this card (its table-container), never the page. */}
-          <div className="overflow-clip rounded-card border">
+          <div className="@container overflow-clip rounded-card border">
             <Table
               aria-label="Templates"
               aria-busy={loading || undefined}
-              className="min-[1441px]:min-w-279 table-fixed [&_[data-slot=rate-value]]:flex-wrap [&_[data-slot=rate-value]]:gap-y-0 border-separate border-spacing-0 [&_th]:border-b [&_td]:border-b [&_tbody_tr:last-child_td]:border-b-0 [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:px-3 [&_th:first-child]:px-3 min-[1600px]:[&_td]:px-3 min-[1600px]:[&_th]:px-3"
+              className="@max-[50rem]:min-w-264 min-[1441px]:min-w-307 table-fixed [&_[data-slot=rate-value]]:flex-wrap [&_[data-slot=rate-value]]:gap-y-0 border-separate border-spacing-0 [&_th]:border-b [&_td]:border-b [&_tbody_tr:last-child_td]:border-b-0 [&_td]:px-2 [&_th]:px-2 [&_td:first-child]:px-3 [&_th:first-child]:px-3 min-[1600px]:[&_td]:px-3 min-[1600px]:[&_th]:px-3"
             >
               {/* Widths. Numbers at content width, padded px-2 (Template px-3); Template takes the rest, never less than ~13rem
-                  (min-w-279 on the table: below that it scrolls in its card, ~1366px viewport) and wraps to two lines before it
-                  truncates; Campaign (w-48) fits the usual names whole above 1440. From a 1600px viewport: px-3 everywhere,
-                  Template fixed to its longest name, Campaign wide enough for whole names. */}
+                  (min-w-307 on the table above 1440: below that it scrolls in its card; in a card under
+                  50rem, e.g. with the agent dock open, min-w-264 keeps Template from collapsing to nothing) and wraps to two lines before it
+                  truncates; Campaign (w-48) fits the usual names whole above 1440; Owner fits a name and "View only". From a 1600px
+                  viewport: px-3 everywhere, Template fixed to its longest name, Campaign wide enough for whole names. */}
               <colgroup>
                 {/* Up to and including 1440 (laptops) the table fits its card with no sideways scroll: narrower columns, Campaign
                     on up to two lines, a rate's count may wrap under it. */}
                 <col className="min-[1600px]:w-80" />
                 <col className="w-36 min-[1441px]:w-48 min-[1600px]:w-52" />
+                <col className="w-28 min-[1600px]:w-32" />
                 <col className="w-22 min-[1441px]:w-24 min-[1600px]:w-26" />
                 <col className="w-22 min-[1441px]:w-30 min-[1600px]:w-auto" />
                 <col className="w-22 min-[1441px]:w-28 min-[1600px]:w-auto" />
@@ -378,6 +402,7 @@ export function TemplatesScreen() {
                 <TableRow>
                   <TableHead className={divider}>Template</TableHead>
                   <TableHead className={divider}>Campaign</TableHead>
+                  <TableHead className={divider}>Owner</TableHead>
                   <TableHead className={divider}>Status</TableHead>
                   <TableHead className={divider}>Delivery</TableHead>
                   <TableHead className={divider}>Open</TableHead>
@@ -423,7 +448,7 @@ export function TemplatesScreen() {
                     return (
                       <TableRow key={t.id} className="group/row cursor-pointer" onClick={rowOpen(`/templates/${t.id}`)}>
                         <TableCell className={cn(divider, "whitespace-normal")}>
-                          <TemplateNameCell template={t} viewer={viewer} query={q} />
+                          <TemplateNameCell template={t} query={q} />
                         </TableCell>
                         <TableCell className={divider}>
                           {/* Name only, as live (schedule and campaign state are on the detail page). */}
@@ -433,6 +458,9 @@ export function TemplatesScreen() {
                           >
                             {t.campaignName}
                           </span>
+                        </TableCell>
+                        <TableCell className={divider}>
+                          <TemplateOwnerCell template={t} viewer={viewer} />
                         </TableCell>
                         <TableCell className={divider}>
                           <StatusBadge status={t.status === "active" ? "template-active" : "template-inactive"} />
@@ -483,7 +511,9 @@ export function TemplatesScreen() {
                     {visible.length.toLocaleString("en-US")} {visible.length === 1 ? "template" : "templates"}
                   </span>
                 </div>
-                {/* shadcn's data-table pagination (designer 2026-12-01), as the Leads tables. */}
+                {/* shadcn's data-table pagination (designer 2026-12-01), as the Leads tables. Not when everything fits on
+                    the smallest page: no "Page 1 of 1" (DESIGN §2, critique 2026-12-15). */}
+                {visible.length > PAGE_SIZES[0] && (
                 <TablePager
                   id="templates-page-size"
                   label="Template pages"
@@ -497,6 +527,7 @@ export function TemplatesScreen() {
                     setPage(0);
                   }}
                 />
+                )}
               </footer>
             )}
           </div>

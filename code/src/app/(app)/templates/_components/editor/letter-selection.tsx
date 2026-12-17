@@ -29,7 +29,7 @@ import { cn } from "@/lib/utils";
 
 const TAG = /\{\{\s*[a-zA-Z0-9_]+\s*\}\}/g;
 /** The marked words. The email canvas keeps the light palette in dark mode, so its soft accent, not --peach. */
-const MARK = "box-decoration-clone rounded-[3px] bg-primary-soft";
+const MARK = "box-decoration-clone rounded-sm bg-primary-soft";
 const CARET = "ml-0.5 inline-block h-[1.05em] w-0.5 rounded-full bg-foreground align-text-bottom";
 
 const REWRITE_KEY = new PluginKey<DecorationSet>("selectionRewrite");

@@ -32,7 +32,8 @@ import { contactsHref } from "@/lib/mock/contacts";
 import { WORKSPACE_TZ_LABEL } from "@/lib/time";
 import { METRIC_COLOR } from "@/lib/metric-colors";
 import { Hint } from "@/components/saella/hint";
-import { detailsFor, findTemplate } from "@/lib/mock/templates";
+import { CAMPAIGN_ARCHIVED, campaignOffReason } from "@/components/features/activation";
+import { SAMPLE_VALUES, findTemplate, sentEmail } from "@/lib/mock/templates";
 import { EmailBody, TagText } from "@/components/features/email-body";
 import { PageHeader } from "@/components/layout/page-header";
 import { KpiStrip, KpiStripItem } from "@/components/saella/kpi-strip";
@@ -66,14 +67,15 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import {
   type ReportBatch,
   SEND_PER_HOUR,
-  SUBJECTS,
   allBatches,
   batchCode,
   batchTitle,
   getBatch,
   hourlySnapshot,
+  isCreatedBatch,
   linkStats,
   memberById,
+  recipientRows,
   senderById,
   updateCreatedBatch,
 } from "@/lib/mock/batches";
@@ -114,7 +116,7 @@ export function ReportScreen({ id }: { id: string }) {
   });
 
   // A batch created in this session "sends" in the background: the worker drips recipients out.
-  const live = batch?.status === "sending" && batch.id.startsWith("n");
+  const live = batch?.status === "sending" && isCreatedBatch(batch.id);
   useEffect(() => {
     if (!live) return;
     const timer = window.setInterval(() => {
@@ -195,6 +197,9 @@ export function ReportScreen({ id }: { id: string }) {
   const draft = batch.status === "draft";
   // Nothing went out yet (draft) or ever (failed): the people fields say who it is from and to, not who it was sent to.
   const unsent = draft || batch.sent === 0;
+  // A draft of an ended or archived campaign, or of a deleted template, can't go out: it says so and has no Continue.
+  const offReason = draft ? (tpl ? campaignOffReason(batch.templateId) : "Its template was deleted") : undefined;
+  const subject = sentEmail(batch).subject || "–";
   const fileBase = `batch-${batchCode(batch).slice(1)}`;
   // Batches only send now (decisions.md "Gửi batch": Save draft + Send now); timing lives on schedules.
   // The time is one of the facts in the strip (designer 2026-12-07: it sat alone under the title, the rest in the cards).
@@ -225,9 +230,8 @@ export function ReportScreen({ id }: { id: string }) {
                 Export report
               </Button>
             )}
-            {/* A draft's one next step, the page's solid button. Back to Review with the picks saved on the draft; a draft
-without them (seed data, or after a reload) starts at Recipients. */}
-            {draft && (
+            {/* A draft's one next step, the page's solid button. Back to Review with the picks saved on the draft. */}
+            {draft && !offReason && (
               <Button size="sm" asChild>
                 <Link href={`/batches/new?template=${encodeURIComponent(batch.templateId)}&draft=${encodeURIComponent(batch.id)}`}>
                   Continue
@@ -249,8 +253,8 @@ without them (seed data, or after a reload) starts at Recipients. */}
       <dl className="grid grid-cols-[repeat(7,minmax(0,max-content))] divide-x divide-border rounded-card border bg-card px-4 py-3 text-sm">
         <Meta label={when.label} value={when.value} />
         <Meta label="Template" value={tpl?.template.name ?? "Deleted template"} href={tpl ? `/templates/${tpl.template.id}` : undefined} />
-        <Meta label="Subject" value={SUBJECTS[batch.templateId] ?? "–"}>
-          <SubjectText subject={SUBJECTS[batch.templateId] ?? "–"} />
+        <Meta label="Subject" value={subject}>
+          <SubjectText subject={subject} />
         </Meta>
         <Meta label={unsent ? "From" : "Sent as"} value={sender ? `${sender.name} <${sender.email}>` : "–"} />
         <Meta label={draft ? "Created by" : "Sent by"} value={operator?.name ?? "–"} />
@@ -278,7 +282,7 @@ without them (seed data, or after a reload) starts at Recipients. */}
       <div className="flex flex-col gap-6">
         {/* No tabs without results (draft, failed, nothing delivered yet): every tab would show the same empty state. */}
         {!hasResults ? (
-          <NoResults batch={batch} />
+          <NoResults batch={batch} offReason={offReason} />
         ) : (
           // Each view is its tab's panel, so a tab's aria-controls points at a real region.
           <Tabs value={tab} onValueChange={setTab} className="gap-6">
@@ -386,7 +390,9 @@ function StatusPanel({ batch }: { batch: ReportBatch }) {
       <Alert variant="destructive">
         <CircleAlertIcon />
         <AlertTitle>This batch didn&apos;t send</AlertTitle>
-        <AlertDescription>{batch.reason ?? "Something went wrong before the first email went out."} Nobody received it.</AlertDescription>
+        <AlertDescription>
+          {(batch.reason ?? "Something went wrong before the first email went out").replace(/\.?$/, ".")} Nobody received it.
+        </AlertDescription>
         <AlertAction>
           <Button variant="outline" size="sm" asChild>
             <Link href={`/batches/new?template=${batch.templateId}`}>Send again</Link>
@@ -399,10 +405,15 @@ function StatusPanel({ batch }: { batch: ReportBatch }) {
 }
 
 // Continue for a draft is the header's solid button, so the empty state only explains.
-function NoResults({ batch }: { batch: ReportBatch }) {
+function NoResults({ batch, offReason }: { batch: ReportBatch; offReason?: string }) {
   const copy =
     batch.status === "draft"
-      ? { title: "This batch is a draft", body: "Continue to review and send it." }
+      ? offReason
+        ? {
+            title: "This draft can't be sent",
+            body: `${offReason}.${offReason === CAMPAIGN_ARCHIVED ? " Unarchive it on Campaigns to continue." : ""}`,
+          }
+        : { title: "This batch is a draft", body: "Continue to review and send it." }
       : batch.status === "failed"
         ? { title: "No results", body: "Nothing was sent, so there is nothing to report." }
         : { title: "No results yet", body: "The first emails are on their way. This page updates as they're delivered." };
@@ -441,7 +452,13 @@ function OverviewTab({
   const hourly = useMemo(() => hourlySnapshot(batch), [batch]);
   const ctor = rate(met.clicks, met.opens);
   const complaint = rate(met.complaints, met.delivered);
-  const lastOpened = batch.sentAt ? new Date(new Date(batch.sentAt).getTime() + 26 * 3_600_000).toISOString() : undefined;
+  // The latest open and click in the Recipients tab, so both tabs agree.
+  const [lastOpened, lastClicked] = useMemo(() => {
+    const rows = recipientRows(batch);
+    const latest = (on: "opened" | "clicked") =>
+      rows.reduce<string | undefined>((x, r) => (r[on] && r.lastActivity && r.lastActivity > (x ?? "") ? r.lastActivity : x), undefined);
+    return [latest("opened"), latest("clicked")];
+  }, [batch]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -573,8 +590,8 @@ function OverviewTab({
           <Detail label="Total clicks" value={n(met.totalClicks)} />
           <Detail label="Clicks per unique open" value={ctor?.text ?? "–"} />
           <Detail label="Forwarded" value={n(met.forwarded)} />
-          <Detail label="Last opened" value={met.opens && lastOpened ? formatDateTime(lastOpened) : "–"} />
-          <Detail label="Last clicked" value={met.clicks && lastOpened ? formatDateTime(lastOpened) : "–"} />
+          <Detail label="Last opened" value={lastOpened ? formatDateTime(lastOpened) : "–"} />
+          <Detail label="Last clicked" value={lastClicked ? formatDateTime(lastClicked) : "–"} />
           <Detail label="Spam complaints" value={`${n(met.complaints)}${complaint && met.complaints ? ` (${complaint.text})` : ""}`} />
         </dl>
       </section>
@@ -582,12 +599,14 @@ function OverviewTab({
   );
 }
 
-// The email as sent (AC-EC-O-03, B-07 snapshot; live app preview beside Top links). Merge tags stay as chips:
-// each recipient got their own values.
+// The email as sent (AC-EC-O-03, B-07 snapshot; live app preview beside Top links). Merge tags filled with the sample
+// recipient, as the template preview does; From is the batch's own sender.
 function SentEmailDialog({ batch }: { batch: ReportBatch }) {
-  const details = detailsFor(batch.templateId);
-  const subject = SUBJECTS[batch.templateId] ?? details.subject;
+  const details = sentEmail(batch);
+  // A draft or a scheduled batch hasn't gone out yet.
+  const went = batch.sent > 0 || batch.status === "sending";
   const sender = senderById(batch.senderId);
+  const values = { ...SAMPLE_VALUES, ...(sender ? { sender_name: sender.name, sender_email: sender.email } : {}) };
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -598,19 +617,21 @@ function SentEmailDialog({ batch }: { batch: ReportBatch }) {
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Email as sent</DialogTitle>
-          <DialogDescription>Merge tags were filled in for each recipient.</DialogDescription>
+          <DialogTitle>{went ? "Email as sent" : "Email"}</DialogTitle>
+          <DialogDescription>
+            As {SAMPLE_VALUES.recipient_name} at {SAMPLE_VALUES.company_name} {went ? "got" : "will see"} it
+          </DialogDescription>
         </DialogHeader>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">From</dt>
           <dd className="truncate">{sender ? `${sender.name} <${sender.email}>` : "–"}</dd>
           <dt className="text-muted-foreground">Subject</dt>
           <dd className="font-medium">
-            <TagText text={subject} mode="edit" />
+            <TagText text={details.subject} mode="preview" values={values} />
           </dd>
         </dl>
         <div className="email-canvas max-h-112 overflow-y-auto rounded-lg border p-6">
-          <EmailBody blocks={details.blocks} html={details.html} kind={details.kind} mode="edit" />
+          <EmailBody blocks={details.blocks} html={details.html} kind={details.kind} mode="preview" values={values} />
         </div>
       </DialogContent>
     </Dialog>

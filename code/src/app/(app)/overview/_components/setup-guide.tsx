@@ -140,7 +140,7 @@ export function SetupStepsDialog({
           <div role="group" aria-labelledby="setup-optional" className="flex flex-col gap-3">
             <p id="setup-optional" className="flex items-center gap-2 font-heading text-base font-medium">
               Social posting
-              <Badge variant="brand" className="h-4.5 px-1.5 text-[11px]">
+              <Badge variant="brand">
                 New
               </Badge>
             </p>

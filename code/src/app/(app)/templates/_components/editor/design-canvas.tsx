@@ -411,6 +411,16 @@ export function DesignCanvas({
     setAnnounce(`${BLOCK_LABEL[blocks[from].type]} moved to position ${to + 1} of ${blocks.length}`);
   }
 
+  /** Deletes the selected block; focus goes to the one selected next (the next, else the previous), else Add block. A
+   *  text block takes the caret by itself once its field is there. */
+  function deleteAt(i: number) {
+    const at = i < blocks.length - 1 ? i : i - 1;
+    onDelete();
+    window.setTimeout(() => {
+      if (document.activeElement === document.body) (blockEls.current[at] ?? document.getElementById("ed-add-block"))?.focus();
+    }, 50);
+  }
+
   // Drag to reorder, from the handle only (never from text being edited). Pointer events, no library.
   const blockEls = useRef<(HTMLDivElement | null)[]>([]);
   const [drag, setDrag] = useState<{ from: number; startY: number; dy: number; gap: number } | null>(null);
@@ -578,7 +588,7 @@ export function DesignCanvas({
                       </Button>
                     </Hint>
                     <Hint label="Delete">
-                      <Button variant="ghost" size="icon-xs" aria-label="Delete block" onClick={onDelete} className="text-destructive hover:text-destructive">
+                      <Button variant="ghost" size="icon-xs" aria-label="Delete block" onClick={() => deleteAt(i)} className="text-destructive hover:text-destructive">
                         <Trash2Icon />
                       </Button>
                     </Hint>
@@ -606,7 +616,7 @@ export function DesignCanvas({
         <p className="py-10 text-center text-muted-foreground">Add a block with the toolbar, or ask Write with Saella for a first draft.</p>
       )}
       {/* The unsubscribe footer Saella appends (as EmailBody shows it). */}
-      <p className="mt-4 border-t pt-3 text-center text-xs text-subtle-foreground">
+      <p className="mt-4 border-t pt-3 text-center text-xs text-muted-foreground">
         You received this email from Northwind Ceramics. <span className="underline">Unsubscribe</span> · added automatically
       </p>
     </div>

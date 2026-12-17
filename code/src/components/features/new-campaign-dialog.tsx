@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import { ArrowLeftIcon, ArrowRightIcon, PaletteIcon, PenLineIcon } from "lucide-react";
 import { DesignGallery, designStartName } from "@/components/features/design-gallery";
 import { MultiSelect } from "@/components/saella/multi-select";
 import { DateRangePicker } from "@/components/saella/date-picker";
 import { TreeSelect } from "@/components/saella/tree-select";
+import { UnsavedDialog } from "@/components/saella/unsaved-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,6 +34,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { INDUSTRY_TREE, MARKETS, TODAY, type Campaign, industryLabels } from "@/lib/mock/campaigns";
 import { type DesignStart, type TemplateKind } from "@/lib/mock/templates";
+import { useFocusReturn } from "@/lib/use-focus-return";
 
 // Create-campaign form, fields and copy from the live app (EmailCampaignBoard modal) and PRD-02 AC-EC-C-01. Only the
 // name is required (live POST: "name is required"; trimmed; names may repeat, as in the live app). Description is
@@ -60,6 +62,7 @@ export function NewCampaignDialog({
   onOpenChange,
   onCreate,
   offerStarter = true,
+  focusFallback,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -67,7 +70,15 @@ export function NewCampaignDialog({
   onCreate: (campaign: Omit<Campaign, "id" | "templates">, starter?: CampaignStarter) => void;
   /** false where a template is already being made (New template's "+ New campaign"). */
   offerStarter?: boolean;
+  /** Where focus goes on closing when what opened it is gone (a menu option). */
+  focusFallback?: () => HTMLElement | null;
 }) {
+  const focus = useFocusReturn(focusFallback);
+  // Created once per opening: the second click of a double click lands while the dialog is still closing.
+  const done = useRef(false);
+  useEffect(() => {
+    if (open) done.current = false;
+  }, [open]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [countries, setCountries] = useState<string[]>([]);
@@ -78,6 +89,10 @@ export function NewCampaignDialog({
   const [start, setStart] = useState<DesignStart | undefined>();
   const [step, setStep] = useState<"form" | "gallery">("form");
   const [showError, setShowError] = useState(false);
+  // Closing (Esc, outside, Cancel) asks first once the form holds something; an empty one just closes (designer
+  // 2026-12-16).
+  const [asking, setAsking] = useState(false);
+  const filled = Boolean(name.trim() || description.trim() || countries.length || industries.length || period?.from);
   // Design picked but no design chosen yet: the main button goes to the gallery first (live "Next: choose design").
   // From the form, Design always goes through the gallery (also after Back); the earlier pick stays selected there.
   // Only the gallery step creates.
@@ -108,6 +123,7 @@ export function NewCampaignDialog({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (done.current) return;
     if (!name.trim()) {
       setShowError(true);
       setStep("form");
@@ -115,6 +131,7 @@ export function NewCampaignDialog({
       return;
     }
     if (needsDesign) return openGallery();
+    done.current = true;
     onCreate(
       {
         name: name.trim(),
@@ -133,11 +150,12 @@ export function NewCampaignDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (!o && filled) return setAsking(true);
         onOpenChange(o);
         if (!o) reset();
       }}
     >
-      <DialogContent className={step === "gallery" ? "sm:max-w-5xl" : "sm:max-w-2xl"}>
+      <DialogContent className={step === "gallery" ? "sm:max-w-5xl" : "sm:max-w-2xl"} {...focus}>
         <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
           <DialogHeader>
             {step === "gallery" && (
@@ -168,9 +186,9 @@ export function NewCampaignDialog({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   aria-invalid={(showError && !name.trim()) || undefined}
-                  autoFocus
+                  aria-describedby={showError && !name.trim() ? "nc-name-error" : undefined}
                 />
-                {showError && !name.trim() && <FieldError>Give the campaign a name</FieldError>}
+                {showError && !name.trim() && <FieldError id="nc-name-error">Give the campaign a name</FieldError>}
               </Field>
               <Field>
                 <FieldLabel htmlFor="nc-period">Campaign period (optional)</FieldLabel>
@@ -275,6 +293,17 @@ export function NewCampaignDialog({
           </DialogFooter>
         </form>
       </DialogContent>
+      <UnsavedDialog
+        open={asking}
+        title="Discard this campaign?"
+        description="It hasn't been created yet."
+        onKeepEditing={() => setAsking(false)}
+        onDiscard={() => {
+          setAsking(false);
+          onOpenChange(false);
+          reset();
+        }}
+      />
     </Dialog>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftIcon, ArrowRightIcon, PenLineIcon, PaletteIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -42,6 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { type DesignStart, type TemplateKind, untitledName } from "@/lib/mock/templates";
+import { focusField, useFocusReturn } from "@/lib/use-focus-return";
 
 // New template: campaign, kind (AC-EC-T-01) and, for a Design, how it starts; then the editor opens on an unsaved
 // draft (nothing is created until the first Save). Live app: "Add template" opens TemplateGalleryPicker (Letter, or
@@ -86,6 +87,12 @@ export function NewTemplateDialog({
   // Design goes through a gallery step, as in New campaign: the form's main button reads "Choose design", the
   // gallery's "Open editor"; Back keeps the form.
   const [step, setStep] = useState<"form" | "gallery">("form");
+  const focus = useFocusReturn();
+  // Opens the editor once: the second click of a double click lands while the dialog is still closing.
+  const done = useRef(false);
+  useEffect(() => {
+    if (open) done.current = false;
+  }, [open]);
 
   function changeOpen(o: boolean) {
     onOpenChange(o);
@@ -94,11 +101,14 @@ export function NewTemplateDialog({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (done.current) return;
     if (!campaignId) {
       setStep("form");
-      return setShowError(true);
+      setShowError(true);
+      return focusField("nt-campaign");
     }
     if (kind === "design" && step === "form") return setStep("gallery");
+    done.current = true;
     const q = new URLSearchParams({ campaign: campaignId, kind });
     if (name.trim()) q.set("name", name.trim());
     if (kind === "design") q.set("start", start);
@@ -110,7 +120,7 @@ export function NewTemplateDialog({
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className={step === "gallery" ? "sm:max-w-5xl" : "sm:max-w-xl"}>
+      <DialogContent className={step === "gallery" ? "sm:max-w-5xl" : "sm:max-w-xl"} {...focus}>
         <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
           <DialogHeader>
             {step === "gallery" && (
@@ -136,13 +146,17 @@ export function NewTemplateDialog({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={untitledName(kind, start)}
-                autoFocus
               />
             </Field>
             <Field data-invalid={(showError && !campaignId) || undefined}>
               <FieldLabel htmlFor="nt-campaign">Campaign</FieldLabel>
               <Select value={campaignId} onValueChange={(v) => (v === NEW_CAMPAIGN ? setCreatingCampaign(true) : setCampaignId(v))}>
-                <SelectTrigger id="nt-campaign" className="w-full">
+                <SelectTrigger
+                  id="nt-campaign"
+                  className="w-full"
+                  aria-invalid={(showError && !campaignId) || undefined}
+                  aria-describedby={showError && !campaignId ? "nt-campaign-error" : undefined}
+                >
                   <SelectValue placeholder="Pick a campaign" />
                 </SelectTrigger>
                 <SelectContent>
@@ -160,7 +174,7 @@ export function NewTemplateDialog({
                   </SelectItem>
                 </SelectContent>
               </Select>
-              {showError && !campaignId && <FieldError>Pick a campaign</FieldError>}
+              {showError && !campaignId && <FieldError id="nt-campaign-error">Pick a campaign</FieldError>}
             </Field>
             <FieldSet>
               <FieldLegend variant="label">Kind</FieldLegend>
@@ -193,6 +207,7 @@ export function NewTemplateDialog({
       <NewCampaignDialog
         // Already making a template here: no "Start with a template".
         offerStarter={false}
+        focusFallback={() => document.getElementById("nt-campaign")}
         open={creatingCampaign}
         onOpenChange={setCreatingCampaign}
         onCreate={(c) => {

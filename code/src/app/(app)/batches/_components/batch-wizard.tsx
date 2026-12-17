@@ -23,7 +23,7 @@
 // Also ?step=0..3; ?source=contacts&tags=hotel,fair (the agent's hand-over: sets the Tag filter, ticks no one);
 // ?companies=co1,co2 (Leads › "Email these", PATTERNS 9.20: those unlocked companies come picked, whatever the template).
 
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeftIcon, ArrowRightIcon, CalendarClockIcon, CircleAlertIcon, CirclePauseIcon, LockIcon, LockOpenIcon, PencilIcon, PlusIcon, SearchCheckIcon, SearchIcon, SendIcon, TriangleAlertIcon, UsersIcon, XIcon } from "lucide-react";
@@ -34,6 +34,7 @@ import { useCampaignStore, useCurrentCampaigns } from "@/lib/mock/created-campai
 import {
   accessFor,
   canEdit as canEditTemplate,
+  emailSnapshot,
   findTemplate,
   lockReason,
   ownerName,
@@ -44,13 +45,14 @@ import { type Contact, tagsOf, useContactsStore } from "@/lib/mock/contacts";
 import { NOW } from "@/lib/mock/constants";
 import { UNLOCK_COST, unlockCompanies, useUnlocks } from "@/lib/mock/unlocks";
 import { readCreditBalance } from "@/lib/mock/credits";
-import { creditsUsd } from "@/lib/mock/pricing";
+import { type LeaveTarget, requestLeave, useLeaveGuard } from "@/lib/leave-guard";
+import { focusField } from "@/lib/use-focus-return";
 import { filtersFromCampaign, lockedCompanies } from "@/lib/mock/company-audience";
-import { CAMPAIGN_ARCHIVED, campaignOffReason, isCampaignOff, liveStatus } from "@/components/features/activation";
+import { CAMPAIGN_ARCHIVED, campaignOffReason, contentErrors, isCampaignOff, liveStatus } from "@/components/features/activation";
 import { LockedTip } from "@/components/saella/locked-tip";
+import { UnsavedDialog } from "@/components/saella/unsaved-dialog";
 import { type UnlockAsk, UnlockDialog } from "@/components/features/unlock-dialog";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useTemplateStore } from "@/lib/mock/use-template-store";
 import { NewTemplateDialog } from "@/components/features/new-template-dialog";
 import { activateBlockedReason } from "@/components/features/template-menu";
@@ -87,7 +89,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { senders } from "@/lib/mock/workspace";
+import type { Sender } from "@/lib/mock/workspace";
 import { cn } from "@/lib/utils";
 import {
   type ReportBatch,
@@ -112,11 +114,19 @@ import {
   filterCompanies,
   matchCompanies,
 } from "./company-audience";
+import { sendersStore, useSetting } from "../../settings/_components/settings-store";
 import { CompanyPicker } from "./company-picker";
 import { LeftOutDialog } from "./left-out-dialog";
 import { type RefinedAudience, DEFAULT_FALLBACK, buildAudience, checkRecipients, subjectFor } from "./recipient-check";
 import { type CheckStatus, type Handling, RecipientChecks } from "./recipient-checks";
-import { type WizardStash, draftWizard, resumeWizard, stashDraft, stashWizard } from "./wizard-stash";
+import {
+  type WizardStash,
+  clearWizard,
+  draftWizard,
+  resumeWizard,
+  stashDraft,
+  stashWizard,
+} from "./wizard-stash";
 import { RecipientPreview } from "./recipient-preview";
 import { BODY_CELL, HEAD_CELL, HEADER, TABLE, TableFrame, usePaging } from "./table-frame";
 import { SubjectText } from "./subject-text";
@@ -136,22 +146,17 @@ type Source = "companies" | "contacts";
 
 const n = (x: number) => x.toLocaleString("en-US");
 
-/** The campaign's matches among the unlocked companies: selected when Recipients opens. */
-function campaignMatches(templateId: string | undefined, unlocked: ReadonlySet<string>) {
+/** The campaign's matches among the unlocked companies. `pick`: the ones ticked when Recipients opens, only the active
+ *  ones (designer 2026-12-15, critique: inactive, suspended or unknown companies bounce more; they stay in the list,
+ *  unticked, for the user to add). */
+function campaignMatches(templateId: string | undefined, unlocked: ReadonlySet<string>, pick = false) {
   const found = findTemplate(templateId);
   if (!found) return new Set<string>();
   // Ceased left out like the locked matches, so "Saella found N" counts both sides alike.
   const rows = matchCompanies(audienceFilters(filtersFromCampaign(found.campaign)), "", unlocked).rows.filter(
     (c) => c.status !== "ceased",
   );
-  return new Set(rows.slice(0, BATCH_CAP).map((c) => c.id));
-}
-
-/** Mock match score (80–98%) for the upsell list: steady per company, active ones higher. The backend scores it. */
-function matchScore(c: { id: string; status: string }) {
-  let h = 0;
-  for (const ch of c.id) h = (h * 31 + ch.charCodeAt(0)) % 997;
-  return Math.min(98, 80 + (h % 15) + (c.status === "active" ? 4 : 0));
+  return new Set((pick ? rows.filter((c) => c.status === "active") : rows).slice(0, BATCH_CAP).map((c) => c.id));
 }
 
 /** What Saella found for the campaign, above the one table of matches (unlocked first, locked after them). While
@@ -205,11 +210,11 @@ function MatchSummary({
       <Button variant="ghost" size="sm" className="tabular-nums" onClick={() => onShowLocked(!showLocked)}>
         {showLocked ? `Show all ${n(total)}` : "See locked"}
       </Button>
-      {/* Solid: a second solid next to Continue, by choice, so the unlock is not missed. */}
-      <Button size="sm" className="tabular-nums" onClick={onUnlock}>
+      {/* Outline: Continue is the step's one solid button (designer 2026-12-15, QA). */}
+      <Button size="sm" variant="outline" className="tabular-nums" onClick={onUnlock}>
         <LockOpenIcon data-icon="inline-start" />
         {/* The ticked ones, or all of them when none is ticked. */}
-        Unlock {n(unlockCount)} · {creditsUsd(unlockCost)}
+        Unlock {n(unlockCount)} · {n(unlockCost)} {unlockCost === 1 ? "credit" : "credits"}
       </Button>
     </div>
   );
@@ -218,10 +223,50 @@ function MatchSummary({
 export function BatchWizard() {
   // The wizard seeds its state from the URL once. Next keeps a visited page's state when you come back to it, so a new
   // URL (e.g. back from making a template, now with ?template=) starts the wizard afresh.
-  return <Wizard key={useSearchParams().toString()} />;
+  // The same URL again after a batch was sent, saved or discarded starts afresh too.
+  const [visit, setVisit] = useState(0);
+  const done = useRef(false);
+  useEffect(
+    () => () => {
+      if (!done.current) return;
+      done.current = false;
+      setVisit((v) => v + 1);
+    },
+    [],
+  );
+  return (
+    <Wizard
+      key={`${visit}:${useSearchParams().toString()}`}
+      onDone={() => {
+        done.current = true;
+        clearWizard();
+      }}
+    />
+  );
 }
 
-function Wizard() {
+/** What the user picked, as one comparable string (order doesn't matter). */
+function picksKey(p: {
+  pickedIds: Iterable<string>;
+  unlockIds: Iterable<string>;
+  contactIds: Iterable<string>;
+  senderId?: string;
+  name: string;
+  handling: Record<string, Handling>;
+  fallbacks: Record<string, string>;
+}) {
+  return JSON.stringify([
+    [...p.pickedIds].sort(),
+    [...p.unlockIds].sort(),
+    [...p.contactIds].sort(),
+    p.senderId ?? "",
+    p.name.trim(),
+    Object.entries(p.handling).sort(),
+    Object.entries(p.fallbacks).sort(),
+  ]);
+}
+
+function Wizard({ onDone }: { onDone: () => void }) {
   const params = useSearchParams();
   const router = useRouter();
   const state = params.get("state");
@@ -268,21 +313,27 @@ function Wizard() {
   const [companyQuery, setCompanyQuery] = useState(() => resumed?.companyQuery ?? "");
   const [pickedIds, setPickedIds] = useState<Set<string>>(() =>
     resumed
-      ? new Set(resumed.pickedIds)
+      ? // Locked ticks unlocked since the draft (Leads, the agent) are free picks now.
+        new Set([...resumed.pickedIds, ...resumed.unlockIds.filter((id) => unlocked.has(id))])
       : handoff.size > 0
         ? new Set(handoff)
-        : campaignMatches(templateId, unlocked),
+        : campaignMatches(templateId, unlocked, true),
   );
 
+  // The senders as Settings › Sending has them now.
+  const [senders] = useSetting(sendersStore);
   const pool = useMemo(
     () => (locked ? senders.map((s) => ({ ...s, status: "unconfirmed" as const })) : senders),
-    [locked],
+    [locked, senders],
   );
   const [senderId, setSenderId] = useState<string | undefined>(
     () => resumed?.senderId ?? defaultSenderFor(templateId, pool)?.id,
   );
   const [name, setName] = useState(() => resumed?.name ?? "");
   const [submitting, setSubmitting] = useState(false);
+  // Set on the first click and opened again only by an error: a second click can't make a second batch, not even in the
+  // moment before the report replaces this page.
+  const submitted = useRef(false);
   const [sendError, setSendError] = useState<string | null>(null);
   // Per-recipient check (R2): per merge tag, send with a fallback word or leave those people out.
   const [handling, setHandling] = useState<Record<string, Handling>>(() => resumed?.handling ?? {});
@@ -338,7 +389,15 @@ function Wizard() {
   // ticks in unlockIds.
   // All matches, or only the locked ones (the tinted box's switch).
   const [showLockedOnly, setShowLockedOnly] = useState(false);
-  const [unlockIds, setUnlockIds] = useState<Set<string>>(() => new Set(resumed?.unlockIds));
+  const [unlockIds, setUnlockIds] = useState<Set<string>>(
+    () => new Set(resumed?.unlockIds.filter((id) => !unlocked.has(id))),
+  );
+  // The same while this page is open (the agent beside it unlocks them).
+  const openedSince = [...unlockIds].filter((id) => unlocked.has(id));
+  if (openedSince.length > 0) {
+    setPickedIds(new Set([...pickedIds, ...openedSince]));
+    setUnlockIds(new Set([...unlockIds].filter((id) => !unlocked.has(id))));
+  }
   const lockedIds = useMemo(() => new Set(lockedRows.map((c) => c.id)), [lockedRows]);
   const campaignSet = useMemo(() => campaignMatches(templateId, unlocked), [templateId, unlocked]);
   const campaignUnlocked = campaignSet.size;
@@ -399,8 +458,13 @@ function Wizard() {
   // Each sender domain has its own daily cap (lib/mock/batches.ts DOMAIN_DAILY_CAP).
   const estimate = sendEstimate(recipients, sender);
 
-  const reviewIssue =
-    checkStatus === "checking"
+  // An active template can still be broken (saved from elsewhere, or a tag check that changed): it isn't sent. An
+  // unknown tag has its own row in the recipient check.
+  const contentProblems =
+    picked && tplActive ? contentErrors(picked.template.id).filter((i) => !(unknownTag && i.id.startsWith("tag-"))) : [];
+  const reviewIssue = contentProblems.length
+    ? "Fix the template first"
+    : checkStatus === "checking"
       ? "Checking recipient data"
       : checkStatus === "error"
         ? "The recipient check didn't finish. Try again."
@@ -450,21 +514,32 @@ function Wizard() {
   const gate = blockers.slice(0, step + 1).find((b) => b !== undefined);
 
   const [ask, setAsk] = useState<UnlockAsk | null>(null);
-  // Continue with locked matches left out: one reminder per wizard (to sell the unlock), never again once the user
-  // chose to go on without them.
-  const [upsell, setUpsell] = useState<"closed" | "open" | "seen">("closed");
   // Short of credits for the locked picks: "Top up credits" next to the gate line opens Top up in place; once paid
   // the balance covers it and Continue opens.
   const [topUp, setTopUp] = useState(false);
 
 
+  // Leaving with picks changed asks "Save this batch as a draft?" (designer 2026-12-16). Only what the user would have
+  // to redo counts: a search, a filter, the step or the template alone don't.
+  const picks = picksKey({ pickedIds, unlockIds, contactIds, senderId, name, handling, fallbacks });
+  const [opened, setOpened] = useState(picks);
+  const changed = Boolean(resumed?.changed) || picks !== opened;
+  const [leaveTo, setLeaveTo] = useState<LeaveTarget | null>(null);
+  const leave = useLeaveGuard(changed && !submitting, setLeaveTo);
+  // The same rule as Save draft on Review, plus someone to keep it for.
+  const draftLocked =
+    editLock ?? ((fromCompanies ? companySelected.size : contactIds.size) === 0 ? "Select someone to send to first" : undefined);
+
   function chooseTemplate(id: string) {
+    const nextSender = defaultSenderFor(id, pool)?.id;
+    const nextPicks = handoff.size > 0 ? new Set(handoff) : campaignMatches(id, unlocked, true);
     setTemplateId(id);
-    setSenderId(defaultSenderFor(id, pool)?.id);
+    setSenderId(nextSender);
     // A new template starts a fresh pick with no filter.
     setCompanyFilters(NO_AUDIENCE_FILTERS);
-    setPickedIds(handoff.size > 0 ? new Set(handoff) : campaignMatches(id, unlocked));
+    setPickedIds(nextPicks);
     setUnlockIds(new Set());
+    setOpened(picksKey({ pickedIds: nextPicks, unlockIds: [], contactIds, senderId: nextSender, name, handling, fallbacks }));
   }
 
   /** Spending credits is confirmed first (the Leads › Unlock dialog), then `go` runs. Short of credits → "Not enough
@@ -501,7 +576,7 @@ function Wizard() {
 
   /** The box's Unlock: the ticked locked rows, or every locked match when none is ticked; confirmed (or short → top
    *  up) like Continue, then selected. */
-  function unlockRows(rows: typeof lockedRows, after?: () => void, direct = false) {
+  function unlockRows(rows: typeof lockedRows, after?: () => void) {
     const cost = rows.length * UNLOCK_COST;
     const then = {
       companies: rows.length,
@@ -520,9 +595,7 @@ function Wizard() {
         after?.();
       },
     };
-    // direct: the upsell already showed the price, so no second confirm (decisions: "unlock rồi sang Sender").
     if (cost > balance) setAsk({ kind: "short", cost, balance, then });
-    else if (direct) then.onConfirm();
     else setAsk({ kind: "confirm", cost, balance, ...then });
   }
 
@@ -571,11 +644,31 @@ function Wizard() {
     };
   }
 
+  // A new step starts at its heading, so a keyboard or screen reader user isn't left on a button that is gone.
+  const shownStep = useRef(step);
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    focusField("step-title");
+  }, [step]);
+  useEffect(() => {
+    if (sendError) focusField("send-error");
+  }, [sendError]);
+  // Next may keep this page for a later visit: the guard is for this send only.
+  useEffect(
+    () => () => {
+      submitted.current = false;
+      setSubmitting(false);
+    },
+    [],
+  );
+
   // Save draft (status "draft", like the live app's draft batches): nothing is unlocked or charged, so it counts only
   // companies already unlocked. The picks are kept with it, so its report's Continue reopens Review as it was. A draft
   // continued here is updated, not saved again.
-  function saveDraft() {
-    if (!picked) return;
+  function storeDraft(reopenAt: number) {
+    if (!picked || submitted.current) return undefined;
+    submitted.current = true;
     const id = draftId ?? newBatchId();
     const draft = {
       templateId: picked.template.id,
@@ -594,11 +687,39 @@ function Wizard() {
         sent: 0,
         // The mock clock (lib/mock/constants.ts), so the draft dates agree with the rest of the mock.
         createdOn: NOW.slice(0, 10),
+        createdAt: NOW,
         operatorId: CURRENT_USER_ID,
       });
-    stashDraft(id, { ...snapshot(picked.template.id), step: REVIEW });
+    stashDraft(id, { ...snapshot(picked.template.id), step: reopenAt });
+    return id;
+  }
+
+  function saveDraft() {
+    const id = storeDraft(REVIEW);
+    if (!id) return;
     toast.success("Draft saved", { description: "Nothing was sent. Continue it here when you're ready." });
-    router.push(`/batches/${id}/report`);
+    openReport(id);
+  }
+
+  /** Save draft from the leave dialog: kept at the step it was on, then on to where the user was going. */
+  function saveDraftAndLeave() {
+    const to = leaveTo;
+    const id = storeDraft(Math.max(1, step));
+    if (!to || !id) return;
+    setLeaveTo(null);
+    toast.success("Draft saved", {
+      description: "Nothing was sent.",
+      action: { label: "Open draft", onClick: () => requestLeave(`/batches/${id}/report`) && router.push(`/batches/${id}/report`) },
+    });
+    onDone();
+    leave(to);
+  }
+
+  // Done here (sent or saved as a draft): the report takes the wizard's place, in the browser's history and the top
+  // bar's Back, so Back goes to where the batch was started from rather than into a fresh wizard.
+  function openReport(id: string) {
+    onDone();
+    leave({ kind: "href", href: `/batches/${id}/report`, replace: true });
   }
 
   // Review › Edit template: fix the email without losing the picks. The editor's Send batch comes back here
@@ -607,19 +728,26 @@ function Wizard() {
   function editTemplate() {
     if (!picked) return;
     const id = picked.template.id;
-    stashWizard({ ...snapshot(id), step: Math.max(1, step) });
+    stashWizard({ ...snapshot(id), step: Math.max(1, step), changed });
     const back = `/batches/new?template=${encodeURIComponent(id)}&resume=1`;
-    router.push(`/templates/${encodeURIComponent(id)}/edit?batch=${encodeURIComponent(back)}`);
+    // The picks come along, so this way out doesn't ask; Back from the editor finds them too.
+    leave({
+      kind: "href",
+      href: `/templates/${encodeURIComponent(id)}/edit?batch=${encodeURIComponent(back)}`,
+      returnTo: back,
+    });
   }
 
   function send() {
-    if (!picked || !sender) return;
+    if (!picked || !sender || submitted.current) return;
+    submitted.current = true;
     setSubmitting(true);
     setSendError(null);
     // Stands in for POST /api/email/batches.
     window.setTimeout(() => {
-      setSubmitting(false);
       if (state === "error") {
+        submitted.current = false;
+        setSubmitting(false);
         setSendError("The server didn't answer. Nothing was sent.");
         return;
       }
@@ -638,6 +766,7 @@ function Wizard() {
         sentAt: nowIso,
         name: name.trim() || undefined,
         operatorId: CURRENT_USER_ID,
+        email: emailSnapshot(picked.template.id),
         metrics: {
           delivered: 0,
           opens: 0,
@@ -662,7 +791,7 @@ function Wizard() {
             ? `${n(toUnlock)} ${toUnlock === 1 ? "company" : "companies"} unlocked · ${n(readCreditBalance())} credits left`
             : undefined,
       });
-      router.push(`/batches/${id}/report`);
+      openReport(id);
     }, 900);
   }
 
@@ -762,7 +891,7 @@ function Wizard() {
           className={cn("flex flex-col rounded-card border p-6", fill ? "min-h-0 flex-1 gap-4" : "gap-6")}
         >
           {/* The stepper already names the step, so its title is for screen readers only. */}
-          <h2 id="step-title" className="sr-only">
+          <h2 id="step-title" tabIndex={-1} className="sr-only">
             {["Which template?", "Who gets it?", "Send as", "Review"][step]}
           </h2>
 
@@ -849,7 +978,7 @@ function Wizard() {
                   sub:
                     [
                       toUnlock > 0 &&
-                        `${n(toUnlock)} to unlock for ${n(unlockCost)} ${unlockCost === 1 ? "credit" : "credits"} (${creditsUsd(unlockCost)})`,
+                        `${n(toUnlock)} to unlock for ${n(unlockCost)} ${unlockCost === 1 ? "credit" : "credits"}`,
                       fromCompanies && companyAud.undeliverable > 0 && `${n(companyAud.undeliverable)} can't receive email`,
                       fromCompanies && companyAud.truncated > 0 && `${n(companyAud.truncated)} over the ${n(BATCH_CAP)} limit`,
                       !fromCompanies &&
@@ -863,8 +992,8 @@ function Wizard() {
                 },
                 {
                   label: "Sender",
-                  value: sender.name,
-                  sub: sender.email,
+                  value: sender.name || sender.email,
+                  sub: sender.name ? sender.email : undefined,
                   action: { label: "Change", onClick: () => setStep(2) },
                 },
                 {
@@ -893,6 +1022,22 @@ function Wizard() {
               placeholder={batchCode({ createdOn: NOW.slice(0, 10), sentAt: NOW })}
               overDaily={estimate.overflow > 0 ? estimate : undefined}
               sendError={sendError}
+              problem={
+                contentProblems.length > 0 && (
+                  <Alert variant="destructive">
+                    <CircleAlertIcon />
+                    <AlertTitle>This email can&apos;t be sent yet</AlertTitle>
+                    <AlertDescription>{contentProblems.map((i) => `${i.title}.`).join(" ")}</AlertDescription>
+                    <AlertAction>
+                      <LockedTip reason={editLock}>
+                        <Button variant="outline" size="sm" disabled={!!editLock} onClick={editTemplate}>
+                          Fix the template
+                        </Button>
+                      </LockedTip>
+                    </AlertAction>
+                  </Alert>
+                )
+              }
               checks={
                 <RecipientChecks
                   check={check}
@@ -935,15 +1080,9 @@ function Wizard() {
               {step < REVIEW ? (
                 <Button
                   disabled={!!gate}
-                  // Locked rows ticked: the unlock confirm first. None ticked but some left locked: one reminder of what unlocking
-                  // adds.
-                  onClick={() =>
-                    step === 1 && fromCompanies && toUnlock > 0
-                      ? unlockAndContinue()
-                      : step === 1 && fromCompanies && lockedRows.length > 0 && upsell === "closed"
-                        ? setUpsell("open")
-                        : setStep(step + 1)
-                  }
+                  // Locked rows ticked: the unlock confirm first. None ticked: on, no reminder (designer 2026-12-15, critique:
+                  // the "leave N behind" dialog felt pushy mid-send; the strip above the table already offers the unlock).
+                  onClick={() => (step === 1 && fromCompanies && toUnlock > 0 ? unlockAndContinue() : setStep(step + 1))}
                 >
                   Continue
                   <ArrowRightIcon data-icon="inline-end" />
@@ -1006,95 +1145,28 @@ function Wizard() {
         )}
       </div>
 
-      {/* Upsell on Continue: honest numbers, the skip is as easy as the buy. */}
-      <Dialog open={upsell === "open"} onOpenChange={(o) => !o && setUpsell("closed")}>
-        <DialogContent className="sm:max-w-md">
-          {/* Short, loss-framed copy: the reach as a bar (picked + the locked ones in brand) and the companies left out by
-              name. Names are registry data, free to show; only contacts are locked. */}
-          <DialogHeader className="flex-row items-start gap-3">
-            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-subtle text-brand">
-              <LockOpenIcon className="size-5" />
-            </span>
-            <div className="flex flex-col gap-1.5">
-              <DialogTitle className="pr-6 leading-snug tabular-nums">
-                Are you sure you want to leave {n(lockedRows.length)} {lockedRows.length === 1 ? "match" : "matches"}{" "}
-                behind?
-              </DialogTitle>
-              <DialogDescription className="tabular-nums">
-                {creditsUsd(lockedRows.length * UNLOCK_COST)} can{" "}
-                <span className="font-semibold text-foreground">
-                  {/* Over 100% reads loud ("400% more"): the count instead. */}
-                  {lockedRows.length > recipients
-                    ? `reach ${n(lockedRows.length)} more`
-                    : `reach ${Math.round((lockedRows.length / Math.max(1, recipients)) * 100)}% more`}
-                </span>{" "}
-                companies.
-              </DialogDescription>
-            </div>
-          </DialogHeader>
-          <div className="flex flex-col gap-3 rounded-lg border p-3 text-sm tabular-nums">
-            <div className="flex flex-col gap-1.5">
-              <div aria-hidden className="flex h-2 gap-0.5 overflow-hidden rounded-full">
-                <span className="rounded-full bg-muted-foreground/30" style={{ flex: Math.max(1, recipients) }} />
-                <span className="rounded-full bg-brand" style={{ flex: lockedRows.length }} />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{n(recipients)} selected</span>
-                <span className="font-medium text-primary">+{n(lockedRows.length)} locked</span>
-              </div>
-            </div>
-            <ul className="flex flex-col gap-1.5 border-t pt-3">
-              {/* The 3 best matches with their match %, best first. Mock score; the real one is the backend's. */}
-              {[...lockedRows]
-                .map((c) => ({ c, score: matchScore(c) }))
-                .sort((a, b) => b.score - a.score)
-                .slice(0, 3)
-                .map(({ c, score }) => (
-                  <li key={c.id} className="flex min-w-0 items-center gap-2">
-                    <LockIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                    <span className="shrink-0 font-medium text-success-soft-foreground">{score}% match</span>
-                  </li>
-                ))}
-              {lockedRows.length > 3 && (
-                <li className="pl-5.5 text-muted-foreground">and {n(lockedRows.length - 3)} more</li>
-              )}
-            </ul>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              className="tabular-nums"
-              onClick={() => {
-                setUpsell("seen");
-                setStep(step + 1);
-              }}
-            >
-              Continue
-            </Button>
-            <Button
-              className="tabular-nums"
-              onClick={() => {
-                // Close now; marked seen only once the unlock went through, so backing out of a top up asks again.
-                setUpsell("closed");
-                unlockRows(
-                  lockedRows,
-                  () => {
-                    setUpsell("seen");
-                    setStep(2);
-                  },
-                  true,
-                );
-              }}
-            >
-              <LockOpenIcon data-icon="inline-start" />
-              Unlock {n(lockedRows.length)} · {creditsUsd(lockedRows.length * UNLOCK_COST)}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <UnlockDialog ask={ask} onOpenChange={(o) => !o && setAsk(null)} />
+      <UnlockDialog
+        ask={ask}
+        onOpenChange={(o) => !o && setAsk(null)}
+        focusFallback={() => document.getElementById("step-title")}
+      />
       <TopUpDialog open={topUp} onOpenChange={setTopUp} need={Math.max(0, unlockCost - balance)} />
+      <UnsavedDialog
+        open={leaveTo !== null}
+        title={draftId ? "Save your changes?" : "Save this batch as a draft?"}
+        description="Your picks aren't saved yet. Nothing was sent."
+        saveLabel={draftId ? "Save changes" : "Save draft"}
+        saveLocked={draftLocked}
+        onKeepEditing={() => setLeaveTo(null)}
+        onDiscard={() => {
+          const to = leaveTo;
+          setLeaveTo(null);
+          if (!to) return;
+          onDone();
+          leave(to);
+        }}
+        onSave={saveDraftAndLeave}
+      />
     </div>
   );
 }
@@ -1360,6 +1432,7 @@ function ContactsStep({
         )
       : tagged;
   }, [contacts, tagFilter, query]);
+  const hidden = rows.reduce((k, c) => k + (selected.has(c.id) ? 1 : 0), 0) < selected.size;
   const paging = usePaging(rows);
   if (contacts.length === 0) {
     return (
@@ -1445,8 +1518,16 @@ function ContactsStep({
           <>
             {/* Selection line above the rows, as Unlocked companies: count, what it sends to, select every match. */}
             <span>
-              <span className="font-medium text-foreground">{n(selected.size)}</span> of{" "}
-              <span className="font-medium text-foreground">{n(rows.length)}</span> selected
+              <span className="font-medium text-foreground">{n(selected.size)}</span>
+              {/* Picks hidden by the search or Tag filter still go (company-picker.tsx). */}
+              {!hidden ? (
+                <>
+                  {" "}
+                  of <span className="font-medium text-foreground">{n(rows.length)}</span> selected
+                </>
+              ) : (
+                ` selected · ${n(rows.length)} shown`
+              )}
             </span>
             {/* No separate "N recipients" (it would repeat the selected count). Only when some selected contacts can't receive
                 it does the line say so ("2 skipped", opens the list). */}
@@ -1583,7 +1664,7 @@ function SenderStep({
   sharedLeft,
   locked,
 }: {
-  pool: typeof senders;
+  pool: Sender[];
   senderId?: string;
   onChange: (id: string) => void;
   lastUsedId?: string;
@@ -1609,7 +1690,7 @@ function SenderStep({
                 .filter((s) => senderAvailability(s).ok)
                 .map((s) => (
                   <SelectItem key={s.id} value={s.id}>
-                    <span>{s.name}</span>
+                    {s.name && <span>{s.name}</span>}
                     <span className="text-muted-foreground">{s.email}</span>
                     {/* In the open list only, not repeated in the closed field. */}
                     {s.id === lastUsedId && (
@@ -1666,6 +1747,7 @@ function ReviewStep({
   placeholder,
   overDaily,
   sendError,
+  problem,
   checks,
 }: {
   rows: ReviewRow[];
@@ -1674,6 +1756,9 @@ function ReviewStep({
   placeholder: string;
   overDaily?: ReturnType<typeof sendEstimate>;
   sendError: string | null;
+
+  /** What's broken in the email itself, with the way to fix it. */
+  problem?: ReactNode;
   /** Per-recipient check of the merge tags (R2). */
   checks: ReactNode;
 }) {
@@ -1705,6 +1790,7 @@ function ReviewStep({
 
       {overDaily && <OverDailyAlert estimate={overDaily} />}
 
+      {problem}
       {checks}
 
       <Field className="max-w-md">
@@ -1719,7 +1805,8 @@ function ReviewStep({
       </Field>
 
       {sendError && (
-        <Alert variant="destructive">
+        // Clear of the sticky Back / Send now bar when it takes the focus.
+        <Alert id="send-error" variant="destructive" tabIndex={-1} className="scroll-mb-24 outline-none">
           <CircleAlertIcon />
           <AlertTitle>Couldn&apos;t create the batch</AlertTitle>
           <AlertDescription>{sendError} Try again in a moment.</AlertDescription>

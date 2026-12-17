@@ -8,11 +8,12 @@ import {
 import { type ReportBatch, allBatches, linkStats } from "@/lib/mock/batches";
 import { applyCampaignStore, campaignStore, isArchived } from "@/lib/mock/campaign-store";
 import { blocksToHtml } from "@/lib/mock/templates-html";
-import { members, senders, type Sender } from "@/lib/mock/workspace";
-import { type ActivityEntry, type TemplateStoreState, templateStore } from "@/lib/mock/template-store";
+import { WORKSPACE, members, senders, type Sender } from "@/lib/mock/workspace";
+import { type ActivityEntry, type EditedContent, type TemplateStoreState, templateStore } from "@/lib/mock/template-store";
 
 // Template-level data the Campaigns mock doesn't carry: kind, subject, preheader, default sender, body and
 // replies. Keyed by the template ids in campaigns/data.ts (t1..t9). Names fictional, numbers illustrative.
+// Sample copy follows one company story and the writing rules in PATTERNS 9.27 (tiles from Bat Trang, Linh signs).
 
 export type TemplateKind = "letter" | "design";
 
@@ -137,11 +138,13 @@ export type TemplateDetails = {
   attachments?: { name: string; size: number }[];
 };
 
+/** Full sign-off for a first email; a follow-up signs with the first name only (PATTERNS 9.27). */
 const signature = (name = "Linh Tran"): Block => ({
   id: newBlockId(),
   type: "paragraph",
-  text: `Best regards,\n${name}\nNorthwind Ceramics · northwind-ceramics.com`,
+  text: `${name}\n${WORKSPACE.company} · ${WORKSPACE.domain}`,
 });
+const firstName = (name = "Linh"): Block => ({ id: newBlockId(), type: "paragraph", text: name });
 
 const B = {
   h: (text: string): Block => ({ id: newBlockId(), type: "heading", text }),
@@ -155,14 +158,14 @@ const B = {
 export const templateDetails: Record<string, TemplateDetails> = {
   t1: {
     kind: "letter",
-    subject: "Handmade tableware for {{company_name}} guest rooms",
-    preheader: "Our 2026 catalog, with hotel pricing inside",
+    subject: "The 2026 tile catalog for {{company_name}}",
+    preheader: "Song Hong tiles in eight glazes, hotel prices inside",
     senderId: "s1",
     blocks: [
       B.p("Hi {{recipient_first_name}},"),
-      B.p("I'm Linh from Northwind Ceramics. We make glazed tableware and bathroom sets for hotels across Vietnam, fired in small batches in Bat Trang."),
-      B.img("catalog-cover.jpg", "Cover of the Northwind 2026 hotel catalog: stacked white plates with a blue rim"),
-      B.p("Our new catalog has hotel pricing for orders from 200 pieces, and we can match your brand colour on cups and trays."),
+      B.p("I'm Linh and I look after hotel projects at Northwind Ceramics. We make glazed wall and floor tiles at our workshop in Bat Trang, plus the matching bathroom pieces."),
+      B.img("catalog-cover.jpg", "Cover of the Northwind 2026 catalog: a hotel bathroom wall in green Song Hong tiles"),
+      B.p("The catalog shows our Song Hong range in all eight glazes, with hotel prices from 280,000 VND per m². If {{company_name}} has rooms to redo next year, samples cost you nothing."),
       B.btn("View the catalog", "https://northwind-ceramics.com/catalog-2026"),
       B.hr(),
       signature(),
@@ -177,14 +180,15 @@ export const templateDetails: Record<string, TemplateDetails> = {
   },
   t2: {
     kind: "letter",
-    subject: "Did the catalog reach you, {{recipient_first_name}}?",
-    preheader: "Two minutes, then I'll stop asking",
+    subject: "Who buys tiles at {{company_name}}?",
+    preheader: "Hotel prices for the Song Hong range, on one page",
     senderId: "s1",
     blocks: [
       B.p("Hi {{recipient_first_name}},"),
-      B.p("Just checking that last week's catalog reached the right person at {{company_name}}. If someone else handles purchasing, I'd be glad to send it to them."),
+      B.p("I sent our tile catalog last week, but you may not be the one who buys for {{company_name}}. If it's someone else, a forward is all I need."),
+      B.p("Hotel prices are on one page here:"),
       B.btn("See hotel pricing", "https://northwind-ceramics.com/hotel-pricing"),
-      signature(),
+      firstName(),
     ],
     // Matches batch b2, still sending (412 of 640): 17 clicked, 10 replied (batches/_components/data.ts).
     replies: 10,
@@ -212,12 +216,12 @@ export const templateDetails: Record<string, TemplateDetails> = {
   t4: {
     kind: "letter",
     subject: "Great to meet you in Bangkok, {{recipient_first_name}}",
-    preheader: "The samples you asked about, and next steps",
+    preheader: "The tiles you picked out, with lead times",
     senderId: "s1",
     blocks: [
       B.p("Hi {{recipient_first_name}},"),
-      B.p("Thank you for stopping by our booth at the Bangkok trade fair. As promised, here are the pieces you liked, with lead times and minimum orders."),
-      B.img("fair-booth.jpg", "Northwind booth at the Bangkok fair with the celadon range on display"),
+      B.p("Thanks for stopping by our booth in Bangkok. As promised, here are the tiles you picked out, with lead times and minimum orders for each glaze."),
+      B.img("fair-booth.jpg", "Northwind booth at the Bangkok fair with the celadon Song Hong tiles on display"),
       B.btn("Request samples", "https://northwind-ceramics.com/samples"),
       signature(),
     ],
@@ -229,12 +233,12 @@ export const templateDetails: Record<string, TemplateDetails> = {
   t5: {
     kind: "letter",
     subject: "Your samples are ready to ship",
-    preheader: "Pick an address and we'll send them this week",
+    preheader: "Send me an address and they go out this week",
     senderId: "s1",
     blocks: [
       B.p("Hi {{recipient_first_name}},"),
-      B.p("Your sample box is packed. Reply with the delivery address for {{company_name}} and we'll ship it this week."),
-      signature(),
+      B.p("Your sample box is packed: the celadon and the sand glaze, in both wall sizes. Send me the delivery address for {{company_name}} and it ships this week."),
+      firstName(),
     ],
     replies: 11,
     updatedAt: "2026-09-14T19:00:00Z",
@@ -243,12 +247,13 @@ export const templateDetails: Record<string, TemplateDetails> = {
   },
   t6: {
     kind: "letter",
-    subject: "Q4 reorder: lock in 2026 prices",
-    preheader: "Prices change on January 1",
+    subject: "2026 prices end December 15",
+    preheader: "The 2027 price list starts on January 1",
     senderId: "s2",
     blocks: [
       B.p("Hello {{recipient_first_name}},"),
-      B.p("Our 2027 price list starts on January 1. Orders confirmed before December 15 keep this year's prices."),
+      B.p("Our 2027 price list starts on January 1. Orders confirmed by December 15 keep this year's prices."),
+      B.p("If you plan to reorder for the first quarter, send me the quantities and I'll hold the stock for you."),
       B.btn("Reorder now", "https://northwind-ceramics.com/reorder"),
       signature("Minh Pham"),
     ],
@@ -262,13 +267,13 @@ export const templateDetails: Record<string, TemplateDetails> = {
   },
   t7: {
     kind: "design",
-    subject: "The Song Hong tile range, for specifiers",
-    preheader: "Eight glazes, three formats, samples in 5 days",
+    subject: "Our new tile range, in pictures",
+    preheader: "Eight glazes in three sizes, samples at no cost for hotels",
     senderId: "s1",
     blocks: [
-      B.hero("Song Hong tiles", "Eight river glazes for kitchens, baths and lobbies", "ink"),
+      B.hero("Song Hong tiles", "Eight glazes, made in Bat Trang", "ink"),
       B.img("lookbook-hero.jpg", "Bathroom wall in green Song Hong tiles with brass fittings"),
-      B.p("Hand-glazed in Bat Trang. Each batch is numbered, so a reorder matches the first one."),
+      B.p("Each batch is numbered and we keep one fired tile from it, so a reorder two years later matches the first."),
       B.btn("Open the lookbook", "https://northwind-ceramics.com/song-hong"),
     ],
     replies: 1,
@@ -282,9 +287,9 @@ export const templateDetails: Record<string, TemplateDetails> = {
     preheader: "",
     senderId: "s2",
     blocks: [
-      B.hero("Song Hong", "The lookbook", "soft"),
+      B.hero("All eight Song Hong glazes", "Wall and floor tiles for hotels", "soft"),
       B.img("lookbook-grid.jpg", "Grid of eight tile glazes"),
-      B.btn("See all glazes", "https://northwind-ceramics.com/song-hong"),
+      B.btn("Open the lookbook", "https://northwind-ceramics.com/song-hong"),
     ],
     replies: 0,
     updatedAt: "2026-10-22T01:00:00Z",
@@ -293,9 +298,9 @@ export const templateDetails: Record<string, TemplateDetails> = {
   },
   t9: {
     kind: "design",
-    subject: "A first look at Spring 2027",
-    preheader: "New colours for the coming season",
-    blocks: [B.hero("Spring 2027", "A first look", "soft"), B.img(undefined, ""), B.btn("Preview the range", "https://")],
+    subject: "Our spring 2027 glazes",
+    preheader: "Samples from February",
+    blocks: [B.hero("Spring 2027 glazes", "Samples from February", "soft"), B.img(undefined, ""), B.btn("Preview the range", "https://")],
     replies: 0,
     updatedAt: "2026-10-18T21:00:00Z",
     sharedWith: [],
@@ -329,6 +334,21 @@ function baseDetails(id: string): TemplateDetails {
   );
 }
 
+/** The email a batch carries: what it kept when it was sent (a later edit doesn't change its report); a draft follows
+ *  the template until then; a sample batch shows the template as it was before this session's edits. */
+export function sentEmail(b: ReportBatch): EditedContent {
+  if (b.email) return b.email;
+  if (b.status === "draft") return detailsFor(b.templateId);
+  const d = baseDetails(b.templateId);
+  return d.kind === "letter" && d.html === undefined ? { ...d, html: blocksToHtml(d.blocks) } : d;
+}
+
+/** What a batch keeps of the template when it is sent. */
+export function emailSnapshot(templateId: string): EditedContent {
+  const { kind, subject, preheader, senderId, blocks, html, attachments } = detailsFor(templateId);
+  return { kind, subject, preheader, senderId, blocks, html, attachments };
+}
+
 /**
  * How a Design starts (live app StarterPicker, poster step): blank, or one of the four prebuilt posters
  * (Repo src/lib/email/posters/presets.ts). Images are empty placeholders to upload, as in the live presets.
@@ -353,56 +373,56 @@ export function untitledName(kind: TemplateKind, start?: DesignStart) {
 }
 
 /**
- * Starting body for a new template. Letter: the live app's outreach example (EmailTemplateEditor
- * FREEFORM_DEFAULT_BODY: greeting, intro, a value paragraph to replace, a question, sign-off), with Saella's merge
- * tags. Design: the picked poster, or nothing for Blank.
+ * Starting body for a new template. Letter: a short outreach email in the workspace's own words (the live app's
+ * FREEFORM_DEFAULT_BODY has the same parts, greeting, intro, offer, sign-off, but reads as a form letter), written to
+ * be kept and edited. Design: the picked poster with sample copy for the workspace, or nothing for Blank. Sample copy
+ * never invents figures (PATTERNS 9.27).
  */
 export function starterBlocks(kind: TemplateKind, start: DesignStart = "blank"): Block[] {
   if (kind === "letter")
     return [
-      B.p("Dear {{recipient_name}},"),
-      B.p("I hope this email finds you well."),
-      B.p("I'm reaching out from {{sender_name}}. We work with companies like {{company_name}} to support their growth, and I thought what we do might be relevant to you."),
-      B.p("[Replace this paragraph with a short, specific value statement: the problem you solve and why it matters to {{company_name}}.]"),
-      B.p("Would you be open to a 15-minute conversation next week to see if there's a fit?"),
-      B.p("Best regards,\n{{sender_name}}"),
+      B.p("Hi {{recipient_first_name}},"),
+      B.p(`I'm {{sender_name}} from ${WORKSPACE.company}. We make glazed wall and floor tiles for hotels at our workshop in Bat Trang.`),
+      B.p("If {{company_name}} plans to redo rooms or bathrooms next year, I can send a few samples so you can see the glazes in your own light."),
+      B.p("Would that help?"),
+      B.p(`{{sender_name}}\n${WORKSPACE.company}`),
     ];
   switch (start) {
     case "esg-outreach":
       return [
-        B.hero("Cut your footprint, prove it with data", "Results our clients measured in the first year", "ink"),
-        B.p("30% less energy · 2,000 t CO₂ avoided · 40 sites certified"),
-        B.img(undefined, "Photo of a finished project"),
-        B.p("We help companies like {{company_name}} plan, fund and report their sustainability work, from the first audit to the certificate."),
-        B.btn("Book a 15-minute call", "https://"),
-        B.p("Best regards,\n{{sender_name}}"),
+        B.hero("Where your tiles come from", "Made and fired at our workshop in Bat Trang", "ink"),
+        B.img(undefined, "Photo of the kiln or the workshop"),
+        B.p("Every Song Hong batch is numbered, and we keep one fired tile from each. When {{company_name}} reorders, we match the new batch against it."),
+        B.p("Ask us for the product sheet of any tile you're considering."),
+        B.btn("Ask for product sheets", "https://"),
+        B.p(`{{sender_name}}\n${WORKSPACE.company}`),
       ];
     case "newsletter":
       return [
-        B.hero("News from {{sender_name}}", "What we've been working on this season", "soft"),
+        B.hero(`News from ${WORKSPACE.company}`, "Winter 2026", "soft"),
         B.img(undefined, "Header photo"),
-        B.h("About us"),
-        B.p("A short paragraph on who you are and who you work with."),
-        B.h("What we offer"),
-        B.p("Two or three lines on your main services, and what's new."),
-        B.btn("Read more", "https://"),
+        B.h("New in the Song Hong range"),
+        B.p("A deep celadon and a warm sand glaze are now in stock, in both wall sizes."),
+        B.h("2026 prices end December 15"),
+        B.p("Orders confirmed by December 15 keep this year's prices. The 2027 list starts on January 1."),
+        B.btn("See the price list", "https://"),
       ];
     case "product-launch":
       return [
-        B.hero("Introducing your new product", "Available from this month", "ink"),
+        B.hero("Song Hong tiles", "Eight glazes for hotel walls and floors", "ink"),
         B.img(undefined, "Product photo"),
-        B.p("What it does, in one or two sentences, and why it matters to {{company_name}}."),
+        B.p("Our new range is glazed by hand in Bat Trang and starts at 280,000 VND per m²."),
         B.hr(),
-        B.p("Three short points on what's new, the price, and how to get it."),
-        B.btn("See the launch", "https://"),
+        B.p("Hotels get samples at no cost. Pick up to six glazes and they reach you within a week."),
+        B.btn("Order samples", "https://"),
       ];
     case "minimal":
       return [
-        B.hero("A short headline", "One line that says why it matters", "soft"),
-        B.p("Dear {{recipient_name}},"),
-        B.p("Two or three sentences on what you offer {{company_name}} and what you'd like them to do."),
-        B.btn("Learn more", "https://"),
-        B.p("Best regards,\n{{sender_name}}"),
+        B.hero("Tile samples for hotels", "Any of our eight Song Hong glazes", "soft"),
+        B.p("Hi {{recipient_first_name}},"),
+        B.p("If {{company_name}} has rooms to redo next year, I can send samples so you can see the glazes on site."),
+        B.btn("Pick your samples", "https://"),
+        B.p(`{{sender_name}}\n${WORKSPACE.company}`),
       ];
     default:
       return [];
@@ -612,11 +632,12 @@ export const canTransfer = (a: TemplateAccess, viewer: Viewer) => a === "admin" 
 
 export const ownerName = (email: string) => members.find((m) => m.email === email)?.name ?? email.split("@")[0];
 
-/** Why an action is locked, in the viewer's words. */
+/** Why an action is locked, in the viewer's words (≤10 words, PATTERNS 9.13). manage and transfer are the lines
+ *  under the template ⋯ menu's greyed Share / View log / Delete and Transfer owner. */
 export const lockReason = {
   edit: (owner: string) => `Only ${ownerName(owner)} or people they share with can do this.`,
-  manage: (owner: string) => `Only the owner (${ownerName(owner)}) or an admin can do this.`,
-  transfer: "Only a workspace admin can move a template to another owner.",
+  manage: (owner: string) => `Only ${ownerName(owner)} or an admin can share or delete.`,
+  transfer: "Only an admin can change the owner.",
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -624,9 +645,10 @@ export const lockReason = {
 // identities. AC-EC-SA-02: without a sticky choice the admin-marked default is pre-selected.
 // ---------------------------------------------------------------------------------------------------------
 
-export function senderOptions(viewerEmail: string): Sender[] {
+/** `from`: the senders as Settings › Sending has them now (sendersStore). */
+export function senderOptions<T extends Sender>(viewerEmail: string, from: T[]): T[] {
   const me = members.find((m) => m.email === viewerEmail);
-  return senders.filter((s) => s.status === "confirmed" && (s.shared || s.ownerId === me?.id));
+  return from.filter((s) => s.status === "confirmed" && (s.shared || s.ownerId === me?.id));
 }
 
 /** The workspace default sender: the admin's own-domain address, as in Settings › Sending. The shared instant sender

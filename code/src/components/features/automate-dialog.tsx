@@ -20,15 +20,16 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LockedTip } from "@/components/saella/locked-tip";
 import { useUnlocks } from "@/lib/mock/unlocks";
-import { useFocusReturn } from "@/lib/use-focus-return";
+import { focusField, useFocusReturn } from "@/lib/use-focus-return";
 import { useTemplateStore } from "@/lib/mock/use-template-store";
-import { campaignOffReason, liveStatus } from "@/components/features/activation";
+import { CAMPAIGN_ARCHIVED, campaignOffReason, liveStatus } from "@/components/features/activation";
 import { campaignReach } from "@/lib/mock/company-audience";
 import { dailyCapFor, domainOf } from "@/lib/mock/batches";
 import {
   type Schedule,
   automation,
   campaignTimezone,
+  firstRunDay,
   monthlyFor,
   newScheduleId,
   nextRun,
@@ -43,7 +44,6 @@ import {
   timingErrors,
 } from "@/components/features/schedule-parts";
 import {
-  DEFAULT_SENDER_ID,
   type Viewer,
   accessFor,
   canEdit,
@@ -53,6 +53,7 @@ import {
   senderOptions,
   viewerFor,
 } from "@/lib/mock/templates";
+import { sendersStore, useSetting } from "@/app/(app)/settings/_components/settings-store";
 
 // Set or edit a template's schedule (live app ScheduleConfigModal). A schedule sends the template to the campaign's
 // matches, run after run: Saella says
@@ -72,6 +73,7 @@ export function ScheduleDialog({
   onOpenChange,
   viewer,
   scheduleId,
+  focusFallback,
 }: {
   templateId: string;
   open: boolean;
@@ -80,11 +82,13 @@ export function ScheduleDialog({
   viewer?: Viewer;
   /** The schedule to edit; null sets a new one. */
   scheduleId: string | null;
+  /** Where focus goes when the button that opened it is gone. */
+  focusFallback?: () => HTMLElement | null;
 }) {
   const found = findTemplate(templateId);
   const store = useAutomation();
   const templates = useTemplateStore();
-  const focus = useFocusReturn();
+  const focus = useFocusReturn(focusFallback);
   if (!found) return null;
   const { template, campaign } = found;
   const who = viewer ?? viewerFor(null);
@@ -123,7 +127,11 @@ export function ScheduleDialog({
               <Alert variant="warning">
                 <TriangleAlertIcon />
                 <AlertTitle>{ended}</AlertTitle>
-                <AlertDescription>This schedule won&apos;t send any more.</AlertDescription>
+                <AlertDescription>
+                  {ended === CAMPAIGN_ARCHIVED
+                    ? "This schedule sends nothing until you unarchive it."
+                    : "This schedule won't send any more."}
+                </AlertDescription>
               </Alert>
             ) : inactive ? (
               <Alert variant="warning">
@@ -184,7 +192,8 @@ function ScheduleForm({
   });
 
   const paused = schedule?.status === "paused";
-  const own = senderOptions(viewerEmail);
+  const [workspaceSenders] = useSetting(sendersStore);
+  const own = senderOptions(viewerEmail, workspaceSenders);
   // The schedule's own sender stays listed even when this viewer can't pick it (another member's address): it's what
   // the schedule sends from, so the field and its daily cap are never blank. Picking another one is a one-way change.
   const current = schedule?.senderId ? senderById(schedule.senderId) : undefined;
@@ -193,7 +202,7 @@ function ScheduleForm({
   const foreignOwner = foreign ? members.find((m) => m.id === foreign.ownerId)?.name : undefined;
   // A real sender is always picked (no "Business default sender" choice).
   const [senderId, setSenderId] = useState(
-    current?.id ?? (own.some((s) => s.id === DEFAULT_SENDER_ID) ? DEFAULT_SENDER_ID : (own[0]?.id ?? ""))
+    current?.id ?? (own.find((s) => s.isDefault) ?? own[0])?.id ?? ""
   );
   const sender = senders.find((s) => s.id === senderId);
   const cap = dailyCapFor(sender);
@@ -228,9 +237,9 @@ function ScheduleForm({
     if (total - sent > perRunFor(total, cap) && cadence === "once") setCadence("daily");
   }
   const firstDay = campaign.startsOn && campaign.startsOn > TODAY ? campaign.startsOn : TODAY;
-  const [runOn, setRunOn] = useState(schedule?.runOn ?? firstDay);
+  const [pickedRunOn, setRunOn] = useState(schedule?.runOn ?? "");
   const [days, setDays] = useState<string[]>(schedule?.days.map(String) ?? []);
-  // A new schedule starts at 09:00, or the first later hour no running schedule of this template uses.
+  // A new schedule starts at 9:00 AM, or the first later hour no running schedule of this template uses.
   const [sendHour, setSendHour] = useState(() => {
     if (schedule) return schedule.sendHour;
     const tz = campaignTimezone(campaign);
@@ -243,7 +252,10 @@ function ScheduleForm({
   const [showErrors, setShowErrors] = useState(false);
   // Send zone (PATTERNS 9.8): the campaign's country when it targets one, else the workspace's; saved on the schedule.
   const [timezone, setTimezone] = useState(() => schedule?.timezone ?? campaignTimezone(campaign));
-  const { daysError, dateError } = timingErrors({ cadence, days, runOn });
+  // Until a date is picked, Once takes the first day this hour is still to come.
+  const firstRun = firstRunDay({ sendHour, timezone }, campaign.startsOn);
+  const runOn = pickedRunOn || firstRun;
+  const { daysError, dateError, timeError } = timingErrors({ cadence, days, runOn, sendHour, timezone });
   const perRunErr = perRunError(target, Math.max(1, fits), minTarget);
   const nothing = creating && reach.total === 0;
   // Set schedule rules: the campaign hasn't ended (or been archived); no running schedule of this template already sends
@@ -265,7 +277,11 @@ function ScheduleForm({
   }
 
   function save() {
-    if (daysError || dateError || perRunErr) return setShowErrors(true);
+    if (perRunErr || dateError || daysError || timeError) {
+      setShowErrors(true);
+      focusField(perRunErr ? "sch-per-run" : dateError ? "sch-date" : daysError ? "sch-days" : "sch-time");
+      return;
+    }
     const timing = {
       cadence,
       days: cadence === "custom" ? days.map(Number) : [],
@@ -392,7 +408,7 @@ function ScheduleForm({
               paused={paused}
               cadence={cadence}
               days={days.map(Number)}
-              firstDay={cadence === "once" && runOn ? runOn : firstDay}
+              firstDay={cadence === "once" ? runOn : firstRun}
               endsOn={campaign.endsOn}
               balance={balance}
             />

@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { type FollowUp, TODAY, sampleCampaigns } from "@/lib/mock/campaigns";
-import { SHARED_MONTHLY_CAP, SHARED_USED_THIS_MONTH } from "@/lib/mock/constants";
+import { NOW, SHARED_MONTHLY_CAP, SHARED_USED_THIS_MONTH } from "@/lib/mock/constants";
 import { DEFAULT_SENDER_ID, senderById, withBatchTotals } from "@/lib/mock/templates";
 import { UNLOCK_COST } from "@/lib/mock/unlocks";
 import { WORKSPACE_TZ } from "@/lib/time";
@@ -115,7 +115,8 @@ export const WEEKDAYS = [
   { value: 0, short: "Sun" },
 ];
 
-export const hhmm = (h: number) => `${String(h).padStart(2, "0")}:00`;
+/** A send hour as the rest of the app writes times, e.g. "9:00 AM" (PATTERNS.md §9.13). */
+export const hhmm = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? "AM" : "PM"}`;
 export const tzLabel = (tz: string) => TIMEZONES.find((t) => t.value === tz)?.label ?? tz;
 
 /** A campaign market's zone (TIMEZONES), for the schedule's default. */
@@ -137,7 +138,6 @@ export function campaignTimezone(c: { countries: string[] }) {
 const dayLabel = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
-/** "Every day · 09:00", "Tue, Thu · 09:00" or "On Fri, Oct 30 · 09:00" (live app scheduleWhen). */
 export type ScheduleTiming = Pick<Schedule, "cadence" | "days" | "runOn" | "sendHour" | "timezone">;
 
 const WEEK = 7 * 1440;
@@ -172,6 +172,20 @@ export function scheduleClash(a: ScheduleTiming, b: ScheduleTiming) {
   return [...sa.weekly].some((m) => sb.weekly.has(m));
 }
 
+/** Is this hour of this day, in the schedule's time zone, already gone? */
+export const slotPast = (day: string, hour: number, tz: string) =>
+  Date.parse(`${day}T00:00:00Z`) + (hour * 60 - tzOffset(tz)) * 60000 <= Date.parse(NOW);
+
+/** The first day a schedule can run on: today (or the campaign's first day), or the day after when its hour is gone. */
+export function firstRunDay(t: Pick<Schedule, "sendHour" | "timezone">, startsOn?: string) {
+  const from = startsOn && startsOn > TODAY ? startsOn : TODAY;
+  if (!slotPast(from, t.sendHour, t.timezone)) return from;
+  const next = new Date(`${from}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
+/** "Every day · 9:00 AM", "Tue, Thu · 9:00 AM" or "On Fri, Oct 30 · 9:00 AM" (live app scheduleWhen). */
 export function scheduleWhen(s: Pick<Schedule, "cadence" | "days" | "sendHour" | "runOn">) {
   if (s.cadence === "daily") return `Every day · ${hhmm(s.sendHour)}`;
   if (s.cadence === "once") return s.runOn ? `On ${dayLabel(s.runOn)} · ${hhmm(s.sendHour)}` : "No date picked";
@@ -234,14 +248,14 @@ export function runDays(
   return out;
 }
 
-/** Next run from the fixed "today" (morning, local time). Runs at or after today's hour count today. On the shared
- *  sender with nothing left this month, it's the first run day of next month. */
+/** Next run from now: today only while its hour is still to come. On the shared sender with nothing left this month,
+ *  it's the first run day of next month. */
 export function nextRun(
-  s: Pick<Schedule, "cadence" | "days" | "sendHour" | "status" | "runOn"> & Partial<Pick<Schedule, "senderId">>,
+  s: Pick<Schedule, "cadence" | "days" | "sendHour" | "timezone" | "status" | "runOn"> & Partial<Pick<Schedule, "senderId">>,
   startsOn?: string,
 ) {
   if (s.status !== "active") return null;
-  const from = startsOn && startsOn > TODAY ? startsOn : TODAY;
+  const from = firstRunDay(s, startsOn);
   if (s.cadence === "once" && !(s.runOn && s.runOn >= from)) return null;
   const first = runDays(1, 1, {
     cadence: s.cadence,
@@ -252,7 +266,7 @@ export function nextRun(
   return first?.date ? `${dayLabel(first.date)}, ${hhmm(s.sendHour)}` : null;
 }
 
-/** "every day at 09:00", "on Tue, Thu at 09:00" or "once on Fri, Oct 30 at 09:00": the card title's cadence. */
+/** "Every day at 9:00 AM", "Every Tue, Thu at 9:00 AM" or "Once on Fri, Oct 30 at 9:00 AM": the card title's cadence. */
 export function cadenceAt(s: Pick<Schedule, "cadence" | "days" | "sendHour" | "runOn">) {
   const at = `at ${hhmm(s.sendHour)}`;
   if (s.cadence === "daily") return `Every day ${at}`;
@@ -298,7 +312,8 @@ export function runsCovered(runCosts: number[], credits: number) {
  * schedule's companies that don't fit its day are listed after it, undated.
  */
 export function scheduleProgress(
-  s: Pick<Schedule, "perRunCap" | "reach" | "sentCount" | "cadence" | "days" | "runOn"> & Partial<Pick<Schedule, "senderId">>,
+  s: Pick<Schedule, "perRunCap" | "reach" | "sentCount" | "cadence" | "days" | "runOn" | "sendHour" | "timezone"> &
+    Partial<Pick<Schedule, "senderId">>,
   /** The campaign's first day: runs don't start before it. */
   startsOn?: string,
 ) {
@@ -311,7 +326,7 @@ export function scheduleProgress(
     const free = Math.max(0, Math.min(size, unlocked - i * per));
     return { size, credits: (size - free) * UNLOCK_COST };
   });
-  const firstDay = s.cadence === "once" && s.runOn ? s.runOn : startsOn && startsOn > TODAY ? startsOn : TODAY;
+  const firstDay = s.cadence === "once" && s.runOn ? s.runOn : firstRunDay(s, startsOn);
   const days = runDays(left, per, { cadence: s.cadence, days: s.days, firstDay, monthly: scheduleMonthly(s) });
   for (let rest = left - days.reduce((a, r) => a + r.size, 0); rest > 0; rest -= Math.min(per, rest)) {
     days.push({ size: Math.min(per, rest), date: null });
@@ -365,7 +380,7 @@ const initialFlows: Flow[] = [...new Set(followUps.map((t) => t.followUp!.of))].
 
 let state: State = {
   schedules: [
-    // Seeds show the four card states. Running: next run Fri Oct 30, 09:00 GMT+7 is the queued batch b5 on the Batches
+    // Seeds show the four card states. Running: next run Fri Oct 30, 9:00 AM GMT+7 is the queued batch b5 on the Batches
     // screen; its 300 new companies cost 300 credits, within the 820 balance.
     { id: "s-t1", templateId: "t1", status: "active", cadence: "custom", days: [5], sendHour: 9, timezone: "Asia/Ho_Chi_Minh", senderId: "s1", perRunCap: 300, reach: { total: 1200, unlocked: 600 }, sentCount: 600 },
     // Completed: reached every match of the hotels list in September.

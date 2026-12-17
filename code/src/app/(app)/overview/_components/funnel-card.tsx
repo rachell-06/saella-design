@@ -11,6 +11,7 @@
 // thinnest stage keeps a minimum width (MIN_SHARE of Sent) so Replied stays visible; widths are drawn from `plot`,
 // every number shown comes from `value`.
 
+import { useSyncExternalStore } from "react";
 import { Funnel, FunnelChart, LabelList } from "recharts";
 import { type ChartConfig, ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import { ChartCard } from "@/components/saella/chart-card";
@@ -23,7 +24,10 @@ const pct = (part: number, whole: number) => (whole > 0 ? `${((part / whole) * 1
 const shade = (p: number) => `color-mix(in oklch, var(--chart-1) ${p}%, var(--card))`;
 const SHADES = [shade(28), shade(42), shade(58), shade(78), "var(--chart-1)"];
 
-const MARGIN = { left: 76, right: 64, top: 4, bottom: 4 };
+// Room for the labels at the default 16px font; a larger browser font size widens it with them.
+const MARGIN = { left: 76, right: 64 };
+const noop = () => () => {};
+const fontScale = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
 const MIN_SHARE = 0.04;
 const config = { value: { label: "Emails", color: "var(--chart-1)" } } satisfies ChartConfig;
 
@@ -52,6 +56,8 @@ type LabelProps = { x?: number | string; y?: number | string; width?: number | s
 
 export function FunnelCard({ totals }: { totals: Totals }) {
   const data = funnelStages(totals);
+  const scale = useSyncExternalStore(noop, fontScale, () => 1);
+  const margin = { left: MARGIN.left * scale, right: MARGIN.right * scale, top: 4, bottom: 4 };
   const label = (side: "left" | "right") =>
     function StageLabel(p: LabelProps) {
       const [x, y, w, h] = [p.x, p.y, p.width, p.height].map(Number);
@@ -61,12 +67,12 @@ export function FunnelCard({ totals }: { totals: Totals }) {
       const cy = y + h / 2;
       if (side === "left")
         return (
-          <text x={MARGIN.left - 10} y={cy} textAnchor="end" dominantBaseline="central" className="fill-muted-foreground text-xs">
+          <text x={margin.left - 10} y={cy} textAnchor="end" dominantBaseline="central" className="fill-muted-foreground text-xs">
             {s.stage}
           </text>
         );
       return (
-        <text x={2 * cx - MARGIN.left + 10} y={cy} dominantBaseline="central" className="fill-foreground text-xs font-medium tabular-nums">
+        <text x={2 * cx - margin.left + 10} y={cy} dominantBaseline="central" className="fill-foreground text-xs font-medium tabular-nums">
           {n(s.value)}
         </text>
       );
@@ -78,7 +84,7 @@ export function FunnelCard({ totals }: { totals: Totals }) {
         <p className="flex h-48 items-center justify-center text-sm text-muted-foreground">No sends in this period</p>
       ) : (
         <ChartContainer config={config} className="aspect-auto h-48 w-full">
-          <FunnelChart margin={MARGIN}>
+          <FunnelChart margin={margin}>
             <ChartTooltip
               cursor={false}
               content={({ active, payload }) => {
@@ -95,7 +101,8 @@ export function FunnelCard({ totals }: { totals: Totals }) {
                 );
               }}
             />
-            <Funnel className="stroke-card stroke-2" dataKey="plot" data={data} isAnimationActive={false}>
+            {/* Last stage a bar, not a point: Replied keeps its real width (critique 2026-12-15). */}
+            <Funnel className="stroke-card stroke-2" dataKey="plot" data={data} lastShapeType="rectangle" isAnimationActive={false}>
               <LabelList dataKey="stage" content={label("left")} />
               <LabelList dataKey="value" content={label("right")} />
             </Funnel>

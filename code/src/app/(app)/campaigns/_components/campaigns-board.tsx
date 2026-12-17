@@ -29,6 +29,8 @@ import { manyCampaigns } from "@/lib/mock/many-campaigns";
 import { viewerFor } from "@/lib/mock/templates";
 import { type CampaignStarter, NewCampaignDialog, starterHref } from "@/components/features/new-campaign-dialog";
 import { NewTemplateDialog } from "@/components/features/new-template-dialog";
+import { useAutomation } from "@/components/features/automation";
+import { focusField, useFocusReturn } from "@/lib/use-focus-return";
 import { PageHeader } from "@/components/layout/page-header";
 import { usePageScrolled } from "@/lib/use-page-scrolled";
 import { cn } from "@/lib/utils";
@@ -106,7 +108,14 @@ export function CampaignsBoard() {
   const campaignState = useCampaignStore();
   const templateStore = useTemplateStore();
   const campaigns = useCurrentCampaigns(initial);
-  const [query, setQuery] = useState("");
+  const [query, setQueryRaw] = useState("");
+  // Searching opens every match; the ones closed by hand stay closed until the search changes.
+  const [closedInSearch, setClosedInSearch] = useState<Set<string>>(() => new Set());
+  const setQuery = (q: string) => {
+    setQueryRaw(q);
+    setClosedInSearch(new Set());
+  };
+  const automations = useAutomation();
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   // Archive is a flag on the campaign (live is_archived), kept in the campaign store.
   const statusOf = (c: Campaign): CampaignStatus => (isArchived(c.id, campaignState) ? "archived" : campaignStatus(c));
@@ -137,6 +146,7 @@ export function CampaignsBoard() {
   }, [focus]);
   const [editing, setEditing] = useState<Campaign | null>(null);
   const [deleteCampaign, setDeleteCampaign] = useState<Campaign | null>(null);
+  const deleteFocus = useFocusReturn(() => document.getElementById("campaigns-search"));
 
   const paused = previewState === "paused";
   const locked = previewState === "locked";
@@ -211,13 +221,27 @@ export function CampaignsBoard() {
   const limited = !searching && !fullTabs.has(statusTab) && tabAll.length > GROUP_LIMIT;
   const tabList = limited ? tabAll.slice(0, GROUP_LIMIT) : tabAll;
 
+  const withId = (id: string, on: boolean) => (s: Set<string>) => {
+    const next = new Set(s);
+    if (on) next.add(id);
+    else next.delete(id);
+    return next;
+  };
   const setOpen = (id: string, open: boolean) =>
-    setOpenIds((s) => {
-      const next = new Set(s);
-      if (open) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+    searching ? setClosedInSearch(withId(id, !open)) : setOpenIds(withId(id, open));
+
+  // The template's own status, under the campaign's: an archived or ended campaign reads them all as inactive.
+  const ownStatus = (id: string) =>
+    templateStore.patch[id]?.status ??
+    [...initial.flatMap((x) => x.templates), ...templateStore.copies.map((x) => x.template)].find((x) => x.id === id)?.status;
+  /** Something sends by itself in this campaign: archiving or deleting it stops that, unarchiving starts it again. */
+  const automated = (c: Campaign) =>
+    campaignStatus(c) !== "ended" &&
+    c.templates.some(
+      (t) =>
+        ownStatus(t.id) !== "inactive" &&
+        [...automations.schedules, ...automations.flows].some((a) => a.templateId === t.id && a.status === "active")
+    );
 
   function clearFilters() {
     setQuery("");
@@ -237,7 +261,7 @@ export function CampaignsBoard() {
       router.push(starterHref(id, starter));
       return;
     }
-    setOpen(id, true);
+    setOpenIds(withId(id, true));
     clearFilters();
     // Live app: "Campaign created" and the new campaign on top of the board; its empty row surfaces Add template.
     toast.success(`Created “${c.name}”`, {
@@ -248,10 +272,27 @@ export function CampaignsBoard() {
   // Archived campaigns leave the board (AC-EC-C-02), shown again under Filter › Status › Archived; unarchive is the
   // same flag back (live PATCH /api/email/campaigns/:id { is_archived }).
   function setArchived(c: Campaign, archived: boolean) {
+    const sends = automated(c);
+    // The card leaves this list either way: focus moves to the one beside it.
+    const at = tabList.findIndex((x) => x.id === c.id);
+    const beside = tabList[at + 1] ?? tabList[at - 1];
     campaignActions.setArchived(c.id, archived);
+    focusField(beside ? `campaign-open-${beside.id}` : "campaigns-search");
     toast.success(archived ? `Archived “${c.name}”` : `Restored “${c.name}”`, {
-      description: archived ? "Pick Archived under Filter to see it." : undefined,
-      action: { label: "Undo", onClick: () => campaignActions.setArchived(c.id, !archived) },
+      description: archived
+        ? `${sends ? "Its schedule and follow-ups stop. " : ""}Pick Archived under Filter to see it.`
+        : sends
+          ? "Its schedule and follow-ups run again."
+          : undefined,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          campaignActions.setArchived(c.id, !archived);
+          // Leaving the toast hands focus back to what had it before; that comes first, then the restored card.
+          (document.activeElement as HTMLElement | null)?.blur();
+          focusField(`campaign-open-${c.id}`);
+        },
+      },
     });
   }
 
@@ -260,12 +301,8 @@ export function CampaignsBoard() {
     // An ended campaign moved back into its period stays off (live campaign-expiry: reviving doesn't switch the
     // templates back on; whoever extends it chooses what runs again).
     if (before && campaignStatus(before) === "ended" && campaignStatus({ ...before, ...fields }) !== "ended")
-      for (const t of before.templates) {
-        const own =
-          templateStore.patch[t.id]?.status ??
-          [...initial.flatMap((x) => x.templates), ...templateStore.copies.map((x) => x.template)].find((x) => x.id === t.id)?.status;
-        if (own !== "inactive") templateActions.setStatus(t.id, "inactive", viewer.email);
-      }
+      for (const t of before.templates)
+        if (ownStatus(t.id) !== "inactive") templateActions.setStatus(t.id, "inactive", viewer.email);
     campaignActions.update(id, fields);
     setEditing(null);
     toast.success("Campaign updated");
@@ -419,8 +456,8 @@ export function CampaignsBoard() {
                   status={statusOf(c)}
                   campaigns={copyTargets}
                   viewer={viewer}
-                  // Searching opens the matching campaigns so template hits are visible.
-                  open={openIds.has(c.id) || searching}
+                  // Searching opens the matching campaigns so template hits are visible; each can still be closed.
+                  open={searching ? !closedInSearch.has(c.id) : openIds.has(c.id)}
                   onOpenChange={(o) => setOpen(c.id, o)}
                   sendingBlocked={sendingBlocked}
                   onAddTemplate={() => setAddingTo(c.id)}
@@ -459,12 +496,13 @@ export function CampaignsBoard() {
       <EditCampaignDialog campaign={editing} onOpenChange={(o) => !o && setEditing(null)} onSave={saveEdit} />
 
       <AlertDialog open={deleteCampaign !== null} onOpenChange={(o) => !o && setDeleteCampaign(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent {...deleteFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete campaign “{deleteCampaign?.name}”?</AlertDialogTitle>
             {/* Same wording as Delete template (template-menu.tsx): what goes with it, then what stays. */}
             <AlertDialogDescription>
               Its templates are deleted with it. Sent batches keep their reports.
+              {deleteCampaign && automated(deleteCampaign) && " Its schedule and follow-ups stop."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -500,6 +538,7 @@ function Toolbar({ query, onQueryChange }: { query: string; onQueryChange: (q: s
         <SearchIcon />
       </InputGroupAddon>
       <InputGroupInput
+        id="campaigns-search"
         type="search"
         aria-label="Search campaigns or templates"
         placeholder="Search campaigns or templates"

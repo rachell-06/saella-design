@@ -130,7 +130,7 @@ export function EmailBody({
 /** The unsubscribe footer Saella appends when the body has none (Repo src/lib/email/render.ts:153). */
 function UnsubFooter({ mode }: { mode: "edit" | "preview" }) {
   return (
-    <p className="mt-4 border-t pt-3 text-center text-xs text-subtle-foreground">
+    <p className="mt-4 border-t pt-3 text-center text-xs text-muted-foreground">
       You received this email from Northwind Ceramics. <span className="underline">Unsubscribe</span>
       {mode === "edit" && " · added automatically"}
     </p>
@@ -197,11 +197,12 @@ export function BlockView({
             b.tone === "ink" && "bg-foreground text-background"
           )}
         >
-          <p className="text-3xl font-semibold tracking-display">
+          {/* Balanced lines: a narrow preview never leaves one word alone on the last line ("Bat / Trang"). */}
+          <p className="text-3xl font-semibold tracking-display text-balance">
             {T(b.headline)}
           </p>
           {b.subline && (
-            <p className="text-base opacity-90">
+            <p className="text-base text-balance opacity-90">
               {T(b.subline)}
             </p>
           )}

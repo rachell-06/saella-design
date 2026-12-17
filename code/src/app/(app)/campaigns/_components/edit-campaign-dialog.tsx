@@ -17,6 +17,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { MARKETS, TODAY, type Campaign } from "@/lib/mock/campaigns";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { IndustryPicker } from "@/components/features/new-campaign-dialog";
 
 // Edit campaign (live app: the same modal as New campaign, without "Start with"; PATCH /api/email/campaigns/:id).
@@ -38,9 +39,10 @@ export function EditCampaignDialog({
   onOpenChange: (open: boolean) => void;
   onSave: (id: string, fields: CampaignFields) => void;
 }) {
+  const focus = useFocusReturn();
   return (
     <Dialog open={campaign !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl" aria-describedby={undefined}>
+      <DialogContent className="sm:max-w-2xl" aria-describedby={undefined} {...focus}>
         {/* Keyed so the form starts from the campaign each time it opens. */}
         {campaign && <EditForm key={campaign.id} campaign={campaign} onSave={onSave} />}
       </DialogContent>
@@ -63,6 +65,7 @@ function EditForm({ campaign, onSave }: { campaign: Campaign; onSave: (id: strin
     e.preventDefault();
     if (!name.trim()) {
       setShowError(true);
+      document.getElementById("ec-name")?.focus();
       return;
     }
     onSave(campaign.id, {
@@ -90,9 +93,9 @@ function EditForm({ campaign, onSave }: { campaign: Campaign; onSave: (id: strin
             value={name}
             onChange={(e) => setName(e.target.value)}
             aria-invalid={(showError && !name.trim()) || undefined}
-            autoFocus
+            aria-describedby={showError && !name.trim() ? "ec-name-error" : undefined}
           />
-          {showError && !name.trim() && <FieldError>Give the campaign a name</FieldError>}
+          {showError && !name.trim() && <FieldError id="ec-name-error">Give the campaign a name</FieldError>}
         </Field>
         <Field>
           <FieldLabel htmlFor="ec-desc">Description (optional)</FieldLabel>

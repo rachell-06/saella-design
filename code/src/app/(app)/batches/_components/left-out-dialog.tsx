@@ -1,6 +1,7 @@
 "use client";
 
 import { SCROLL_DIALOG_LIST } from "@/lib/scroll";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { useState } from "react";
 import Link from "next/link";
 import { ChevronRightIcon } from "lucide-react";
@@ -53,6 +54,7 @@ export function LeftOutDialog({
   templateId?: string;
   excludeTags: string[];
 }) {
+  const focus = useFocusReturn();
   const skipped = audience.contacts - audience.recipients;
   // The send that already reached these tags with this template, to link its report.
   const picked = new Set(audience.tags.map((t) => t.toLowerCase()));
@@ -127,7 +129,7 @@ export function LeftOutDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl" {...focus}>
         <DialogHeader>
           <DialogTitle className="tabular-nums">{skipped === 0 ? "No one is skipped" : `${n(skipped)} skipped`}</DialogTitle>
           <DialogDescription className="tabular-nums">

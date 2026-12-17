@@ -2,6 +2,7 @@
 
 import { SCROLL_DIALOG_TABLE } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { useState } from "react";
 import {
   CircleAlertIcon,
@@ -50,6 +51,7 @@ import {
   type Recipient,
   type RecipientCheck,
   TAG_LABEL,
+  displayName,
 } from "./recipient-check";
 
 // Per-recipient check on Review (R2). For each merge tag the template uses: who has no value for it, what the line
@@ -268,17 +270,18 @@ function MissingRow({
                 disabled={handling !== "fallback"}
                 aria-label={`Fallback for ${TAG_LABEL[issue.tag]}`}
                 aria-invalid={empty || undefined}
+                aria-describedby={handling === "fallback" ? `${id}-note` : undefined}
                 onChange={(e) => onFallback(e.target.value)}
               />
             </Field>
           </div>
           {handling === "fallback" &&
             (empty ? (
-              <FieldError className="ps-6">
+              <FieldError id={`${id}-note`} className="ps-6">
                 Type a word for the fallback, or leave these recipients out.
               </FieldError>
             ) : (
-              <FieldDescription className="ps-6">
+              <FieldDescription id={`${id}-note`} className="ps-6">
                 They get “{withFallback}”.
               </FieldDescription>
             ))}
@@ -309,8 +312,9 @@ function PeopleDialog({
   onClose: () => void;
 }) {
   const count = issue.people.length;
+  const focus = useFocusReturn();
   const rows: Recipient[] = issue.people.slice(0, SHOWN);
-  const name = (r: Recipient) => `${r.firstName} ${r.lastName}`.trim();
+  const name = displayName;
   const showName = rows.some((r) => name(r));
   // Saella companies carry no contact tags: no Tags column then.
   const showTags = issue.people.some((p) => p.tags.length > 0);
@@ -321,7 +325,7 @@ function PeopleDialog({
         ? `They get “${short(resolveTags(issue.line, { [issue.tag]: fallback.trim() }))}” unless you leave them out.`
         : "Type a fallback word, or leave them out of this batch.";
   return (
-    <DialogContent className="sm:max-w-2xl">
+    <DialogContent className="sm:max-w-2xl" {...focus}>
       <DialogHeader>
         <DialogTitle className="tabular-nums">
           {n(count)} {count === 1 ? "recipient has" : "recipients have"} no{" "}

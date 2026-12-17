@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -60,6 +60,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { sendersStore, useSetting } from "@/app/(app)/settings/_components/settings-store";
 import { formatTime } from "@/lib/time";
 import { ScheduleDialog } from "@/components/features/automate-dialog";
 import { LockedTip } from "@/components/saella/locked-tip";
@@ -78,7 +79,8 @@ import { CAMPAIGN_ARCHIVED, CAMPAIGN_ENDED } from "@/components/features/activat
 import { UnsavedDialog } from "@/components/saella/unsaved-dialog";
 import { MERGE_TAG_MENU_CLASS, MergeTagItems } from "@/components/features/merge-tag-items";
 import { type LeaveTarget, useLeaveGuard } from "@/lib/leave-guard";
-import { templateActions } from "@/lib/mock/template-store";
+import { focusField, useFocusReturn } from "@/lib/use-focus-return";
+import { type EditedContent, templateActions } from "@/lib/mock/template-store";
 import {
   type Block,
   type BlockType,
@@ -102,8 +104,8 @@ import {
   viewerFor,
 } from "@/lib/mock/templates";
 import { AddBlockItems, type BlockRequest, DesignCanvas } from "./design-canvas";
-import { EnvelopeRow, EnvelopeTagRow, FLAT_CONTROL } from "./envelope";
-import { LetterEditor } from "./letter-editor";
+import { EnvelopeRow, EnvelopeTagRow, FLAT_CONTROL, errorProps } from "./envelope";
+import { LetterEditor, replaceLetter } from "./letter-editor";
 import { blocksToHtml, designToHtml, htmlToBlocks, htmlToDesign, joinHtmlBlock, sanitizeHtml, splitHtmlBlock } from "@/lib/mock/templates-html";
 import { HtmlBlockArea, HtmlSource, SourceToggle } from "./html-tools";
 import { type Issue, checkContent, checkSubject } from "./content-check";
@@ -148,6 +150,19 @@ type Snapshot = {
   htmlBlock: string;
 };
 
+/** One "Use this draft": what the fields and the letter held before and after, so Undo puts the fields back together
+ *  with the text. A field the user has edited since keeps the edit. */
+type AiField = "name" | "subject" | "preheader";
+const AI_FIELDS: AiField[] = ["name", "subject", "preheader"];
+type AiStep = Record<"before" | "after", Pick<Snapshot, AiField> & { html?: string }>;
+
+/** Where focus goes when a dialog's own button went with the change it made: the header's main action. */
+const mainAction = () =>
+  document.getElementById("ed-send") ?? document.querySelector<HTMLElement>("#ed-mark-active:enabled") ?? document.getElementById("ed-name");
+
+/** A new template was just saved: its own page opens with the focus on the main action, where the save was. */
+let justCreated = false;
+
 const ATTACH_MAX = 10 * 1024 * 1024;
 const fileSize = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
@@ -181,6 +196,7 @@ function Editor({ id }: { id: string }) {
   const router = useRouter();
   const previewState = params.get("state");
   const viewer = viewerFor(previewState);
+  const [workspaceSenders] = useSetting(sendersStore);
   const isDraft = id === "draft";
   const found = isDraft ? null : findTemplate(id);
   const copyTo = useCopyTemplate(viewer);
@@ -259,12 +275,34 @@ function Editor({ id }: { id: string }) {
       next.delete(field);
       return next;
     });
-  const [letterEpoch, setLetterEpoch] = useState(0);
+  const letterRef = useRef<TipTapEditor | null>(null);
+  const aiSteps = useRef<AiStep[]>([]);
+  // One template per new-template page: a double click on Save draft or Mark active can't create two.
+  const created = useRef(false);
+  useEffect(
+    () => () => {
+      created.current = false;
+    },
+    []
+  );
+  useEffect(() => {
+    if (!justCreated || isDraft) return;
+    justCreated = false;
+    // After the first block's text took the caret. "Ready to send" (?ready=1) takes the focus itself.
+    if (params.get("new") === "1") window.setTimeout(() => mainAction()?.focus(), 100);
+    // On arrival only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const kindFocus = useFocusReturn(() => document.getElementById("ed-kind"));
+  const readyFocus = useFocusReturn(mainAction);
+  const leaveFocus = useFocusReturn(mainAction);
+  const deactivateFocus = useFocusReturn(mainAction);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   // Visual | HTML (live app): the HTML view's text, kept as typed while it's open.
   const [source, setSource] = useState(false);
   const [sourceText, setSourceText] = useState("");
+  const sourceEdited = useRef(false);
   const [checkOpen, setCheckOpen] = useState(false);
   const [blockRequest, setBlockRequest] = useState<BlockRequest | null>(null);
   // A Letter's image picked in the content check: the editor selects it.
@@ -322,16 +360,55 @@ function Editor({ id }: { id: string }) {
 
   /** Drag, Alt+↑/↓ or the bar's arrows. A drag can be undone from the toast. */
   function reorder(from: number, to: number) {
-    const before = doc.blocks;
-    setBlocks((all) => {
-      const next = [...all];
-      const [b] = next.splice(from, 1);
+    const id = doc.blocks[from]?.id;
+    const place = (all: Block[], to: number) => {
+      const b = all.find((x) => x.id === id);
+      if (!b) return all;
+      const next = all.filter((x) => x.id !== id);
       next.splice(to, 0, b);
       return next;
-    });
-    if (Math.abs(to - from) > 1)
-      toast("Moved", { action: { label: "Undo", onClick: () => setDoc((d) => ({ ...d, blocks: before })) } });
+    };
+    setBlocks((all) => place(all, to));
+    // Only this block goes back: edits made since stay.
+    if (Math.abs(to - from) > 1) toast("Moved", { action: { label: "Undo", onClick: () => setBlocks((all) => place(all, from)) } });
   }
+
+  function deleteBlock() {
+    if (!selected) return;
+    const [b, at] = [selected, selectedIndex];
+    setBlocks((all) => all.filter((x) => x.id !== b.id));
+    setSelectedId(doc.blocks[at + 1]?.id ?? doc.blocks[at - 1]?.id ?? null);
+    setActiveField(null);
+    toast("Block deleted", {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          setBlocks((all) => (all.some((x) => x.id === b.id) ? all : [...all.slice(0, at), b, ...all.slice(at)]));
+          setSelectedId(b.id);
+        },
+      },
+    });
+  }
+
+  function changeHtmlBlock(htmlBlock: string) {
+    const before = doc.htmlBlock;
+    patch({ htmlBlock });
+    if (!htmlBlock.trim() && before.trim())
+      toast("HTML block removed", {
+        action: { label: "Undo", onClick: () => setDoc((d) => (d.htmlBlock.trim() ? d : { ...d, htmlBlock: before })) },
+      });
+  }
+
+  /** The email as it goes to the store, or into a copy. */
+  const content = (): EditedContent => ({
+    kind: doc.kind,
+    subject: doc.subject,
+    preheader: doc.preheader,
+    senderId: doc.senderId,
+    blocks: bodyBlocks,
+    html: letter ? joinHtmlBlock(doc.html, doc.htmlBlock) : undefined,
+    attachments: doc.attachments,
+  });
 
   function save(markActive: boolean, opts?: { stay?: boolean }): boolean {
     if (previewState === "revoked") {
@@ -341,31 +418,28 @@ function Editor({ id }: { id: string }) {
       });
       return false;
     }
+    // The row says what's missing.
     if (!doc.name.trim()) {
-      toast.error("Give the template a name first");
+      focusField("ed-name");
       return false;
     }
     if (isDraft) {
+      if (created.current) return false;
       // A draft saves without a subject. The live POST needs one and pre-fills "Subject — update me"; the mock keeps it
       // empty instead, so Check still lists "Add a subject" and blocks Mark active. Saved to the same store as copies, so
       // lists and New batch can pick it.
       const campaign = allCampaigns.find((c) => c.id === doc.campaignId);
       if (!campaign) {
-        toast.error("Pick a campaign first");
+        setDetailsOpen(true);
+        focusField("ed-campaign");
         return false;
       }
+      created.current = true;
+      justCreated = true;
       const newId = templateActions.create(
         campaign,
         { name: doc.name.trim(), status: markActive ? "active" : "inactive" },
-        {
-          kind: doc.kind,
-          subject: doc.subject,
-          preheader: doc.preheader,
-          senderId: doc.senderId,
-          blocks: bodyBlocks,
-          html: letter ? joinHtmlBlock(doc.html, doc.htmlBlock) : undefined,
-          attachments: doc.attachments,
-        },
+        content(),
         viewer.email
       );
       setSaved(doc);
@@ -400,15 +474,7 @@ function Editor({ id }: { id: string }) {
     templateActions.update(
       id,
       { name: doc.name.trim(), status: nextStatus },
-      {
-        kind: doc.kind,
-        subject: doc.subject,
-        preheader: doc.preheader,
-        senderId: doc.senderId,
-        blocks: bodyBlocks,
-        html: letter ? joinHtmlBlock(doc.html, doc.htmlBlock) : undefined,
-        attachments: doc.attachments,
-      },
+      content(),
       viewer.email,
       moveTo && { id: moveTo.id, name: moveTo.name }
     );
@@ -448,18 +514,22 @@ function Editor({ id }: { id: string }) {
   }
 
   function applyDraft(d: Draft) {
-    const before = doc;
     // The name is the user's: Saella only names a new template still on its "Untitled …" name.
     const untitled = !doc.name.trim() || (draftUntitled && doc.name === initial.name);
     const name = untitled && d.name ? d.name : doc.name;
-    setDoc((x) => ({
-      ...x,
-      name,
-      subject: d.subject ?? x.subject,
-      preheader: d.preheader ?? x.preheader,
-      ...(x.kind === "letter" ? { html: blocksToHtml(d.blocks) } : { blocks: d.blocks }),
-    }));
-    setLetterEpoch((n) => n + 1);
+    const { blocks } = doc;
+    const step: AiStep = {
+      before: { name: doc.name, subject: doc.subject, preheader: doc.preheader },
+      after: { name, subject: d.subject ?? doc.subject, preheader: d.preheader ?? doc.preheader },
+    };
+    patch({ ...step.after, ...(letter ? {} : { blocks: d.blocks }) });
+    if (letter) {
+      setSource(false);
+      const r = letterRef.current && replaceLetter(letterRef.current, blocksToHtml(d.blocks));
+      step.before.html = r?.from;
+      step.after.html = r?.to;
+    }
+    aiSteps.current.push(step);
     setAiFilled(new Set([...(name !== doc.name ? ["name"] : []), ...(d.subject ? ["subject"] : []), ...(d.preheader ? ["preheader"] : [])]));
     setSelectedId(d.blocks[0]?.id ?? null);
     toast.success("Saella's draft is in", {
@@ -467,12 +537,42 @@ function Editor({ id }: { id: string }) {
       action: {
         label: "Undo",
         onClick: () => {
-          setDoc(before);
+          if (letter) {
+            // The same Undo as the toolbar's, only while the draft is still the last change to the letter.
+            if (letterRef.current && letterRef.current.getHTML() === step.after.html) letterRef.current.commands.undo();
+            else toast("Your edits are kept", { description: "Use Undo above the letter to step back." });
+            return;
+          }
+          setDoc((x) => (x.blocks === d.blocks ? { ...x, ...aiFields(x, step.after, step.before), blocks } : x));
           setAiFilled(new Set());
-          setLetterEpoch((n) => n + 1);
         },
       },
     });
+  }
+
+  /** The fields that still hold `from`, moved to `to`. */
+  function aiFields(x: Snapshot, from: AiStep["before"], to: AiStep["before"]) {
+    return Object.fromEntries(AI_FIELDS.filter((f) => x[f] === from[f]).map((f) => [f, to[f]]));
+  }
+
+  /** Every change to the letter. Undo or Redo across a Saella draft takes its subject, preheader and name along. */
+  function changeLetter(html: string, history: boolean) {
+    const steps = history ? aiSteps.current.filter((s) => s.before.html === html || s.after.html === html) : [];
+    setDoc((d) => {
+      let x: Snapshot = { ...d, html };
+      for (const s of steps) x = { ...x, ...(s.before.html === html ? aiFields(x, s.after, s.before) : aiFields(x, s.before, s.after)) };
+      return x;
+    });
+    if (steps.some((s) => s.before.html === html)) setAiFilled(new Set());
+  }
+
+  /** Ctrl+Z in a field Saella filled: back to what the user had. */
+  function undoField(f: AiField) {
+    const s = aiSteps.current.findLast((x) => x.after[f] === doc[f] && x.before[f] !== x.after[f]);
+    if (!s) return false;
+    patch({ [f]: s.before[f] });
+    unmark(f);
+    return true;
   }
 
   function goToIssue(issue: Issue) {
@@ -515,7 +615,7 @@ function Editor({ id }: { id: string }) {
       </>
     );
 
-  const senderList = senderOptions(viewer.email);
+  const senderList = senderOptions(viewer.email, workspaceSenders);
   const currentSender = senderById(doc.senderId);
   // Opened from New batch › Review › Edit template (?batch=): Send batch goes back to that Review, the picks kept,
   // instead of starting a new batch.
@@ -536,6 +636,12 @@ function Editor({ id }: { id: string }) {
           : undefined;
   const activateReason = campaignOff ? `${campaignOff}. Move it to a running campaign in Details.` : markReason;
   const checkCount = errors.length + warnings.length;
+  // An active template can be sent, so it's never saved broken: not here, not on the way out.
+  const leaveLocked = status === "active" && markReason ? `An active template can be sent. ${markReason}.` : undefined;
+  const nameError = doc.name.trim() ? undefined : "Give the template a name";
+  // A new template isn't called broken before anything is typed.
+  const fieldError = (f: Issue["field"]) =>
+    f === "subject" && isDraft && !dirty ? undefined : issues.find((i) => i.field === f && i.severity === "error")?.title;
 
   // Left of the save buttons: the page's results (existing templates) and the content check, next to the action it
   // blocks. The check disappears when there is nothing to fix.
@@ -551,7 +657,12 @@ function Editor({ id }: { id: string }) {
     </>
   );
   const actions = readOnly ? (
-    <Button size="sm" variant="outline" onClick={() => found && copyTo(found.template, found.campaign)}>
+    // What's on screen: after losing access, the edits that couldn't be saved go into the copy.
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => found && copyTo({ ...found.template, name: doc.name.trim() || found.template.name }, found.campaign, content())}
+    >
       <CopyIcon data-icon="inline-start" />
       Make a copy
     </Button>
@@ -564,7 +675,7 @@ function Editor({ id }: { id: string }) {
         Save draft
       </Button>
       <LockedTip reason={activateReason}>
-        <Button size="sm" onClick={() => save(true)} disabled={Boolean(activateReason)}>
+        <Button id="ed-mark-active" size="sm" onClick={() => save(true)} disabled={Boolean(activateReason)}>
           Mark active
         </Button>
       </LockedTip>
@@ -573,7 +684,7 @@ function Editor({ id }: { id: string }) {
     // Active (live app): save, and Send batch as the main action. A Link, so the unsaved guard asks first.
     <>
       {leading}
-      <LockedTip reason={markReason && "An active template can be sent. " + markReason}>
+      <LockedTip reason={leaveLocked}>
         <Button size="sm" variant="outline" onClick={() => save(false)} disabled={!dirty || Boolean(markReason)}>
           <SaveIcon data-icon="inline-start" />
           Save changes
@@ -597,7 +708,7 @@ function Editor({ id }: { id: string }) {
       </DropdownMenu>
       <Hint label={batchReturn ? "Back to your batch, picks kept, to send this version" : "Pick the audience, then queue the batch"}>
       <Button size="sm" asChild>
-        <Link href={batchReturn ?? `/batches/new?template=${encodeURIComponent(id)}&step=1`}>
+        <Link id="ed-send" href={batchReturn ?? `/batches/new?template=${encodeURIComponent(id)}&step=1`}>
           <SendIcon data-icon="inline-start" />
           Send batch
         </Link>
@@ -625,12 +736,14 @@ function Editor({ id }: { id: string }) {
     if (html === source) return;
     // One element per line, so the HTML reads (the letter's HTML comes from the editor as a single line).
     if (html) setSourceText(letter ? doc.html.replace(/(<\/(?:p|h[1-6]|ul|ol|li|blockquote)>|<hr>|<img\b[^>]*>)(?!\n)/g, "$1\n") : designToHtml(doc.blocks));
-    // Back to Visual: the Letter editor reloads the HTML that was typed.
-    else if (letter) setLetterEpoch((n) => n + 1);
+    // Back to Visual: the Letter editor takes the HTML that was typed, as one step to undo.
+    else if (letter && sourceEdited.current && letterRef.current) replaceLetter(letterRef.current, doc.html);
+    sourceEdited.current = false;
     setSource(html);
   }
   function editSource(text: string) {
     setSourceText(text);
+    sourceEdited.current = true;
     const clean = sanitizeHtml(text);
     if (letter) patch({ html: clean });
     else patch({ blocks: htmlToDesign(clean) });
@@ -701,7 +814,7 @@ function Editor({ id }: { id: string }) {
                     {/* A dropdown, not two buttons: the kind is set once. Switching still asks first (the AlertDialog below). */}
                     <Select value={doc.kind} onValueChange={(v) => v !== doc.kind && setPendingKind(v as TemplateKind)} disabled={readOnly}>
                       <Hint label="Letter: you write it. Design: built from blocks.">
-                        <SelectTrigger size="sm" aria-label="Template kind" className="min-w-28">
+                        <SelectTrigger id="ed-kind" size="sm" aria-label="Template kind" className="min-w-28">
                           <SelectValue />
                         </SelectTrigger>
                       </Hint>
@@ -722,9 +835,9 @@ function Editor({ id }: { id: string }) {
                 </div>
               </div>
               <CollapsibleContent>
-                    <EnvelopeRow label="Campaign" htmlFor="ed-campaign">
+                    <EnvelopeRow label="Campaign" htmlFor="ed-campaign" error={docCampaign ? undefined : "Pick a campaign"}>
                       <Select value={doc.campaignId} onValueChange={(v) => patch({ campaignId: v })} disabled={readOnly}>
-                        <SelectTrigger id="ed-campaign" className={cn(FLAT_CONTROL, "w-full")}>
+                        <SelectTrigger id="ed-campaign" className={cn(FLAT_CONTROL, "w-full")} {...errorProps("ed-campaign", docCampaign ? undefined : "Pick a campaign")}>
                           <SelectValue placeholder="Pick a campaign" />
                         </SelectTrigger>
                         <SelectContent>
@@ -742,9 +855,9 @@ function Editor({ id }: { id: string }) {
                         </SelectContent>
                       </Select>
                     </EnvelopeRow>
-                    <EnvelopeRow label="From" htmlFor="ed-sender" invalid={issues.some((i) => i.field === "sender")}>
+                    <EnvelopeRow label="From" htmlFor="ed-sender" error={fieldError("sender")}>
                       <Select value={doc.senderId} onValueChange={(v) => patch({ senderId: v })} disabled={readOnly}>
-                        <SelectTrigger id="ed-sender" className={cn(FLAT_CONTROL, "w-full")}>
+                        <SelectTrigger id="ed-sender" className={cn(FLAT_CONTROL, "w-full")} {...errorProps("ed-sender", fieldError("sender"))}>
                           <SelectValue>{currentSender ? `${currentSender.name} · ${currentSender.email}` : "Pick a sender"}</SelectValue>
                         </SelectTrigger>
                         <SelectContent>
@@ -754,7 +867,7 @@ function Editor({ id }: { id: string }) {
                                 {s.name} · {s.email}
                               </SelectItem>
                             ))}
-                            {currentSender && !senderList.includes(currentSender) && (
+                            {currentSender && !senderList.some((s) => s.id === currentSender.id) && (
                               <SelectItem value={currentSender.id} disabled>
                                 {currentSender.name} · {currentSender.email} (only its owner can pick it)
                               </SelectItem>
@@ -766,7 +879,7 @@ function Editor({ id }: { id: string }) {
               </CollapsibleContent>
             </Collapsible>
             {/* Always visible, as in the live editor. */}
-            <EnvelopeRow label="Template name" htmlFor="ed-name" mark={aiFilled.has("name") && <AiMark />} invalid={!doc.name.trim()}>
+            <EnvelopeRow label="Template name" htmlFor="ed-name" mark={aiFilled.has("name") && <AiMark />} error={nameError}>
               <Input
                 id="ed-name"
                 value={doc.name}
@@ -777,6 +890,7 @@ function Editor({ id }: { id: string }) {
                 disabled={readOnly}
                 placeholder="Only your team sees it"
                 className={FLAT_CONTROL}
+                {...errorProps("ed-name", nameError)}
               />
             </EnvelopeRow>
             <EnvelopeTagRow
@@ -791,7 +905,8 @@ function Editor({ id }: { id: string }) {
               disabled={readOnly}
               placeholder="What the recipient sees first"
               extra={doc.subject.trim() ? <SubjectCheckButton checks={subjectChecks} /> : undefined}
-              invalid={(!isDraft || dirty) && issues.some((i) => i.field === "subject" && i.severity === "error")}
+              error={fieldError("subject")}
+              onUndo={() => undoField("subject")}
             />
             <EnvelopeTagRow
               id="ed-preheader"
@@ -802,13 +917,15 @@ function Editor({ id }: { id: string }) {
                 unmark("preheader");
               }}
               mark={aiFilled.has("preheader") && <AiMark />}
+              error={fieldError("preheader")}
+              onUndo={() => undoField("preheader")}
               disabled={readOnly}
               placeholder="Inbox preview line, optional"
             />
           </div>
 
 
-          {letter && source ? (
+          {letter && source && (
             // HTML view of the Letter (live app: Visual | HTML).
             <>
               <div className="flex items-center gap-2 border-b pb-1.5">
@@ -817,13 +934,15 @@ function Editor({ id }: { id: string }) {
               </div>
               <HtmlSource value={sourceText} onChange={editSource} disabled={readOnly} hint="Drop an .html file here to load it." />
             </>
-          ) : letter ? (
+          )}
+          {letter ? (
             // Letter: rich text like the live app's EmailEditor (TipTap); toolbar on top, Write with Saella at its right.
-            <>
+            // Only hidden behind the HTML view, so its undo history is still there on the way back.
+            <div className={cn("flex flex-col gap-3", source && "hidden")}>
               <LetterEditor
-                key={`letter-${letterEpoch}`}
                 value={doc.html}
-                onChange={(html) => patch({ html })}
+                editorRef={letterRef}
+                onChange={changeLetter}
                 disabled={readOnly}
                 onAttach={() => fileRef.current?.click()}
                 focusImage={letterImage}
@@ -833,8 +952,8 @@ function Editor({ id }: { id: string }) {
                 }
               />
               {/* The live app's HTML block below the text (sent as an image). */}
-              <HtmlBlockArea block={doc.htmlBlock} onChange={(htmlBlock) => patch({ htmlBlock })} disabled={readOnly} />
-            </>
+              <HtmlBlockArea block={doc.htmlBlock} onChange={changeHtmlBlock} disabled={readOnly} />
+            </div>
           ) : (
             <>
           {/* Toolbar + the selected block's properties, kept in view while the email scrolls. */}
@@ -847,7 +966,7 @@ function Editor({ id }: { id: string }) {
                     place. */}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" disabled={source}>
+                    <Button id="ed-add-block" variant="ghost" size="sm" disabled={source}>
                       <PlusIcon data-icon="inline-start" />
                       Add block
                     </Button>
@@ -904,11 +1023,7 @@ function Editor({ id }: { id: string }) {
                   setBlocks((all) => [...all.slice(0, selectedIndex + 1), copy, ...all.slice(selectedIndex + 1)]);
                   setSelectedId(copy.id);
                 }}
-                onDelete={() => {
-                  setBlocks((all) => all.filter((x) => x.id !== selectedId));
-                  setSelectedId(doc.blocks[selectedIndex + 1]?.id ?? doc.blocks[selectedIndex - 1]?.id ?? null);
-                  setActiveField(null);
-                }}
+                onDelete={deleteBlock}
                 onActiveEditor={setActiveField}
               />
             )}
@@ -1004,7 +1119,7 @@ function Editor({ id }: { id: string }) {
           if (params.get("ready")) router.replace(`/templates/${id}/edit`);
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" {...readyFocus}>
           <DialogHeader>
             <DialogTitle>Ready to send “{doc.name}”</DialogTitle>
             <DialogDescription>It&apos;s saved and active. What would you like to do next?</DialogDescription>
@@ -1035,10 +1150,10 @@ function Editor({ id }: { id: string }) {
         </DialogContent>
       </Dialog>
 
-      {!isDraft && <ScheduleDialog templateId={id} scheduleId={null} open={scheduling} onOpenChange={setScheduling} />}
+      {!isDraft && <ScheduleDialog templateId={id} scheduleId={null} open={scheduling} onOpenChange={setScheduling} focusFallback={mainAction} />}
 
       <AlertDialog open={pendingKind !== null} onOpenChange={(o) => !o && setPendingKind(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent {...kindFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Switch to {pendingKind === "design" ? "Design" : "Letter"}?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -1056,8 +1171,9 @@ function Editor({ id }: { id: string }) {
                   patch({ kind: "design", blocks: convertBlocks(htmlToBlocks(joinHtmlBlock(doc.html, doc.htmlBlock)), "design"), html: "", htmlBlock: "" });
                 if (pendingKind === "letter") {
                   patch({ kind: "letter", html: blocksToHtml(convertBlocks(doc.blocks, "letter")), blocks: [] });
-                  setLetterEpoch((n) => n + 1);
                 }
+                // The other kind starts its own history.
+                aiSteps.current = [];
                 setPendingKind(null);
               }}
             >
@@ -1073,9 +1189,11 @@ function Editor({ id }: { id: string }) {
           tabIndex={-1}
           className="outline-none data-[size=default]:sm:max-w-lg"
           onOpenAutoFocus={(e) => {
+            leaveFocus.onOpenAutoFocus();
             e.preventDefault();
             (e.currentTarget as HTMLElement).focus();
           }}
+          onCloseAutoFocus={leaveFocus.onCloseAutoFocus}
         >
           <AlertDialogHeader>
             <AlertDialogTitle>Mark “{doc.name || "this template"}” active before you leave?</AlertDialogTitle>
@@ -1131,7 +1249,7 @@ function Editor({ id }: { id: string }) {
       </AlertDialog>
 
       <AlertDialog open={deactivating} onOpenChange={setDeactivating}>
-        <AlertDialogContent>
+        <AlertDialogContent {...deactivateFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Mark “{doc.name}” inactive?</AlertDialogTitle>
             <AlertDialogDescription>Its schedule is running. It waits, and sends nothing, until you mark the template active again.</AlertDialogDescription>
@@ -1147,8 +1265,10 @@ function Editor({ id }: { id: string }) {
       <UnsavedDialog
         open={leaveTo !== null && !unfinished}
         title="Save this template?"
-        description={isDraft ? `“${doc.name}” hasn't been saved yet. Leave now and it's gone.` : `Your changes to “${doc.name}” aren't saved yet.`}
-        saveLabel="Save draft"
+        description={`Your changes to “${doc.name || "this template"}” aren't saved yet.${leaveLocked ? ` ${leaveLocked}` : ""}`}
+        // The same button, and the same check, as the header's.
+        saveLabel={status === "active" ? "Save changes" : "Save draft"}
+        saveLocked={leaveLocked}
         onKeepEditing={() => setLeaveTo(null)}
         onDiscard={() => {
           const to = leaveTo;
@@ -1158,7 +1278,7 @@ function Editor({ id }: { id: string }) {
         onSave={() => {
           const to = leaveTo;
           setLeaveTo(null);
-          // A failed save (e.g. no subject yet) says why and keeps the user here.
+          // A failed save (e.g. no name yet) says why and keeps the user here.
           if (to && save(false, { stay: true })) leave(to);
         }}
       />

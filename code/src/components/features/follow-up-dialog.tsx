@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { Campaign } from "@/lib/mock/campaigns";
 import { useTemplateStore } from "@/lib/mock/use-template-store";
+import { focusField, useFocusReturn } from "@/lib/use-focus-return";
 import { liveStatus } from "@/components/features/activation";
 import { Hint } from "@/components/saella/hint";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -57,15 +58,19 @@ export function DeleteAutomationDialog({
   open,
   onOpenChange,
   onConfirm,
+  focusFallback,
 }: {
   kind: "schedule" | "flow";
   open: boolean;
   onOpenChange: (o: boolean) => void;
   onConfirm: () => void;
+  /** Where focus goes once the row that opened it is deleted. */
+  focusFallback?: () => HTMLElement | null;
 }) {
+  const focus = useFocusReturn(focusFallback);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent {...focus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{kind === "flow" ? "Delete this follow-up?" : "Delete this schedule?"}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -86,6 +91,7 @@ export function DeleteAutomationDialog({
 }
 let keySeq = 0;
 const newKey = () => `step-${++keySeq}`;
+const newFlowId = (templateId: string) => `f-${templateId}-${Date.now()}`;
 
 export function FollowUpDialog({
   templateId,
@@ -93,6 +99,7 @@ export function FollowUpDialog({
   onOpenChange,
   viewer,
   flowId,
+  focusFallback,
 }: {
   templateId: string;
   open: boolean;
@@ -101,9 +108,12 @@ export function FollowUpDialog({
   viewer?: Viewer;
   /** null adds a new follow-up; an id opens that one; omitted opens the template's first one. */
   flowId?: string | null;
+  /** Where focus goes when what opened it is gone (the follow-up was deleted here). */
+  focusFallback?: () => HTMLElement | null;
 }) {
   const found = findTemplate(templateId);
   const store = useAutomation();
+  const focus = useFocusReturn(focusFallback);
   if (!found) return null;
   const { template, campaign } = found;
   const access = accessFor(template, viewer ?? viewerFor(null));
@@ -118,7 +128,9 @@ export function FollowUpDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="sm:max-w-3xl"
+        onCloseAutoFocus={focus.onCloseAutoFocus}
         onOpenAutoFocus={(e) => {
+          focus.onOpenAutoFocus();
           const first = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-first-field]");
           if (first) {
             e.preventDefault();
@@ -185,14 +197,14 @@ function FollowUpForm({
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const patch = (key: string, p: Partial<FlowStep>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
+  // An email deleted since isn't in the list: that step needs another one.
+  const gone = (id: string) => !options.some((t) => t.id === id);
   const errorOf = (r: Row) => ({
-    template: !r.templateId ? "Pick the email to send" : null,
+    template: gone(r.templateId) ? "Pick the email to send" : null,
     delay: !Number.isInteger(r.delayHours) || r.delayHours < DELAY_MIN || r.delayHours > DELAY_MAX ? "1 to 1,440 hours" : null,
   });
   const invalid = rows.some((r) => errorOf(r).template || errorOf(r).delay);
 
-  // Focus a field by id once React has drawn it (and after a closing Select has put focus back on its trigger).
-  const focusField = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus(), 0);
 
   function save() {
     if (invalid) {
@@ -202,7 +214,7 @@ function FollowUpForm({
       return setShowErrors(true);
     }
     automation.saveFlow({
-      id: flow?.id ?? `f-${templateId}-${Date.now()}`,
+      id: flow?.id ?? newFlowId(templateId),
       templateId,
       steps: rows.map(({ templateId: t, trigger, delayHours }) => ({ templateId: t, trigger, delayHours })),
       // Pause / Resume lives in the row's ⋯ menu (no switch in Edit).
@@ -271,6 +283,7 @@ function FollowUpForm({
                         value={r.delayHours > 0 ? String(r.delayHours) : ""}
                         onChange={(e) => patch(r.key, { delayHours: Number(e.target.value.replace(/\D/g, "")) })}
                         aria-invalid={showErrors && err.delay ? true : undefined}
+                        aria-describedby={showErrors && err.delay ? `${r.key}-wait-error` : undefined}
                         placeholder="Hours"
                         className="tabular-nums"
                       />
@@ -302,12 +315,17 @@ function FollowUpForm({
                         </SelectContent>
                       </Select>
                     )}
-                    {showErrors && err.delay && <FieldError>{err.delay}</FieldError>}
+                    {showErrors && err.delay && <FieldError id={`${r.key}-wait-error`}>{err.delay}</FieldError>}
                   </Field>
                   <Field data-invalid={showErrors && err.template ? true : undefined}>
                     <FieldLabel htmlFor={`${r.key}-send`} className={cn(i > 0 && "sr-only")}>Then send</FieldLabel>
-                    <Select value={r.templateId} onValueChange={(v) => patch(r.key, { templateId: v })} disabled={disabled || options.length === 0}>
-                      <SelectTrigger id={`${r.key}-send`} className="w-full" aria-invalid={showErrors && err.template ? true : undefined}>
+                    <Select value={gone(r.templateId) ? "" : r.templateId} onValueChange={(v) => patch(r.key, { templateId: v })} disabled={disabled || options.length === 0}>
+                      <SelectTrigger
+                        id={`${r.key}-send`}
+                        className="w-full"
+                        aria-invalid={showErrors && err.template ? true : undefined}
+                        aria-describedby={showErrors && err.template ? `${r.key}-send-error` : undefined}
+                      >
                         <SelectValue placeholder={options.length === 0 ? "No other template in this campaign" : "Pick a template"} />
                       </SelectTrigger>
                       <SelectContent>
@@ -322,7 +340,7 @@ function FollowUpForm({
                         </SelectGroup>
                       </SelectContent>
                     </Select>
-                    {showErrors && err.template && <FieldError>{err.template}</FieldError>}
+                    {showErrors && err.template && <FieldError id={`${r.key}-send-error`}>{err.template}</FieldError>}
                   </Field>
                 </div>
               </li>

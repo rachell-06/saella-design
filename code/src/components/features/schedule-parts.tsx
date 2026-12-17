@@ -5,7 +5,6 @@ import { InfoIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/mock/campaigns";
 import { UNLOCK_COST } from "@/lib/mock/unlocks";
-import { creditsUsd } from "@/lib/mock/pricing";
 import { DatePicker } from "@/components/saella/date-picker";
 import { Hint } from "@/components/saella/hint";
 import {
@@ -38,6 +37,7 @@ import {
   runDays,
   runsCovered,
   scheduleClash,
+  slotPast,
 } from "@/components/features/automation";
 
 // Pieces of the schedule dialog (automate-dialog.tsx; Set schedule and Edit): the "When to send" sentence, Emails per
@@ -58,8 +58,14 @@ export function timingErrors(t: {
   cadence: Schedule["cadence"];
   days: string[];
   runOn: string;
+  sendHour: number;
+  timezone: string;
 }) {
   return {
+    timeError:
+      t.cadence === "once" && t.runOn && slotPast(t.runOn, t.sendHour, t.timezone)
+        ? "This time has passed. Pick a later one."
+        : null,
     daysError:
       t.cadence === "custom" && t.days.length === 0
         ? "Pick at least one day"
@@ -69,7 +75,7 @@ export function timingErrors(t: {
   };
 }
 
-/** One sentence: "Send [Every day] at [09:00] <time zone>". Once adds its date inside the sentence; On these days
+/** One sentence: "Send [Every day] at [9:00 AM] <time zone>". Once adds its date inside the sentence; On these days
  *  adds the weekday row under it. `children` goes under it (RunPlan). */
 export function WhenToSend({
   cadence,
@@ -110,10 +116,17 @@ export function WhenToSend({
   busy?: ScheduleTiming[];
   children?: React.ReactNode;
 }) {
-  const { daysError, dateError } = timingErrors({ cadence, days, runOn });
+  const { daysError, dateError, timeError } = timingErrors({ cadence, days, runOn, sendHour, timezone });
   const now = { cadence, days: days.map(Number), runOn, sendHour, timezone };
+  const past = (h: number) => cadence === "once" && Boolean(runOn) && slotPast(runOn, h, timezone);
   const taken = (t: ScheduleTiming) => busy.some((o) => scheduleClash(t, o));
   const clash = taken(now);
+  // One line under the sentence, tied to the control it's about. A passed or taken time shows at once: the hour alone
+  // doesn't look wrong.
+  const late = !disabled && timeError;
+  const error = (showErrors && (dateError || daysError)) || late || (clash ? "Another running schedule already sends at this day and time" : null);
+  const errorFor = (on: unknown) => (on && error ? "sch-when-error" : undefined);
+  const timeBad = !(showErrors && (dateError || daysError)) && Boolean(late || clash);
   // Send zone (PATTERNS 9.8): defaults to the campaign's country, saved on the schedule.
   const tz = (
     <Select value={timezone} onValueChange={onTimezone} disabled={disabled}>
@@ -134,9 +147,7 @@ export function WhenToSend({
   return (
     <FieldSet>
       <FieldLegend variant="label">When to send</FieldLegend>
-      <Field
-        data-invalid={showErrors && (dateError || daysError) ? true : undefined}
-      >
+      <Field data-invalid={error ? true : undefined}>
         {/* Only the joining words are muted; the picked values keep the normal text colour. */}
         <div className="flex flex-wrap items-center gap-2 text-sm font-normal [&>span]:text-muted-foreground">
           <span>Send</span>
@@ -163,12 +174,14 @@ export function WhenToSend({
             <>
               <span>on</span>
               <DatePicker
+                id="sch-date"
                 value={runOn}
                 onChange={onRunOn}
                 min={firstDay}
                 max={endsOn}
                 invalid={Boolean(showErrors && dateError)}
                 aria-label="Send on"
+                aria-describedby={errorFor(showErrors && dateError)}
                 className="w-40"
               />
             </>
@@ -179,13 +192,19 @@ export function WhenToSend({
             onValueChange={(v) => onSendHour(Number(v))}
             disabled={disabled}
           >
-            <SelectTrigger className="w-24 tabular-nums" aria-label="Send at">
+            <SelectTrigger
+              id="sch-time"
+              className="w-28 tabular-nums"
+              aria-label="Send at"
+              aria-invalid={timeBad || undefined}
+              aria-describedby={errorFor(timeBad)}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
                 {HOURS.map((h) => (
-                  <SelectItem key={h} value={String(h)} disabled={taken({ ...now, sendHour: h })}>
+                  <SelectItem key={h} value={String(h)} disabled={past(h) || taken({ ...now, sendHour: h })}>
                     {hhmm(h)}
                   </SelectItem>
                 ))}
@@ -196,6 +215,7 @@ export function WhenToSend({
         </div>
         {cadence === "custom" && (
           <ToggleGroup
+            id="sch-days"
             type="multiple"
             variant="outline"
             spacing={0}
@@ -203,6 +223,7 @@ export function WhenToSend({
             onValueChange={onDays}
             disabled={disabled}
             aria-label="Days of the week"
+            aria-describedby={errorFor(showErrors && daysError)}
           >
             {WEEKDAYS.map((d) => (
               <ToggleGroupItem
@@ -216,12 +237,8 @@ export function WhenToSend({
             ))}
           </ToggleGroup>
         )}
-        {showErrors && dateError ? (
-          <FieldError>{dateError}</FieldError>
-        ) : showErrors && daysError ? (
-          <FieldError>{daysError}</FieldError>
-        ) : clash ? (
-          <FieldError>Another running schedule already sends at this day and time</FieldError>
+        {error ? (
+          <FieldError id="sch-when-error">{error}</FieldError>
         ) : busy.length > 0 ? (
           <FieldDescription>Times and days another running schedule uses are greyed out.</FieldDescription>
         ) : null}
@@ -350,12 +367,13 @@ export function EmailsPerRun({
             else if (value && Number(value) < floor) onChange(String(floor));
           }}
           aria-invalid={shown ? true : undefined}
+          aria-describedby={shown ? "sch-per-run-error" : undefined}
           aria-label="Companies this schedule reaches"
           disabled={disabled}
           className="w-24 tabular-nums"
         />
       </div>
-      {shown && <FieldError>{error}</FieldError>}
+      {shown && <FieldError id="sch-per-run-error">{error}</FieldError>}
     </Field>
   );
 }
@@ -434,7 +452,7 @@ export function RunPlan({
   const topUp = Math.max(0, fresh - balance);
   const row = "flex items-baseline justify-between gap-4";
   const more = sent > 0 ? "more " : "";
-  const credits = (c: number) => `${n(c)} ${c === 1 ? "credit" : "credits"} (${creditsUsd(c)})`;
+  const credits = (c: number) => `${n(c)} ${c === 1 ? "credit" : "credits"}`;
   const companies = (c: number) => `${n(c)} ${c === 1 ? "company" : "companies"}`;
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-4 text-sm tabular-nums">
