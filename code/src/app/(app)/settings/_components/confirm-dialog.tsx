@@ -10,6 +10,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ignoreSecondClick } from "@/lib/second-click";
+import { useFocusReturn } from "@/lib/use-focus-return";
 
 export type ConfirmRequest = {
   title: string;
@@ -27,16 +29,20 @@ export function ConfirmDialog({
   onClose,
   children,
   confirmDisabled,
+  focusFallback,
 }: {
   request: ConfirmRequest | null;
   onClose: () => void;
   /** Extra content, e.g. a type-to-confirm field. */
   children?: React.ReactNode;
   confirmDisabled?: boolean;
+  /** Where focus goes when what opened it is gone, e.g. the row it removed. */
+  focusFallback?: () => HTMLElement | null | undefined;
 }) {
+  const focus = useFocusReturn(focusFallback);
   return (
     <AlertDialog open={request !== null} onOpenChange={(o) => !o && onClose()}>
-      <AlertDialogContent>
+      <AlertDialogContent {...focus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{request?.title}</AlertDialogTitle>
           <AlertDialogDescription>{request?.description}</AlertDialogDescription>
@@ -47,7 +53,8 @@ export function ConfirmDialog({
           <AlertDialogAction
             variant={request?.destructive ? "destructive" : "default"}
             disabled={confirmDisabled}
-            onClick={() => {
+            onClick={(e) => {
+              ignoreSecondClick(e);
               request?.onConfirm();
               onClose();
             }}

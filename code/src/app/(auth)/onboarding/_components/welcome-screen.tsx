@@ -102,7 +102,7 @@ export function WelcomeScreen() {
           </div>
         </div>
 
-        <Button size="lg" className="h-11 px-6 text-[15px]" disabled={busy} aria-busy={leaving === "open" || undefined} onClick={() => leave("open")}>
+        <Button size="lg" className="h-11 px-6 text-base" disabled={busy} aria-busy={leaving === "open" || undefined} onClick={() => leave("open")}>
           {leaving === "open" && <Spinner data-icon="inline-start" />}
           Let&apos;s start
           {leaving !== "open" && <ArrowRightIcon data-icon="inline-end" />}

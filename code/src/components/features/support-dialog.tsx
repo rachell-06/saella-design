@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PanelTopIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { navItems, subPages } from "@/components/layout/app-sidebar";
 import { Hint } from "@/components/saella/hint";
+import { useAskBeforeClose } from "@/components/saella/unsaved-dialog";
 import {
   Attachment,
   AttachmentAction,
@@ -80,21 +81,38 @@ function closeContactSupport() {
 /** Mount once (HelpMenu does). Opens on openContactSupport(). */
 export function ContactSupportDialog() {
   const req = useSyncExternalStore(subscribe, () => request, () => null);
+  const typed = useRef(false);
+  const guard = useAskBeforeClose({
+    filled: () => typed.current,
+    title: "Discard this message?",
+    description: "It hasn't been sent.",
+    close: closeContactSupport,
+  });
   return (
-    <Dialog open={!!req} onOpenChange={(o) => !o && closeContactSupport()}>
+    <Dialog open={!!req} onOpenChange={guard.onOpenChange}>
       {/* Keyed by the request: each opening starts a fresh form (closing never keeps or sends anything, PATTERNS 9.10). */}
-      {req && <SupportForm key={req.n} req={req} />}
+      {req && (
+        <SupportForm
+          key={req.n}
+          req={req}
+          onTyped={(on) => {
+            typed.current = on;
+          }}
+        />
+      )}
+      {guard.ask}
     </Dialog>
   );
 }
 
-function SupportForm({ req }: { req: SupportRequest }) {
+function SupportForm({ req, onTyped }: { req: SupportRequest; onTyped: (on: boolean) => void }) {
   const focusReturn = useFocusReturn();
   const [topic, setTopic] = useState<SupportTopic>(req.topic);
   const [message, setMessage] = useState("");
   const [page, setPage] = useState(req.page);
   const [showError, setShowError] = useState(false);
   const missing = !message.trim();
+  useEffect(() => onTyped(!missing));
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -147,9 +165,10 @@ function SupportForm({ req }: { req: SupportRequest }) {
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               aria-invalid={(showError && missing) || undefined}
+              aria-describedby={showError && missing ? "support-message-error" : undefined}
               className="min-h-28"
             />
-            {showError && missing && <FieldError>Write a message</FieldError>}
+            {showError && missing && <FieldError id="support-message-error">Write a message</FieldError>}
           </Field>
           {page && (
             <Field>

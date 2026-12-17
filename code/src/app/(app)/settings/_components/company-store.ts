@@ -7,7 +7,7 @@ import { type CompanyProfile, WEBSITE_DRAFT, initialCompany, initialInstructions
 // "Use my website" draft saves here on Confirm (PRD AC-AG-HOME-02, AC-ORG-W-01..07), and Settings › Company shows it.
 // Mock: sessionStorage, like the setup progress. Backend: api/email/company.
 
-export type SavedCompany = Omit<CompanyProfile, "logo"> & { instructions: string };
+export type SavedCompany = CompanyProfile & { instructions: string };
 
 const INITIAL: SavedCompany = { ...initialCompany, instructions: initialInstructions };
 const KEY = "saella.companyProfile";
@@ -33,6 +33,19 @@ export function useSavedCompany() {
   return useSyncExternalStore(subscribe, () => state, () => INITIAL);
 }
 
+/** The logo files Company and /setup take. */
+export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+/** A picked logo as a data URL, so it is still there after a reload (an object URL dies with the page). */
+export function readLogo(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
 export function readSavedCompany() {
   return state;
 }
@@ -42,7 +55,12 @@ export function saveCompany(next: SavedCompany) {
   try {
     sessionStorage.setItem(KEY, JSON.stringify(state));
   } catch {
-    // Kept for this page load only.
+    // A logo too big for the storage: keep the rest for a reload.
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ ...state, logo: null }));
+    } catch {
+      // Kept for this page load only.
+    }
   }
   listeners.forEach((l) => l());
 }

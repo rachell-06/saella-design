@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { CircleAlertIcon, ExternalLinkIcon, InfoIcon } from "lucide-react";
 import { toast } from "sonner";
 import { CREDIT_HISTORY, addCredits, creditStanding, useCreditStanding } from "@/lib/mock/credits";
-import { setPlanTier, usePlanTier } from "@/lib/mock/pricing";
+import { setNextPlanTier, setPlanTier, useNextPlanTier, useNextRenewal, usePlanTier } from "@/lib/mock/pricing";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
 import { WORKSPACE, members as WORKSPACE_MEMBERS } from "@/lib/mock/workspace";
 import { Hint } from "@/components/saella/hint";
@@ -34,6 +34,8 @@ import { type UsageRow, UsageTab } from "./usage-tab";
 // usage-tab.tsx).
 // - Plans: Free, Starter $25 / 600, Business $50 / 2,500, Expansion $100 / 12,000 credits a month. Only the admin
 //   changes the plan (live app bill.plans.adminonly). Plan credits roll over while subscribed.
+// - An upgrade applies at once; a lower plan starts at the next renewal (live app api/billing/subscribe). Until then the
+//   current plan, its limits and prices stay, and Keep <plan> drops the change.
 // - Payment: Saella stores no card. Cards, invoices, plan switch and cancel live in Stripe's hosted Billing Portal (live app
 //   POST /api/billing/portal, admin only; PRD Master: "Credit wallet, plans, Stripe and a local payment gateway").
 // - Packs: PRD-05 500 / 1,000 / 2,000 / 5,000 (Free up to 2,000), one price a credit per plan ($0.09 on Starter),
@@ -65,6 +67,9 @@ export function BillingScreen() {
   const [loadError, setLoadError] = useState(preview === "error");
   const isAdmin = preview !== "member";
   const tier = usePlanTier();
+  // A lower plan that starts at the next renewal; until then everything stays on the current one.
+  const nextTier = useNextPlanTier();
+  const renewal = useNextRenewal();
   // Session balance from the shared store, so the sidebar and Leads agree.
   const stored = useCreditStanding();
   const balance = preview === "low" ? 3 : stored.balance;
@@ -75,6 +80,8 @@ export function BillingScreen() {
   const [topUp, setTopUp] = useState(false);
 
   const plan = PLANS.find((p) => p.tier === tier) ?? PLANS[0];
+  const nextPlan = PLANS.find((p) => p.tier === nextTier);
+  const renewsOn = formatDay(WORKSPACE.credits.renewsOn);
   const packs = packsForTier(tier);
   const packRange = `${n(packs[0])} to ${n(packs[packs.length - 1])}`;
 
@@ -118,12 +125,18 @@ export function BillingScreen() {
       title: `${up ? "Upgrade" : "Switch"} to ${to.name}?`,
       description: up
         ? `${to.price} a month through Stripe, starting today. You get ${n(to.credits ?? 0)} credits now and every month.`
-        : `From your next renewal, ${to.credits ? `${n(to.credits)} credits a month` : "no monthly credits"}. Credits you have stay.`,
+        : // Live app api/billing/subscribe: plan credits left end with the plan; bought packs stay.
+          `You keep ${plan.name} until ${renewsOn}, then ${n(to.credits ?? 0)} credits a month${to.tier === "free" ? "" : ` for ${to.price}`}. Unused plan credits end that day. Bought credits stay.`,
       confirmLabel: up ? `Upgrade to ${to.name}` : `Switch to ${to.name}`,
       onConfirm: () => {
+        if (!up) {
+          setNextPlanTier(to.tier);
+          toast.success(`${to.name} from ${renewsOn}`, { description: `You keep ${plan.name} until then.` });
+          return;
+        }
         setPlanTier(to.tier);
-        if (up && to.credits) addCredits(to.credits ?? 0, { kind: "plan", label: `Upgraded to ${to.name}`, price: to.price });
-        toast.success(`You're on ${to.name}`, { description: up ? "Your new credits are in your balance." : undefined });
+        if (to.credits) addCredits(to.credits ?? 0, { kind: "plan", label: `Upgraded to ${to.name}`, price: to.price });
+        toast.success(`You're on ${to.name}`, { description: "Your new credits are in your balance." });
       },
     });
   }
@@ -161,7 +174,7 @@ export function BillingScreen() {
             <CircleAlertIcon />
             <AlertTitle>You&apos;re running low on credits</AlertTitle>
             <AlertDescription>
-              Top up now, or wait for +{n(WORKSPACE.credits.monthlyGrant)} on {formatDay(WORKSPACE.credits.renewsOn)}.
+              {renewal.credits > 0 ? `Top up now, or wait for +${n(renewal.credits)} on ${renewsOn}.` : "Top up to keep going."}
             </AlertDescription>
             <AlertAction>
               {/* While low, Top up is the page's one solid button (DESIGN §2), not the next plan's Upgrade. */}
@@ -171,10 +184,37 @@ export function BillingScreen() {
             </AlertAction>
           </Alert>
         )}
+        {nextPlan && (
+          <Alert variant="info">
+            <InfoIcon />
+            <AlertTitle className="tabular-nums">
+              {nextPlan.name} from {renewsOn}
+            </AlertTitle>
+            <AlertDescription>You keep {plan.name} until then.</AlertDescription>
+            <AlertAction>
+              <Hint label={isAdmin ? undefined : adminOnly("change the plan")}>
+                <span tabIndex={isAdmin ? undefined : 0} className="flex">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!isAdmin}
+                    onClick={() => {
+                      setNextPlanTier(null);
+                      toast.success(`You're staying on ${plan.name}`);
+                      document.getElementById("billing-balance")?.focus();
+                    }}
+                  >
+                    Keep {plan.name}
+                  </Button>
+                </span>
+              </Hint>
+            </AlertAction>
+          </Alert>
+        )}
         <div className="flex items-center gap-1">
-          <p className="text-muted-foreground tabular-nums">
-            <span className="font-medium text-foreground">{n(balance)}</span> credits left · {plan.name} renews{" "}
-            {formatDay(WORKSPACE.credits.renewsOn)}
+          <p id="billing-balance" tabIndex={-1} className="text-muted-foreground tabular-nums outline-none">
+            <span className="font-medium text-foreground">{n(balance)}</span> credits left · {plan.name}{" "}
+            {nextPlan ? "until" : "renews"} {renewsOn}
           </p>
           <SettingsInfo label="What credits pay for">
             <ul className="flex list-disc flex-col gap-0.5 pl-4">
@@ -197,6 +237,7 @@ export function BillingScreen() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium">{p.name}</span>
                     {current && <Badge variant="brand">Current plan</Badge>}
+                    {p.tier === nextTier && <Badge variant="info">From {renewsOn}</Badge>}
                   </div>
                   <div className="flex flex-col gap-0.5">
                     <span className="tabular-nums">
@@ -206,7 +247,7 @@ export function BillingScreen() {
                     <span className="text-sm text-muted-foreground tabular-nums">{n(p.credits ?? 0)} credits a month</span>
                   </div>
                   {/* The current plan is marked once (ring + badge); no disabled "Your plan" button. */}
-                  {!current && (
+                  {!current && p.tier !== nextTier && (
                     <Hint label={isAdmin ? undefined : adminOnly("change the plan")}>
                       <span tabIndex={isAdmin ? undefined : 0} className="flex">
                         <Button

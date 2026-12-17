@@ -40,16 +40,14 @@ import {
   TODAY,
   VERIFY_WINDOW_H,
   agoShort,
-  domainForState,
-  domainOf,
   formatDay,
   formatDayTime,
   hoursLeft,
   initialMembers,
-  initialSenders,
   newDomainRecords,
   normaliseDomain,
 } from "../../_components/data";
+import { promoteDefault, sendersOn, sendersStore, useDomain, useSetting } from "../../_components/settings-store";
 import { SettingsSection } from "@/components/saella/settings-section";
 import { AddDomainDialog } from "./add-domain-dialog";
 import Link from "next/link";
@@ -83,7 +81,8 @@ export function DomainScreen() {
 
   const [loading, setLoading] = useState(preview === "loading");
   const [loadError, setLoadError] = useState(preview === "error");
-  const [domain, setDomain] = useState<DomainRow | null>(() => domainForState(preview));
+  const [domain, setDomain] = useDomain(preview);
+  const [senders, setSenders] = useSetting(sendersStore, preview ? sendersStore.initial : undefined);
   const [checking, setChecking] = useState(false);
   // Opening the page re-checks in the background: always when not verified, and when verified but last checked
   // more than 30 minutes ago (AC-EC-D-03). Never blocks the page.
@@ -106,7 +105,7 @@ export function DomainScreen() {
       setDomain((d) => (d ? { ...d, checkedAt: `${TODAY}T04:59:00Z` } : d));
     }, 1200);
     return () => clearTimeout(t);
-  }, [autoChecking]);
+  }, [autoChecking, setDomain]);
 
   if (loading) {
     return (
@@ -196,7 +195,7 @@ export function DomainScreen() {
   }
 
   function removeDomain(d: DomainRow) {
-    const onIt = initialSenders.filter((s) => !s.shared && domainOf(s.email) === d.domain);
+    const onIt = sendersOn(senders, d.domain);
     setConfirmList(onIt.map((s) => s.email));
     setConfirm({
       title: `Remove ${d.domain}?`,
@@ -209,6 +208,7 @@ export function DomainScreen() {
       destructive: true,
       onConfirm: () => {
         setDomain(null);
+        if (onIt.length) setSenders((list) => promoteDefault(list.filter((s) => !onIt.some((x) => x.id === s.id))));
         toast(`Removed ${d.domain}`, {
           description: onIt.length ? `With ${onIt.length} sender${onIt.length > 1 ? "s" : ""} on it.` : undefined,
         });

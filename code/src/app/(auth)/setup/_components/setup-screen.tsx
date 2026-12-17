@@ -12,17 +12,21 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftIcon, CheckIcon, SparklesIcon, UploadIcon, XIcon } from "lucide-react";
 import { Hint } from "@/components/saella/hint";
-import { saveCompany, useSavedCompany } from "@/app/(app)/settings/_components/company-store";
+import { toast } from "sonner";
+import { LOGO_TYPES, readLogo, saveCompany, useSavedCompany } from "@/app/(app)/settings/_components/company-store";
 import { DOMAIN_RE, ISIC_SECTIONS, WEBSITE_DRAFT, normaliseDomain } from "@/app/(app)/settings/_components/data";
 import { SUGGESTED_SITE, handOffFromSetup } from "@/app/(app)/agent/_components/guide";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { MultiSelect } from "@/components/saella/multi-select";
 import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { Button } from "@/components/ui/button";
+import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
+import { campaignActions, campaignStore } from "@/lib/mock/campaign-store";
+import { INDUSTRY_TREE } from "@/lib/mock/campaigns";
 import { COUNTRIES } from "@/lib/mock/constants";
 import { setupActions } from "@/lib/mock/setup-progress";
 import { cn } from "@/lib/utils";
@@ -37,13 +41,34 @@ const COUNTRY_OPTIONS = COUNTRIES.map((c) => c.label);
  *  screen of its own). */
 const SCREENS = ["site", "work", "name", "target", "done"] as const;
 type Screen = (typeof SCREENS)[number];
+/** The answers the agent drafts and the user can change. */
+type Answer = "name" | "about" | "countries" | "industries";
 /** The screens that count as a question in the dashes (not the agent's work, not the end). */
 const ASKED: Screen[] = ["site", "name", "target"];
-/** The campaign the agent creates from the market (mock); renamed anytime in Campaigns. */
-const CAMPAIGN_NAME = "Hotels & builders in Vietnam";
+/** The campaign's name from the market picked (mock): "Construction in Vietnam", "3 industries in 2 countries". Renamed
+ *  anytime in Campaigns. */
+const campaignNameFor = (countries: string[], industries: string[]) =>
+  `${industries.length === 1 ? industries[0] : `${industries.length} industries`} in ${countries.length === 1 ? countries[0] : `${countries.length} countries`}`;
+/** The one setup made in this session. */
+let madeId: string | null = null;
 /** What the agent drafts, in the order the next screens ask for it (name + about, then who you sell to). The logo
  *  isn't drafted (the mock can't read one), and the matching companies come later in the chat. */
 const WORK = ["Reading your website", "Drafting your company details", "Picking who you sell to"];
+
+/** Puts the agent's campaign in Campaigns, once: setup run again keeps the one it made (renamed since or not). */
+function setUpCampaign(countries: string[], industries: string[]) {
+  const s = campaignStore();
+  const made = s.created.find((c) => c.id === madeId && !s.deleted.includes(c.id));
+  if (made) return { name: s.edits[made.id]?.name ?? made.name, created: false };
+  const name = campaignNameFor(countries, industries);
+  madeId = campaignActions.add({
+    name,
+    countries,
+    // Company keeps industries by section; a campaign keeps their classes.
+    industries: INDUSTRY_TREE.filter((g) => industries.includes(g.label)).flatMap((g) => g.options.map((o) => o.value)),
+  });
+  return { name, created: true };
+}
 
 const firstPara = (t: string) => t.trim().split("\n\n")[0] ?? "";
 
@@ -55,14 +80,25 @@ export function SetupScreen() {
   const [byAgent, setByAgent] = useState(false);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
-  /** The logo picked here (a local preview; mock: not stored, Settings › Company holds the real one). */
-  const [logo, setLogo] = useState<string | null>(null);
+  /** The logo picked here, or the one Settings › Company has. Saved with the rest on Finish. */
+  const [picked, setLogo] = useState<string | null | undefined>(undefined);
+  const logo = picked === undefined ? saved.logo : picked;
   const logoRef = useRef<HTMLInputElement>(null);
   const [countries, setCountries] = useState<string[]>([]);
   const [industries, setIndustries] = useState<string[]>([]);
   const [done, setDone] = useState(0);
   const [missing, setMissing] = useState<string | null>(null);
+  // Who do you sell to: Finish was pressed with something empty. Each empty field says so under itself (designer
+  // 2026-12-16: one line under the last field read as if that one was empty).
+  const [targetTried, setTargetTried] = useState(false);
+  const noCountry = targetTried && countries.length === 0;
+  const noIndustry = targetTried && industries.length === 0;
   const [leaving, setLeaving] = useState(false);
+  // What the answers were drafted from ("" = by hand), so going back to the website and on again keeps them; a new
+  // website drafts again, except the fields the user changed.
+  const [draftedFrom, setDraftedFrom] = useState<string | null>(null);
+  const [edited, setEdited] = useState<ReadonlySet<Answer>>(new Set());
+  const edit = (k: Answer) => setEdited((s) => new Set([...s, k]));
 
   // The agent at work: one line ticks every ~0.5s, then the first answer.
   useEffect(() => {
@@ -75,8 +111,28 @@ export function SetupScreen() {
     return () => window.clearTimeout(t);
   }, [screen, done]);
 
+  // Next keeps this page once the agent has taken over: coming back starts from the website again, not on "You're all set".
+  useEffect(() => {
+    if (screen !== "done") return;
+    return () => {
+      setScreen("site");
+      setLeaving(false);
+      setLogo(undefined);
+      setDraftedFrom(null);
+      setEdited(new Set());
+    };
+  }, [screen]);
+
+  // Each step replaces the button just pressed: focus goes to the new question (its own first field when it has one).
+  const shown = useRef(screen);
+  useEffect(() => {
+    if (shown.current !== screen && (!document.activeElement || document.activeElement === document.body)) document.querySelector<HTMLElement>("main h1")?.focus();
+    shown.current = screen;
+  }, [screen]);
+
   const go = (s: Screen) => {
     setMissing(null);
+    setTargetTried(false);
     setScreen(s);
   };
   const back = () => {
@@ -95,31 +151,49 @@ export function SetupScreen() {
       setMissing("That doesn't look like a website. Try yourcompany.com.");
       return;
     }
-    if (!byHand) setSite(normaliseDomain(site));
+    const from = byHand ? "" : normaliseDomain(site);
+    if (!byHand) setSite(from);
+    // The same website as before: the answers are there already.
+    if (from === draftedFrom) return go("name");
+    setDraftedFrom(from);
     // The agent's answers (mock: the website draft); by hand, what is already saved.
     setByAgent(!byHand);
-    setName(saved.name.trim() || (byHand ? "" : WEBSITE_DRAFT.name));
+    if (!edited.has("name")) setName(saved.name.trim() || (byHand ? "" : WEBSITE_DRAFT.name));
     // About shows only what they sell (the first paragraph); the tone rules stay in Settings and are kept on save.
-    setAbout(firstPara(saved.instructions) || (byHand ? "" : firstPara(WEBSITE_DRAFT.instructions)));
-    setCountries(byHand ? saved.countries : WEBSITE_DRAFT.countries);
-    setIndustries(byHand ? saved.industries : WEBSITE_DRAFT.industries);
+    if (!edited.has("about")) setAbout(firstPara(saved.instructions) || (byHand ? "" : firstPara(WEBSITE_DRAFT.instructions)));
+    if (!edited.has("countries")) setCountries(byHand ? saved.countries : WEBSITE_DRAFT.countries);
+    if (!edited.has("industries")) setIndustries(byHand ? saved.industries : WEBSITE_DRAFT.industries);
     setDone(0);
     go(byHand ? "name" : "work");
+  };
+
+  const pickLogo = async (f: File) => {
+    // The picker can be switched to "All files": the same check as Settings › Company.
+    if (!LOGO_TYPES.includes(f.type)) return void toast.error("Use a PNG, JPG or WebP image.");
+    setLogo(await readLogo(f));
   };
 
   /** Continue checks this screen and moves on; nothing is saved until the last one (the old onboarding's promise:
    *  "review each step, nothing is saved yet"). */
   const next = () => {
     if (screen === "name") {
-      if (!name.trim()) return setMissing("Please enter a workspace name");
+      if (!name.trim()) {
+        setMissing("Enter the company name");
+        document.getElementById("su-name")?.focus();
+        return;
+      }
       return go("target");
     }
     if (screen === "target") {
-      if (!countries.length || !industries.length) return setMissing("Pick at least one country and one industry.");
+      if (!countries.length || !industries.length) {
+        setTargetTried(true);
+        document.getElementById(countries.length ? "su-industries" : "su-countries")?.focus();
+        return;
+      }
       // The About field replaces only the first paragraph of the agent's instructions; the rest (tone, rules) stays.
       const full = saved.instructions.trim() || (byAgent ? WEBSITE_DRAFT.instructions : "");
       const rest = full.split("\n\n").slice(1).join("\n\n");
-      saveCompany({ ...saved, name: name.trim(), instructions: [about.trim(), rest].filter(Boolean).join("\n\n"), countries, industries });
+      saveCompany({ ...saved, logo, name: name.trim(), instructions: [about.trim(), rest].filter(Boolean).join("\n\n"), countries, industries });
       setupActions.companySaved();
       setupActions.dataShown();
       setupActions.mark(["campaign"], true);
@@ -132,7 +206,8 @@ export function SetupScreen() {
       // The old onboarding's end: "You're all set 🎉 · Spinning up your workspace…", then the agent carries on, one
       // line at a time (handOffFromSetup) so a newcomer can follow.
       go("done");
-      handOffFromSetup(CAMPAIGN_NAME);
+      const campaign = setUpCampaign(countries, industries);
+      handOffFromSetup(campaign.name, campaign.created);
       window.setTimeout(() => router.push("/agent?start=1"), 1400);
     }
   };
@@ -169,13 +244,28 @@ export function SetupScreen() {
               title="Have a website?"
               sub="Saella drafts your setup from it. You check before it's saved."
             >
-              <Input autoFocus value={site} placeholder="e.g. northwind-ceramics.com" onChange={(e) => setSite(e.target.value)} onKeyDown={(e) => e.key === "Enter" && start(false)} />
+              <Input
+                autoFocus
+                aria-label="Website"
+                aria-invalid={missing ? true : undefined}
+                aria-describedby={missing ? "su-missing" : undefined}
+                inputMode="url"
+                autoComplete="url"
+                spellCheck={false}
+                value={site}
+                placeholder="e.g. northwind-ceramics.com"
+                onChange={(e) => {
+                  setSite(e.target.value);
+                  setMissing(null);
+                }}
+                onKeyDown={(e) => e.key === "Enter" && start(false)}
+              />
             </Question>
           )}
 
           {screen === "work" && (
             <Question title="Drafting your setup…" sub={`From ${site}.`}>
-              <ol className="flex flex-col gap-2.5 text-sm">
+              <ol aria-live="polite" className="flex flex-col gap-2.5 text-sm">
                 {WORK.map((w, i) => (
                   <li key={w} className={cn("flex items-center gap-2.5", i > done && "text-subtle-foreground")}>
                     {i < done ? (
@@ -229,7 +319,7 @@ export function SetupScreen() {
                   {logo && (
                     <Button
                       variant="link"
-                      className="absolute top-full mt-1 h-auto p-0 text-xs text-muted-foreground hover:text-foreground"
+                      className="absolute top-full mt-1 h-auto p-0 text-sm text-muted-foreground hover:text-foreground"
                       onClick={() => setLogo(null)}
                     >
                       Remove
@@ -238,7 +328,21 @@ export function SetupScreen() {
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-2">
                   <Label htmlFor="su-name">Company name</Label>
-                  <Input id="su-name" autoFocus value={name} placeholder="e.g. Northwind Ceramics" onChange={(e) => setName(e.target.value)} />
+                  <Input
+                    id="su-name"
+                    autoFocus
+                    value={name}
+                    placeholder="e.g. Northwind Ceramics"
+                    aria-invalid={missing ? true : undefined}
+                    aria-describedby={missing ? "su-missing" : undefined}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      edit("name");
+                      setMissing(null);
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && next()}
+                  />
+                  {missing && <FieldError id="su-missing">{missing}</FieldError>}
                 </div>
                 <input
                   ref={logoRef}
@@ -248,7 +352,7 @@ export function SetupScreen() {
                   aria-label="Logo file"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) setLogo(URL.createObjectURL(f));
+                    if (f) void pickLogo(f);
                     e.target.value = "";
                   }}
                 />
@@ -257,7 +361,10 @@ export function SetupScreen() {
                 <Label htmlFor="su-about">
                   About your company <span className="font-normal text-muted-foreground">(optional)</span>
                 </Label>
-                <Textarea id="su-about" value={about} placeholder="What you sell, to whom, and what makes you different." className="min-h-20" onChange={(e) => setAbout(e.target.value)} />
+                <Textarea id="su-about" value={about} placeholder="What you sell, to whom, and what makes you different." className="min-h-20" onChange={(e) => {
+                  setAbout(e.target.value);
+                  edit("about");
+                }} />
               </div>
             </Question>
           )}
@@ -266,11 +373,19 @@ export function SetupScreen() {
             <Question title="Who do you sell to?">
               <div className="flex flex-col gap-2">
                 <Label htmlFor="su-countries">Countries</Label>
-                <MultiSelect id="su-countries" options={COUNTRY_OPTIONS} value={countries} onChange={setCountries} placeholder="Pick countries" />
+                <MultiSelect id="su-countries" options={COUNTRY_OPTIONS} value={countries} onChange={(v) => {
+                  setCountries(v);
+                  edit("countries");
+                }} placeholder="Pick countries" aria-invalid={noCountry || undefined} aria-describedby={noCountry ? "su-countries-error" : undefined} />
+                {noCountry && <FieldError id="su-countries-error">Pick at least one country</FieldError>}
               </div>
               <div className="flex flex-col gap-2">
                 <Label htmlFor="su-industries">Industries</Label>
-                <MultiSelect id="su-industries" options={ISIC_SECTIONS} value={industries} onChange={setIndustries} placeholder="Search industries…" />
+                <MultiSelect id="su-industries" options={ISIC_SECTIONS} value={industries} onChange={(v) => {
+                  setIndustries(v);
+                  edit("industries");
+                }} placeholder="Pick industries" aria-invalid={noIndustry || undefined} aria-describedby={noIndustry ? "su-industries-error" : undefined} />
+                {noIndustry && <FieldError id="su-industries-error">Pick at least one industry</FieldError>}
               </div>
             </Question>
           )}
@@ -281,7 +396,12 @@ export function SetupScreen() {
             </Question>
           )}
 
-          {missing && <p className="-mt-3 text-sm text-destructive-soft-foreground">{missing}</p>}
+          {/* One field on this screen; the others carry their own message under the field. */}
+          {screen === "site" && missing && (
+            <p id="su-missing" role="alert" className="-mt-3 text-sm text-destructive-soft-foreground">
+              {missing}
+            </p>
+          )}
 
           {/* Back / Continue, as the old onboarding. */}
           {screen !== "work" && screen !== "done" && (
@@ -316,7 +436,7 @@ function Question({ title, sub, by, children }: { title: string; sub?: string; b
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1.5">
-        <h1 className="font-heading text-2xl font-semibold tracking-title text-balance">{title}</h1>
+        <h1 tabIndex={-1} className="font-heading text-2xl font-semibold tracking-title text-balance outline-none">{title}</h1>
         {sub && <p className="text-sm text-muted-foreground">{sub}</p>}
       </div>
       {children}
