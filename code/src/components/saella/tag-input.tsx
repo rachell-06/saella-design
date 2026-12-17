@@ -149,7 +149,7 @@ export function TagInput({
               }}
               onMouseEnter={() => setActive(i)}
               className={cn(
-                "flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm select-none",
+                "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm select-none",
                 i === current && "bg-muted text-foreground"
               )}
             >

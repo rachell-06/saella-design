@@ -69,6 +69,17 @@
   ::selection {
     background-color: var(--selection);
   }
+  /* The hand on everything that can be pressed (designer 2026-12-17; Tailwind 4 shows the arrow on buttons). In the base
+     layer, so a control's own cursor (grab, resize, cursor-default) still wins. Menu and list items set theirs. */
+  :is(
+      button, summary, [role="button"], [role="tab"], [role="checkbox"], [role="switch"], [role="radio"],
+      [role="combobox"]:not(input)
+    ):not(:disabled, [aria-disabled="true"]),
+  label:has([role="checkbox"]:enabled, [role="switch"]:enabled, [role="radio"]:enabled),
+  label:has(+ :is([role="checkbox"], [role="switch"], [role="radio"]):enabled),
+  :is([role="checkbox"], [role="switch"], [role="radio"]):enabled + label {
+    cursor: pointer;
+  }
   /* Browser autofill paints inputs light blue (designer report 2026-11-14): keep the field's own background and text.
      The inset shadow covers the UA fill, which can't be overridden with background-color. */
   input:-webkit-autofill,
