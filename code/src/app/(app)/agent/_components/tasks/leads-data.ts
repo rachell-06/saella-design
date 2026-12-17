@@ -3,10 +3,11 @@
 // first_name, last_name, email, company_name, position (+ phone, tags); the book keeps one row per (email, company)
 // (BR-RULE-CON-05), so a duplicate is the same address saved under two spellings of the company (as the Leads clean-up
 // card, lead-agent.ts). Merging keeps the first row, adds the other's tags and fills its blanks, then removes the other
-// (a hard delete, AC-CON-D-01: only after the click). Mock: the pairs and flags are read off the sample book and shown,
-// the book itself isn't changed. A contact always has an email (the import refuses a file without one), so "the rest"
+// (a hard delete, AC-CON-D-01: only after the click). Mock: the pairs and flags are read off the sample book; the other
+// rows aren't in it, so a merge shows in Self-upload as the kept contact with both rows' tags (syncMerges). A contact always has an email (the import refuses a file without one), so "the rest"
 // are addresses that can't be reached, flagged so sends skip them.
-import { type Contact, getContacts } from "@/lib/mock/contacts";
+import { type Contact, getContacts, updateContacts } from "@/lib/mock/contacts";
+import type { ExecItem, ItemState } from "./types";
 
 export type LeadPair = { id: string; keep: Contact; twin: Contact };
 
@@ -45,10 +46,44 @@ export type LeadsDraft = {
   skip: string[];
   /** Flag the dead addresses too (on unless the user says no). */
   flag: boolean;
+  /** Pairs an earlier job merged: not duplicates any more. */
+  merged: string[];
 };
 
-export const freshLeads = (): LeadsDraft => ({ kind: "leads", skip: [], flag: true });
+/** What earlier jobs of this session did to the book. */
+const merged = new Set<string>();
+let flagged = false;
+export const freshLeads = (): LeadsDraft => ({ kind: "leads", skip: [], flag: !flagged, merged: [...merged] });
+/** The duplicates this job found. */
+export const pairsOf = (d: LeadsDraft) => scan().pairs.filter((p) => !d.merged.includes(p.id));
 
-export const toMerge = (d: LeadsDraft) => scan().pairs.filter((p) => !d.skip.includes(p.id));
+/** The merge lands in Self-upload pair by pair; the flags at its end, so sends skip them. */
+export function syncMerges(d: LeadsDraft, items: ExecItem[], states: Record<string, ItemState>) {
+  const now = scan().pairs.filter((p) => states[p.id] === "done" && !merged.has(p.id) && items.some((x) => x.id === p.id));
+  for (const p of now) {
+    merged.add(p.id);
+    updateContacts([p.keep.id], (c) => ({ ...c, tags: [...new Set([...c.tags, ...p.twin.tags])] }));
+  }
+  if (flagged || !d.flag || items.some((x) => states[x.id] === "queued" || states[x.id] === "running")) return;
+  flagged = true;
+  updateContacts(scan().dead.map((c) => c.id), (c) => ({ ...c, unreachable: c.unreachable ?? "flagged" }));
+}
+
+/** Pairs whose contact was deleted or changed since the scan: left out just before merging. */
+export function recheckPairs(d: LeadsDraft, ids: string[]) {
+  const book = new Map(getContacts().map((c) => [c.id, c]));
+  const gone = scan()
+    .pairs.filter((p) => ids.includes(p.id))
+    .filter((p) => {
+      const c = book.get(p.keep.id);
+      return !c || c.email !== p.keep.email || c.company !== p.keep.company;
+    })
+    .map((p) => p.id);
+  if (!gone.length) return null;
+  const one = gone.length === 1;
+  return { gone, next: { ...d, skip: [...d.skip, ...gone] }, said: `${count(gone.length, "contact")} changed since I looked, so I left ${one ? "that pair" : "those pairs"} out.` };
+}
+
+export const toMerge = (d: LeadsDraft) => pairsOf(d).filter((p) => !d.skip.includes(p.id));
 export const fullName = (c: Contact) => `${c.firstName} ${c.lastName}`.trim() || c.email;
 export const count = (k: number, one: string, many = `${one}s`) => `${k.toLocaleString("en-US")} ${k === 1 ? one : many}`;

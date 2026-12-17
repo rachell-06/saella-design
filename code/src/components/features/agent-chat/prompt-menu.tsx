@@ -138,9 +138,9 @@ export function PromptMenuPopover({
               aria-hidden
               className={cn(
                 "pointer-events-none absolute inset-x-1 rounded-md bg-muted",
-                box?.glide && "transition-[top,height] duration-200 ease-emphasized motion-reduce:transition-none"
+                box?.glide && "transition-[translate] duration-200 ease-emphasized motion-reduce:transition-none"
               )}
-              style={{ top: box?.top ?? 0, height: box?.height ?? 0, opacity: box ? 1 : 0 }}
+              style={{ top: 0, translate: `0 ${box?.top ?? 0}px`, height: box?.height ?? 0, opacity: box ? 1 : 0 }}
             />
             {groups.map((g) => (
               <CommandGroup key={g.heading || "commands"} heading={g.heading || undefined}>

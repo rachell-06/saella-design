@@ -4,8 +4,8 @@
 // rules, no NLU. Deterministic, so the same intent always gives the same post.
 // Only facts the user gave (M5, QC 2026-12-07): the offer and its code come from the user's words, never made up; the
 // one line Saella adds about the product (`detail`) is marked for the user to check before anything goes out.
-import type { SocialAccount } from "@/lib/mock/social";
-import { blockedReason, POST_ACCOUNTS } from "@/app/(app)/social/_components/adapt";
+import { SUPPORTED_NETWORKS, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
+import { blockedReason } from "@/app/(app)/social/_components/adapt";
 
 type Product = {
   key: string;
@@ -116,8 +116,10 @@ export type Style = { short: boolean; playful: boolean; hashtags: boolean; disco
 export const BASE_STYLE: Style = { short: false, playful: false, hashtags: true, discount: false };
 
 export type Intent = {
-  /** Everything the user said about this post, joined. */
+  /** What the user said about this post, without the command ("post this on LinkedIn"). */
   text: string;
+  /** The post's own words, when the user gave them ("Post this on LinkedIn: We're hiring"): they go out as written. */
+  exact: string | null;
   product: Product | null;
   /** "15%", from the words, or set when the user asks for a discount. */
   percent: number | null;
@@ -128,12 +130,57 @@ export type Intent = {
   angle: Angle;
 };
 
+/** The words the user types for each network. Only SUPPORTED_NETWORKS can be posted to; the hidden ones are read so the
+ *  agent can say it doesn't post there. */
+export const NET_RE: Partial<Record<SocialNetwork, RegExp>> = {
+  facebook: /\b(facebook|fb)\b/i,
+  instagram: /\b(instagram|insta|ig)\b/i,
+  threads: /\bthreads\b/i,
+  linkedin: /\blinked\s?in\b/i,
+  tiktok: /\btik\s?tok\b/i,
+  youtube: /\byoutube\b/i,
+  pinterest: /\bpinterest\b/i,
+};
+const NET = "(?:facebook|fb|instagram|insta|ig|threads|linked\\s?in|tik\\s?tok|youtube|pinterest)(?:\\s+(?:pages?|accounts?|profile))?";
+/** "on our Facebook page and Instagram", "not on TikTok". */
+const ON_NETS = new RegExp(`(?:,?\\s*\\b(?:and|but|only|just|not|except|without)\\b)*\\s*\\b(?:on|to|in|for|across|lên|trên)\\s+(?:(?:my|our|the|only|just)\\s+)*${NET}(?:\\s*(?:,|&|and|or|but not|not)\\s*(?:on\\s+)?(?:(?:my|our|the)\\s+)?${NET})*(?:\\s+only)?`, "gi");
+const VERB = /^(?:(?:please|hi|hey|saella|can you|could you|i want to|let'?s)[\s,]+)*(?:(?:post|publish|write|promote|announce|share|schedule|put|make|create|tell (?:people|everyone))\b|đăng(?: bài| tin)?(?= ))\s*/i;
+const WHEN_END = /[\s,]*\b(?:(?:right )?now|right away|asap|today|tomorrow(?: morning)?|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)(?:\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?\s*$/i;
+/** Words that stand for the post, not for what it says. */
+const EMPTY = /^(?:(?:a|an|the|this|that|it|these|something|anything|new|my|our|post|posts|following|up|about|out|please|for me)[\s,]*)*$/i;
+
+/** The command's own part ("Post this on LinkedIn") and the post's words after it, when the user gave them: after a
+ *  colon, or in quotes. A subject before the colon ("Post about our mugs: 15% off") is not own words. */
+function splitCommand(text: string): { command: string; exact: string | null } {
+  const bare = (t: string) => EMPTY.test(t.replace(ON_NETS, " ").replace(VERB, "").replace(WHEN_END, "").trim());
+  const colon = text.match(/^([^:\n]{2,80}):\s+(\S[\s\S]*)$/);
+  if (colon && VERB.test(colon[1]) && bare(colon[1])) return { command: colon[1], exact: colon[2].trim().replace(/^["“]([\s\S]*)["”]$/, "$1") };
+  const quote = text.match(/["“]([^"”]{3,})["”]/);
+  if (quote && VERB.test(text) && bare(text.replace(quote[0], " "))) return { command: text.replace(quote[0], " "), exact: quote[1].trim() };
+  return { command: text, exact: null };
+}
+
+/** The networks the ask names (`want`), rules out (`not`), and names but Saella doesn't post to (`no`). */
+export function namedNets(text: string): { want: SocialNetwork[]; not: SocialNetwork[]; no: SocialNetwork[] } {
+  const t = splitCommand(text).command;
+  const named = (Object.keys(NET_RE) as SocialNetwork[]).filter((n) => NET_RE[n]!.test(t));
+  const not = named.filter((n) => new RegExp(`\\b(?:not|no|except|without|skip)\\s+(?:(?:on|to|for|my|our|the)\\s+)*${NET_RE[n]!.source}`, "i").test(t));
+  const rest = named.filter((n) => !not.includes(n));
+  return { want: rest.filter((n) => SUPPORTED_NETWORKS.includes(n)), not, no: rest.filter((n) => !SUPPORTED_NETWORKS.includes(n)) };
+}
+
+/** What the post is about: the ask without its command, its networks and its time. Empty when it names nothing. */
+function subjectOf(text: string) {
+  const t = text.replace(ON_NETS, " ").replace(VERB, "").replace(WHEN_END, "").replace(/\s+/g, " ").replace(/^[\s,:–-]+|[\s,:;.!–-]+$/g, "").trim();
+  return EMPTY.test(t) ? "" : t.replace(/^that\s+/i, "").replace(/^(?:(?:a|an|the|this)\s+)?(?:new\s+)?(?:post\s+)?(?:about|saying|that says|về)\s+/i, "");
+}
+
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
 export function readIntent(text: string, angle?: Angle): Intent {
-  const product = PRODUCTS.find((p) => p.match.test(text)) ?? null;
+  const { exact } = splitCommand(text);
+  const product = exact ? null : (PRODUCTS.find((p) => p.match.test(text)) ?? null);
   const pct = text.match(/(\d{1,2})\s*%/);
-  const offerWords = /\b(discount|promo|deal|off|offer)\b/i.test(text);
   const code = text.match(/\bcode\s+([a-z0-9]{3,})\b/i)?.[1]?.toUpperCase() ?? null;
   const window = /\bthis week\b/i.test(text)
     ? "This week only"
@@ -143,9 +190,10 @@ export function readIntent(text: string, angle?: Angle): Intent {
         ? "Today only"
         : null;
   return {
-    text,
+    text: exact ?? (subjectOf(text) || text),
+    exact,
     product,
-    percent: pct ? Number(pct[1]) : offerWords ? 15 : null,
+    percent: exact ? null : pct ? Number(pct[1]) : null,
     code,
     window,
     angle: angle ?? (/\bgifts?\b/i.test(text) ? "gift" : "launch"),
@@ -153,11 +201,15 @@ export function readIntent(text: string, angle?: Angle): Intent {
 }
 
 /** Too little to write from ("mugs", "post something"): Saella asks one question instead of guessing. */
-export const isThin = (text: string) => words(text) < 3;
+export const isThin = (text: string) => !splitCommand(text).exact && (words(text) < 3 || !subjectOf(text));
 
 /** The one question for a thin intent, and its answers (the first is what Saella would do). */
 export function clarify(text: string): { question: string; options: { value: string; title: string; recommended?: boolean }[] } {
   const p = PRODUCTS.find((x) => x.match.test(text));
+  // A network already named stays with the answer.
+  const { want, not, no } = namedNets(text);
+  const on = [...want, ...no].length ? ` on ${[...want, ...no].join(" and ")}` : "";
+  const off = not.length ? ` not on ${not.join(" and ")}` : "";
   if (p)
     return {
       question: `A post about ${p.label}, got it. What's the angle?`,
@@ -170,9 +222,9 @@ export function clarify(text: string): { question: string; options: { value: str
   return {
     question: "Happy to. What should the post push?",
     options: [
-      { value: "The new Ember mugs, 15% off this week", title: "The new Ember mugs", recommended: true },
-      { value: "Saturday pottery workshop", title: "The Saturday pottery workshop" },
-      { value: "Weekend studio sale", title: "The weekend studio sale" },
+      { value: `The new Ember mugs, 15% off this week${on}${off}`, title: "The new Ember mugs", recommended: true },
+      { value: `Saturday pottery workshop${on}${off}`, title: "The Saturday pottery workshop" },
+      { value: `Weekend studio sale${on}${off}`, title: "The weekend studio sale" },
     ],
   };
 }
@@ -187,15 +239,16 @@ export function offerOf(intent: Intent, style: Style) {
 }
 
 /** The line Saella added that the user didn't give (the product detail), for the Review to ask them to check. */
-export const addedLine = (intent: Intent, style: Style) => (intent.product && !style.short ? intent.product.detail : null);
+export const addedLine = (intent: Intent, style: Style) => (intent.product && !intent.exact && !style.short ? intent.product.detail : null);
 
 /** The post Saella writes: hook, detail, offer, call to action, hashtags (each line one job, no filler). */
 export function writePost(intent: Intent, style: Style): string {
   const p = intent.product;
   const { percent, gift, code } = offerOf(intent, style);
+  if (intent.exact) return [intent.exact, style.hashtags && "#handmade #ceramics #northwindceramics"].filter(Boolean).join("\n\n");
   if (!p) {
     // Nothing in the catalogue: the user's own words, shaped as a post.
-    const said = intent.text.replace(/^(post|write|promote|announce|share|tell (people|everyone))\s+(about\s+)?/i, "").replace(/[.!]+$/, "");
+    const said = intent.text.replace(/[.!]+$/, "");
     return [
       `News from the studio: ${said}.`,
       percent && `${intent.window ?? "This week"}: ${percent}% off${code ? ` with code ${code}` : ""}.`,
@@ -215,11 +268,17 @@ export function writePost(intent: Intent, style: Style): string {
   return [hook, body, `${p.cta}: ${p.link}`, style.hashtags && p.tags.join(" ")].filter(Boolean).join("\n\n");
 }
 
-/** Saella's pick of pages for the Plan, each with a few words on why (or why not). Blocked pages are never picked.
+/** Saella's pick of pages for the Plan, each with a few words on why (or why not). Blocked pages are never picked. A
+ *  network the user named means only that one (2026-12-16): its page Saella would pick, else its main one.
  *  Instagram is picked even without a photo: the check after writing asks for one (BR-RULE-SOC-05). */
-export function suggestPages(intent: Intent, hasMedia: boolean, accounts: SocialAccount[] = POST_ACCOUNTS) {
+export function suggestPages(
+  intent: Intent,
+  hasMedia: boolean,
+  accounts: SocialAccount[],
+  { want, not }: Pick<ReturnType<typeof namedNets>, "want" | "not"> = { want: [], not: [] }
+) {
   const p = intent.product;
-  const picked: number[] = [];
+  let picked: number[] = [];
   const why: Record<number, string> = {};
   for (const a of accounts) {
     const blocked = blockedReason(a);
@@ -230,6 +289,7 @@ export function suggestPages(intent: Intent, hasMedia: boolean, accounts: Social
     let pick = false;
     let reason = "";
     if (a.network === "facebook" && a.kind === "page" && /ceramics/i.test(a.name)) [pick, reason] = [true, "Your main page"];
+    else if (a.network === "facebook" && !/caf[eé]/i.test(a.name)) reason = "Ask me to add it";
     else if (a.network === "facebook") [pick, reason] = [!!p?.cafe, p?.cafe ? "Café guests see this every day" : "Café news only"];
     else if (a.network === "instagram") [pick, reason] = [true, "Photos do well here"];
     else if (a.network === "linkedin" && a.kind === "linkedin_org") [pick, reason] = [!!p?.b2b, p?.b2b ? "Reaches café owners" : "Better for trade news"];
@@ -240,6 +300,17 @@ export function suggestPages(intent: Intent, hasMedia: boolean, accounts: Social
     if (pick) picked.push(a.id);
     why[a.id] = reason;
   }
+  const netOf = (id: number) => accounts.find((a) => a.id === id)!.network;
+  if (want.length)
+    picked = want.flatMap((n) => {
+      const own = picked.filter((id) => netOf(id) === n);
+      if (own.length) return own;
+      const usable = accounts.filter((a) => a.network === n && !blockedReason(a));
+      const main = usable.find((a) => a.kind === "linkedin_org") ?? usable[0];
+      if (main) why[main.id] = "You asked for it";
+      return main ? [main.id] : [];
+    });
+  picked = picked.filter((id) => !not.includes(netOf(id)));
   return { picked, why };
 }
 

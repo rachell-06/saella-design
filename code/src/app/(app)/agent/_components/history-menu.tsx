@@ -16,6 +16,7 @@ import { AGENT_INSTRUCTIONS_HREF } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import { chatTitle } from "./chat-switcher";
+import { asksForJob } from "./finished";
 import { pastChat, readOnlyRun } from "./past-chats";
 import { AGENT_MENUS } from "./prompt-menus";
 import { FLOAT_COMPOSER, ThreadView } from "./thread-view";
@@ -93,7 +94,8 @@ export function PastThread({ run, column }: { run: AgentRun; column: string }) {
       footer={
         <ChatComposer
           busy={false}
-          onSend={(t) => setS(push(s, { t: "user", text: t }, { t: "say", text: PAST_REPLY }))}
+          // A new job (or a file) opens its own chat, as in any finished chat (designer 2026-12-16).
+          onSend={(t, files) => (files || asksForJob(t) ? run.start(t, files) : setS(push(s, { t: "user", text: t }, { t: "say", text: PAST_REPLY })))}
           onStop={() => {}}
           placeholder="Ask anything"
           inline
@@ -106,4 +108,4 @@ export function PastThread({ run, column }: { run: AgentRun; column: string }) {
 }
 
 const PAST_REPLY =
-  "This chat is a sample in this preview, so I can't pick it up again. Start a new task with ✎, or open your running task from the chat title.";
+  "This chat is a sample in this preview, so I can't pick it up again. Tell me what's next and I'll start it in a new chat.";

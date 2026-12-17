@@ -22,7 +22,7 @@ const TRANSCRIPTS: Record<string, RunState> = {
     { t: "user", text: "Send the 2027 price list to our distributors" },
     {
       t: "say",
-      text: "Done. The 2027 price list went out to **126** distributors in Spring price list. **123** were delivered and **3** bounced.\n\nReplies come into your inbox; I'll flag the ones that ask for a quote.",
+      text: "Done. The 2027 price list went out to **126** distributors in Spring price list. **123** were delivered and **3** bounced.\n\nWhen someone asks for a quote, I'll tell you here.",
     },
     {
       t: "pageCard",
@@ -48,12 +48,12 @@ const TRANSCRIPTS: Record<string, RunState> = {
     { t: "user", text: "Draft the intro email for the Phu Quoc resorts" },
     {
       t: "say",
-      text: "Here's a first draft.\n\n**Subject:** Tiles for your next renovation\n\nHi Anna, I saw your resort is refreshing its guest villas. Our new tile collection is made for humid coastal sites: it doesn't stain, stays cool underfoot and comes in 24 sand and stone tones. Could I send you samples for your team to try?",
+      text: "Here's a first draft.\n\n**Subject:** Tiles for the villa refit\n\nHi Anna, I saw your resort is redoing its guest villas. I'm Linh from Northwind Ceramics. We make glazed wall and floor tiles in Bat Trang, and our Song Hong range holds up well in humid places like Phu Quoc. It comes in eight glazes, from 280,000 VND per m².\n\nIf it helps your team choose, I can send samples of the sand and stone glazes for free.\n\nLinh Tran\nNorthwind Ceramics",
     },
     { t: "user", text: "Make it shorter" },
     {
       t: "say",
-      text: "Shorter version:\n\n**Subject:** Tiles for your next renovation\n\nHi Anna, our new tiles are made for coastal resorts: stain-free and cool underfoot. Could I send you samples?",
+      text: "Shorter version:\n\n**Subject:** Tiles for the villa refit\n\nHi Anna, I saw your resort is redoing its guest villas. Our Song Hong tiles hold up well in humid places, from 280,000 VND per m². I can send samples of the sand and stone glazes for free.\n\nLinh Tran\nNorthwind Ceramics",
     }
   ),
   r2: chat(

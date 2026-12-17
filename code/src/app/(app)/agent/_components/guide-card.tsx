@@ -31,6 +31,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { requestLeave } from "@/lib/leave-guard";
 import { openAgentDock } from "@/lib/mock/agent-status";
 import { isicLabel } from "@/lib/mock/companies";
 import { SHARED_MONTHLY_CAP, countryLabel } from "@/lib/mock/constants";
@@ -51,7 +52,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { senders } from "@/lib/mock/workspace";
 import { cn } from "@/lib/utils";
 import { useAgentRun } from "./agent-run-provider";
-import { DecidedBox, OkCard } from "./gate-card";
+import { DecidedBox, OkCard, ShortOfCredits } from "./gate-card";
 import { CompanyRows, PageLink } from "./leads-cards";
 import { DOC_TABLE_FRAME, ModalPage } from "./modal-page";
 import { RESULT_MODAL } from "./result-modal";
@@ -121,7 +122,7 @@ export function useStepRoute() {
     keep,
     go: (href: string) => {
       keep();
-      router.push(href);
+      if (requestLeave(href)) router.push(href);
     },
     here: (step: SetupStep) => !!step.href && (pathname === step.href || pathname.startsWith(`${step.href}/`)),
     /** Overview shows the same steps as its checklist: the guide doesn't repeat them there. */
@@ -612,21 +613,27 @@ function EmailCard() {
   );
 }
 
+/** "{{company_name}}" → a quiet "company name" chip. */
+const TagChips = ({ text }: { text: string }) =>
+  text.split(/(\{\{[a-z_]+\}\})/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} className="rounded bg-muted px-1 text-sm font-normal text-muted-foreground">
+        {part.slice(2, -2).replace(/_/g, " ")}
+      </span>
+    ) : (
+      part
+    )
+  );
+
 /** The email as it reads: the subject, then the body with merge tags as quiet chips. */
 function EmailBody({ email }: { email: FirstEmail }) {
   return (
     <div className="flex flex-col gap-3 text-[15px]">
-      <p className="font-medium">{email.subject}</p>
+      <p className="font-medium">
+        <TagChips text={email.subject} />
+      </p>
       <p className="leading-relaxed whitespace-pre-line text-pretty">
-        {email.body.split(/(\{\{[a-z_]+\}\})/).map((part, i) =>
-          i % 2 ? (
-            <span key={i} className="rounded bg-muted px-1 text-sm text-muted-foreground">
-              {part.slice(2, -2).replace(/_/g, " ")}
-            </span>
-          ) : (
-            part
-          )
-        )}
+        <TagChips text={email.body} />
       </p>
     </div>
   );
@@ -696,6 +703,7 @@ function EmailEditModal({ open, onOpenChange, email }: { open: boolean; onOpenCh
   const [subject, setSubject] = useState(email.subject);
   const [html, setHtml] = useState(() => toHtml(email.body));
   const [saving, setSaving] = useState(false);
+  const [subjectError, setSubjectError] = useState(false);
   // Each opening starts from what is saved.
   const [seen, setSeen] = useState(open);
   if (open !== seen) {
@@ -703,10 +711,16 @@ function EmailEditModal({ open, onOpenChange, email }: { open: boolean; onOpenCh
     if (open) {
       setSubject(email.subject);
       setHtml(toHtml(email.body));
+      setSubjectError(false);
     }
   }
   const save = () => {
-    if (!subject.trim()) return toast.error("Add a subject first");
+    // Said under the field, not in a toast (PATTERNS 9.11).
+    if (!subject.trim()) {
+      setSubjectError(true);
+      document.getElementById("fe-subject")?.focus();
+      return;
+    }
     setSaving(true);
     window.setTimeout(() => {
       saveFirstEmail({ subject: subject.trim(), body: toText(html) });
@@ -729,11 +743,21 @@ function EmailEditModal({ open, onOpenChange, email }: { open: boolean; onOpenCh
       >
         <ModalPage pill="Your first email" title="Edit your first email" description="It goes to the companies that match. Saella fills in the tags for each one.">
           <div className="flex flex-col gap-5">
-            <Field>
+            <Field data-invalid={subjectError || undefined}>
               <Label htmlFor="fe-subject" className="font-semibold">
                 Subject
               </Label>
-              <Input id="fe-subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+              <Input
+                id="fe-subject"
+                value={subject}
+                aria-invalid={subjectError || undefined}
+                aria-describedby={subjectError ? "fe-subject-error" : undefined}
+                onChange={(e) => {
+                  setSubject(e.target.value);
+                  if (subjectError) setSubjectError(false);
+                }}
+              />
+              {subjectError && <FieldError id="fe-subject-error">Add a subject.</FieldError>}
             </Field>
             <div className="flex flex-col gap-2">
               <Label className="font-semibold">Email</Label>
@@ -1017,10 +1041,11 @@ function SendCard() {
       label="First send"
       title="Your first send"
       actions={
-        <Button size="sm" onClick={sendFirst}>
+        <Button size="sm" disabled={cost > balance} onClick={() => sendFirst(found.slice(0, k))}>
           Send to {n(k)} {k === 1 ? "company" : "companies"}
         </Button>
       }
+      notes={cost > balance && <ShortOfCredits cost={cost} balance={balance} />}
     >
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[15px]">
         {rows.map(([k, v]) => (

@@ -4,9 +4,11 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SquarePenIcon, XIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
+import type { SentFile } from "@/components/features/agent-chat/data";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
-import { closeAgentDetail, closeAgentDock, useDockPrefill } from "@/lib/mock/agent-status";
+import { closeAgentDock, useDockPrefill } from "@/lib/mock/agent-status";
+import { requestLeave } from "@/lib/leave-guard";
 import { cn } from "@/lib/utils";
 import { useAgentRun } from "./agent-run-provider";
 import { ChatSwitcher } from "./chat-switcher";
@@ -24,8 +26,8 @@ import { COLUMN, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } fro
 // the compact start (the question, the composer, the suggestion lines) and Send starts the run right here. With a run
 // it shows the same thread as /agent, still running, so the user keeps talking while looking at the real page.
 // Header, after Gemini's side panel (designer 2026-12-01): the chat's title, a dropdown of every chat (ChatSwitcher; a
-// past one opens here), then ⋮ (HistoryMenu: Expand chat, Open in Agent page, Agent instructions), New task (back to
-// the start here) and × (hides the dock, the run goes on). Expand (designer 2026-11-30) widens the dock over the page's area, right here: no move to
+// past one opens here), then ⋮ (HistoryMenu: Expand chat, Open in Agent page, Agent instructions), New task (a new
+// chat on the start here; the job before goes on in Recents) and × (hides the dock, the run goes on). Expand (designer 2026-11-30) widens the dock over the page's area, right here: no move to
 // /agent, the URL and the page underneath stay; the thread and the start take the /agent page's column. Same parts as the page, narrower: the cards drop columns below 28rem
 // (container queries in result-cards.tsx); a question's options are rows in the thread, the composer sits at the bottom.
 export function AgentDock({
@@ -39,6 +41,7 @@ export function AgentDock({
   const router = useRouter();
   const prefill = useDockPrefill();
   const toAgentPage = () => {
+    if (!requestLeave("/agent")) return;
     onExpandedChange?.(false);
     closeAgentDock();
     router.push("/agent");
@@ -76,15 +79,7 @@ export function AgentDock({
         <HistoryMenu run={run} expanded={expanded} onExpandedChange={onExpandedChange} onAgentPage={toAgentPage} />
         {/* Always there, as Gemini's ✎ (designer 2026-12-01). */}
         <Hint label="New task">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="New task"
-            onClick={() => {
-              closeAgentDetail();
-              run.newTask();
-            }}
-          >
+          <Button variant="ghost" size="icon-sm" aria-label="New task" onClick={run.newTask}>
             <SquarePenIcon />
           </Button>
         </Hint>
@@ -97,6 +92,7 @@ export function AgentDock({
       ) : hasRun ? (
         // The composer floats over the thread's bottom, as on /agent (ThreadView `footer`).
         <ThreadView
+          key={run.open}
           run={run}
           column={expanded ? COLUMN : DOCK_COLUMN}
           footerClassName="pb-2"
@@ -104,7 +100,7 @@ export function AgentDock({
             <DockComposer
               key={prefill.n}
               initialText={prefill.text}
-              onSend={(t) => run.handleText(t)}
+              onSend={run.handleText}
               stoppable={running(run.s)}
               onStop={run.stop}
               placeholder={composerHint(run.s)}
@@ -127,7 +123,7 @@ function DockComposer({
   placeholder,
 }: {
   initialText: string;
-  onSend: (t: string) => void;
+  onSend: (t: string, files?: SentFile[]) => void;
   /** The run is working: the empty composer's Send is Stop (Grok, designer 2026-12-02). */
   stoppable: boolean;
   onStop: () => void;

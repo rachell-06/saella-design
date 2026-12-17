@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PanelLeftOpenIcon, SquarePenIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
+import type { SentFile } from "@/components/features/agent-chat/data";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
-import { closeAgentDetail } from "@/lib/mock/agent-status";
 import { readSetupProgress, setupActions } from "@/lib/mock/setup-progress";
 import { useAgentRun } from "./agent-run-provider";
 import { composerHint, running } from "./run-model";
@@ -73,16 +73,16 @@ export function AgentWorkspace() {
     // Once per `start` in the URL; run.view is a new function each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
-  const startRun = (t: string) => {
+  const startRun = (t: string, files?: SentFile[]) => {
     setHanded((h) => ({ text: "", n: h.n }));
-    run.start(t);
+    run.start(t, files);
   };
   // "Edit" on a message of the user's puts its words back here to change and send again.
   useComposeInChat((text) => {
     setDraft(text);
     composerRef.current?.focus();
   });
-  // A past chat picked in the task list: read-only in place of the live run, which goes on (PastChatBar leads back).
+  // A past chat picked in the task list: read-only in place of the open run, which goes on.
   const past = run.viewing ? pastChat(run.viewing) : undefined;
   // The Getting started chat (guide.ts), open in place of the live run the same way.
   const guide = run.viewing === GUIDE_CHAT;
@@ -107,15 +107,13 @@ export function AgentWorkspace() {
         style={{ width: tasksOpen ? "16rem" : 0, transitionTimingFunction: "cubic-bezier(0.16,1,0.3,1)" }}
       >
         <TaskList
-          s={s}
+          chats={run.chats}
+          current={run.open}
           viewing={run.viewing}
           onView={run.view}
-          onCurrent={run.back}
+          onShow={run.show}
           open={tasksOpen}
-          onNew={() => {
-            closeAgentDetail();
-            run.newTask();
-          }}
+          onNew={run.newTask}
           onCollapse={() => setTasksOpen(false)}
         />
       </div>
@@ -148,21 +146,12 @@ export function AgentWorkspace() {
               </h1>
               <div className="flex items-center justify-end">
               {/* No Working / Stopped badge here (designer 2026-12-02): the work line in the thread already says it. */}
-              {(s.job || past || guide) && (
+                {/* In every chat, whatever it runs (designer 2026-12-16). */}
                 <Hint label="New task">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="New task"
-                    onClick={() => {
-                      closeAgentDetail();
-                      run.newTask();
-                    }}
-                  >
+                  <Button variant="ghost" size="icon-sm" aria-label="New task" onClick={run.newTask}>
                     <SquarePenIcon />
                   </Button>
                 </Hint>
-              )}
               </div>
             </header>
             {past ? (
@@ -171,6 +160,7 @@ export function AgentWorkspace() {
               <GuideThread run={run} column={COLUMN} />
             ) : (
               <ThreadView
+                key={run.open}
                 run={run}
                 column={COLUMN}
                 footerClassName="pb-3"
@@ -179,7 +169,7 @@ export function AgentWorkspace() {
                     busy={false}
                     text={draft}
                     onTextChange={setDraft}
-                    onSend={(t) => run.handleText(t)}
+                    onSend={run.handleText}
                     // Stop lives on the composer, as in Grok (designer 2026-12-02); the unlock has none (one purchase).
                     stoppable={running(s)}
                     onStop={run.stop}

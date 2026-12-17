@@ -120,7 +120,7 @@ export const AGENT_MSG = `${AGENT_BUBBLE} relative flex flex-col gap-3 has-[[dat
 export const BUBBLE_SECTION = "flex flex-col gap-3 pt-1";
 /**
  * A system row (Grok's "Message from …"): small, muted, centred across the column. The agent's work line, a decision
- * once made ("Plan approved"), the time of an update ("Tue 17:00").
+ * once made ("Plan approved"), the time of an update ("Tue 5:00 PM").
  */
 export function SystemRow({ children, className }: { children: React.ReactNode; className?: string }) {
   return (

@@ -13,7 +13,7 @@ import { type Contact, REASON_LABEL } from "@/lib/mock/contacts";
 import { cn } from "@/lib/utils";
 import { TEXT_LINK } from "../gate-card";
 import { DOC_TABLE, DOC_TABLE_FRAME, DocSection, ModalPage } from "../modal-page";
-import { DEAD, type LeadPair, type LeadsDraft, count, freshLeads, fullName, scan, toMerge } from "./leads-data";
+import { DEAD, type LeadPair, type LeadsDraft, count, freshLeads, fullName, pairsOf, recheckPairs, scan, toMerge } from "./leads-data";
 import type { TaskDef, TaskDraft, TaskViewProps } from "./types";
 
 const L = (d: TaskDraft) => d as LeadsDraft;
@@ -25,12 +25,15 @@ export const LEADS_TASK: TaskDef = {
   icon: MergeIcon,
   match: (t) =>
     /\b(dedupe|de-dupe|duplicates?)\b/i.test(t) ||
-    (/\b(clean|tidy|fix|merge)\b/i.test(t) && /\b(leads?|contacts?|list|upload|self-upload|crm)\b/i.test(t)),
+    (/\b(clean|tidy|fix|merge)\b/i.test(t) && /\b(leads?|contacts?|list|upload|self-upload|crm)\b/i.test(t)) ||
+    /(?:dọn|gộp|lọc trùng).*(?:danh bạ|danh sách|liên hệ)/i.test(t),
   begin: () => freshLeads(),
   title: () => "Clean up Self-upload",
   thinkSteps: () => ["Reading Self-upload", "Looking for duplicates and dead addresses", "Planning the clean-up"],
-  planSay: () =>
-    `I found ${count(scan().pairs.length, "duplicate")} and ${count(DEAD, "contact")} whose email can't be reached in Self-upload. I'd merge the duplicates and flag the rest.`,
+  planSay: (d) =>
+    pairsOf(L(d)).length
+      ? `I found ${count(pairsOf(L(d)).length, "duplicate")} and ${count(DEAD, "contact")} whose email can't be reached in Self-upload. I'd merge the duplicates${L(d).flag ? " and flag the rest" : ". The rest are flagged already"}.`
+      : "Self-upload is already clean: no duplicates left.",
   planRows: (d) => [
     { k: "Merge", v: `${pairs(toMerge(L(d)).length)}: same email, company written two ways`, open: "pairs" },
     { k: "Flag", v: L(d).flag ? `${count(DEAD, "contact")} whose email can't be reached, so sends skip them` : "None" },
@@ -45,6 +48,7 @@ export const LEADS_TASK: TaskDef = {
     plan: "I can leave the flags out, e.g. merge only. To keep a pair apart, use Preview at the review.",
     review: "I can leave the flags out. To keep a pair apart, use Preview.",
   },
+  knows: /\b(?:merge|duplicates?|dedupe|clean|tidy|fix|flag\w*)\b/i,
   change: (text, d) => {
     const t = text.toLowerCase();
     if (/\b(don'?t|do not|no|skip|without)\b[^.]*\bflag/.test(t) || /\bmerge only\b|\bonly merge\b/.test(t))
@@ -54,8 +58,8 @@ export const LEADS_TASK: TaskDef = {
     return null;
   },
   steps: (d) => [
-    { run: `Scanning ${count(scan().total, "contact")}`, done: `Scanned ${count(scan().total, "contact")}` },
-    { run: "Matching duplicates", done: `Matched ${pairs(scan().pairs.length)}`, open: "pairs" },
+    { run: `Scanning ${count(scan().total - L(d).merged.length, "contact")}`, done: `Scanned ${count(scan().total - L(d).merged.length, "contact")}` },
+    { run: "Matching duplicates", done: `Matched ${pairs(pairsOf(L(d)).length)}`, open: "pairs" },
     {
       run: "Checking addresses",
       done: `${count(DEAD, "address", "addresses")} can't be reached`,
@@ -64,19 +68,24 @@ export const LEADS_TASK: TaskDef = {
   ],
   reviewSay: (d) => {
     const k = toMerge(L(d)).length;
+    if (!k) return L(d).flag ? `${count(DEAD, "contact")} to flag. Nothing changes until you press Flag.` : "Nothing left to merge or flag.";
     return `${pairs(k)} to merge${L(d).flag ? ` and ${count(DEAD, "contact")} to flag` : ""}. Nothing changes until you press Merge.`;
   },
   reviewMeta: (d) => `${pairs(toMerge(L(d)).length)}${L(d).flag ? ` · ${DEAD} flags` : ""}`,
-  goLabel: (d) => `Merge ${toMerge(L(d)).length}`,
-  canGo: (d) => toMerge(L(d)).length > 0,
+  goLabel: (d) => (!toMerge(L(d)).length && L(d).flag ? `Flag ${DEAD}` : `Merge ${toMerge(L(d)).length}`),
+  canGo: (d) => toMerge(L(d)).length > 0 || L(d).flag,
+  goAction: () => "merge",
+  held: "Nothing is changed yet.",
+  recheck: (d, ids) => recheckPairs(L(d), ids),
+  blocked: { start: "Nothing to merge or flag.", go: "Nothing to merge or flag." },
   sentTitle: "Merge",
-  sentMeta: (d) => `${pairs(toMerge(L(d)).length)} · done`,
+  sentMeta: (d, done, total) => (!total ? `${count(DEAD, "contact")} · flagged` : done < total ? `${done} of ${pairs(total)} merged` : `${pairs(total)} · merged`),
   sentIcon: MergeIcon,
   items: (d) => toMerge(L(d)).map((p) => ({ id: p.id, name: fullName(p.keep) })),
   execVerb: "Merging",
   execHint: "Pair by pair, tags kept",
   failWhy: () => "The contact changed while merging",
-  result: (done, total, d) => `Merged ${done === total ? pairs(total) : `${done} of ${pairs(total)}`}${L(d).flag ? `, flagged ${count(DEAD, "contact")}` : ""}`,
+  result: (done, total, d) => !total ? `Flagged ${count(DEAD, "contact")}` : `Merged ${done === total ? pairs(total) : `${done} of ${pairs(total)}`}${L(d).flag ? `, flagged ${count(DEAD, "contact")}` : ""}`,
   View: LeadsView,
 };
 
@@ -103,7 +112,7 @@ function PairRows({ p }: { p: LeadPair }) {
 
 /** The duplicates, pair by pair; in the Review's Preview each can be kept apart (unticked). */
 function PairsView({ d, editable, title, update }: { d: LeadsDraft; editable: boolean; title: string; update: TaskViewProps["update"] }) {
-  const all = scan().pairs;
+  const all = pairsOf(d);
   const tick = (id: string, on: boolean) =>
     update((x) => ({ ...L(x), skip: on ? L(x).skip.filter((y) => y !== id) : [...L(x).skip, id] }));
   return (
@@ -178,7 +187,7 @@ function DeadTable({ list }: { list: Contact[] }) {
 function ResultsView({ d, done }: { d: LeadsDraft; done: number }) {
   return (
     <ModalPage pill="Results" title={LEADS_TASK.result(done, toMerge(d).length, d)} description="Self-upload is cleaned up.">
-      <DocSection title="Merged">
+      {toMerge(d).length > 0 && <DocSection title="Merged">
         <div className={DOC_TABLE_FRAME}>
           <Table className={DOC_TABLE}>
             <TableHeader>
@@ -199,7 +208,7 @@ function ResultsView({ d, done }: { d: LeadsDraft; done: number }) {
             </TableBody>
           </Table>
         </div>
-      </DocSection>
+      </DocSection>}
       {d.flag && (
         <DocSection title="Flagged">
           <DeadTable list={scan().dead} />

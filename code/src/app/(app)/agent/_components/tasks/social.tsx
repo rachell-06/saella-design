@@ -17,18 +17,19 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { closeAgentDetail } from "@/lib/mock/agent-status";
 import { CURRENT_USER, NOW } from "@/lib/mock/constants";
-import type { SocialAccount, SocialMedia, SocialTarget } from "@/lib/mock/social";
+import { SUPPORTED_NETWORKS, type SocialAccount, type SocialMedia, type SocialTarget, socialAccounts } from "@/lib/mock/social";
 import { newId, socialActions, socialNow, useSocial } from "@/lib/mock/social-store";
 import { cn } from "@/lib/utils";
 import { NetworkIcon } from "@/app/(app)/social/_components/network-icon";
 import { PostPreview, type PreviewMedia } from "@/app/(app)/social/_components/post-preview";
 import { brand } from "@/app/(app)/social/_components/rules";
 import { MediaTile, when as whenLabel } from "@/app/(app)/social/_components/shared";
-import { POST_ACCOUNTS, adapt, blockedReason, problemsOf } from "@/app/(app)/social/_components/adapt";
+import { adapt, blockedReason, problemsOf } from "@/app/(app)/social/_components/adapt";
 import { TEXT_LINK } from "../gate-card";
 import { Callout, DOC_TABLE, DOC_TABLE_FRAME, DocSection, ModalPage } from "../modal-page";
 import {
   type SocialDraft,
+  NO_OTHER_TIME,
   POST_COST,
   atOf,
   chosenOf,
@@ -43,28 +44,55 @@ import {
   postText,
   problemsLeft,
   readChange,
+  readWhen,
   readyOf,
   reviewSentence,
   shortSlot,
   slotOf,
   whenOf,
 } from "./social-flow";
-import { addedLine, BASE_STYLE, clarify, isThin, readIntent, suggestPages } from "./social-write";
+import { addedLine, BASE_STYLE, clarify, isThin, namedNets, readIntent, suggestPages } from "./social-write";
 import type { ExecItem, ItemState, StepCtx, TaskDef, TaskDraft, TaskViewProps } from "./types";
 
-const ACCOUNTS = POST_ACCOUNTS;
+/** The pages as Accounts has them now, one connected this session included; one removed since stays known by name. */
+const known = new Map<number, SocialAccount>(socialAccounts.map((a) => [a.id, a]));
+function accounts(): SocialAccount[] {
+  for (const a of socialNow().accounts) known.set(a.id, a);
+  return [...known.values()];
+}
 const S = (d: TaskDraft) => d as SocialDraft;
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** Asks for a post: the words of posting, promoting, a supported network's name (SUPPORTED_NETWORKS). */
-const SOCIAL_RE = /\b(post|posts|promo|promote|promotion|social|facebook|instagram|linkedin|tiktok)\b/i;
+const SOCIAL_RE = /\b(post|posts|promo|promote|promotion|social|facebook|instagram|linkedin|tiktok)\b|đăng (?:bài|lên)/i;
+
+/** A list in words: "Facebook, Instagram or LinkedIn". */
+const orList = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list.at(-1)}` : list.join(""));
 
 function begin(text: string): SocialDraft {
   const intent = readIntent(text);
-  const { picked, why } = suggestPages(intent, false, ACCOUNTS);
-  const when = /\b(now|today|right away)\b/i.test(text) ? "now" : "suggested";
+  const nets = namedNets(text);
+  const on = accounts().filter((a) => !offNow(a.id));
+  const { picked, why } = suggestPages(intent, false, on, nets);
+  // A network named that can't be posted to: said, with what can be. Never another one in its place.
+  const usable = SUPPORTED_NETWORKS.filter((n) => on.some((a) => a.network === n && !blockedReason(a)));
+  const closed = nets.want.filter((n) => !usable.includes(n));
+  const cant = [
+    closed.length ? `${orList(closed.map(brand)).replace(" or ", " and ")} ${closed.length > 1 ? "aren't" : "isn't"} connected right now.` : "",
+    nets.no.length ? `I can't post to ${orList(nets.no.map(brand))} yet.` : "",
+  ].filter(Boolean);
+  if (nets.no.length && !nets.want.length) picked.length = 0;
+  const note = [...cant];
+  if (cant.length && !picked.length) note.push(usable.length ? `I can post to ${orList(usable.map(brand))} instead. Tell me which.` : "Connect a page in Accounts first.");
+  // Only a time the command asks for: "our Saturday workshop" is what the post is about.
+  const time = intent.exact ? readWhen(text.replace(intent.exact, " ")) : readWhen(text);
+  const asked = /\b(?:schedule|publish|post it|post this)\b/i.test(text);
+  if (time === "other" && asked) note.push(NO_OTHER_TIME);
+  if (!intent.exact && intent.percent === null && /\b(?:discount|promo|deal|sale|% off|special offer)\b/i.test(text) && !/\b(?:no|without)\s+(?:a\s+)?(?:discount|promo|deal|sale)\b/i.test(text))
+    note.push("You didn't say how much off, so the post has no discount. Tell me, e.g. 15% off.");
+  const when = time === "now" ? "now" : "suggested";
   const { collections, posts } = socialNow();
-  return { kind: "social", intent, style: BASE_STYLE, media: [], picked, why, dropped: [], when, own: {}, collectionId: fitCollection(text, collections, posts) };
+  return { kind: "social", intent, style: intent.exact ? { ...BASE_STYLE, hashtags: false } : BASE_STYLE, media: [], picked, why, dropped: [], when, own: {}, collectionId: fitCollection(text, collections, posts), note: note.join(" ") || undefined };
 }
 
 /** The post's media as the user adds it (Add photo, Add video): every page that takes it gets it. */
@@ -103,10 +131,15 @@ const POST_OF = new WeakMap<TaskDraft, number>();
 /**
  * The agent's post in Posts (H5, QC 2026-12-07): written the moment the Review's click schedules or publishes it, then
  * kept in step with each page as it goes out (live, failed, retried). One post per run, same id on every call. Called
- * by the run hook (use-agent-run.ts) whenever the execution moves.
+ * by the run hook (use-agent-run.ts) whenever the execution moves. `stopped`: the pages not out yet read "Cancelled", the
+ * app's word for a post the user stopped (post-ops.ts), not "Sending" for good; Continue puts them back to sending. A
+ * page taken off the execution keeps what Posts says about it.
  */
-export function syncSocialPost(d: SocialDraft, items: ExecItem[], states: Record<string, ItemState>) {
+export function syncSocialPost(d: SocialDraft, items: ExecItem[], states: Record<string, ItemState>, stopped = false) {
   let id = POST_OF.get(d);
+  const old = id === undefined ? undefined : socialNow().posts.find((p) => p.id === id);
+  // Deleted in Posts meanwhile: it stays deleted.
+  if (!items.length || (id !== undefined && !old)) return;
   if (id === undefined) {
     id = newId();
     POST_OF.set(d, id);
@@ -118,7 +151,7 @@ export function syncSocialPost(d: SocialDraft, items: ExecItem[], states: Record
   // best fit now (the plan's was deleted meanwhile), else a new one named after the post.
   const { collections, posts } = socialNow();
   const exists = (c: number | null | undefined): c is number => c != null && collections.some((x) => x.id === c);
-  const had = posts.find((p) => p.id === id)?.collectionId;
+  const had = old?.collectionId;
   const collectionId = exists(d.collectionId)
     ? d.collectionId
     : exists(had)
@@ -133,24 +166,52 @@ export function syncSocialPost(d: SocialDraft, items: ExecItem[], states: Record
     scheduledAt: at ?? now,
     body,
     media: d.media,
-    targets: items.map((x, i): SocialTarget => {
-      const a = ACCOUNTS.find((y) => String(y.id) === x.id)!;
-      const text = d.own[a.id] ?? adapt(a.network, body, d.media).text;
-      const st = states[x.id];
-      const live = !at && st === "done";
-      return {
-        id: id * 10 + i,
-        accountId: a.id,
-        network: a.network,
-        status: at ? "queued" : live ? "published" : st === "failed" ? "failed" : "publishing",
-        issue: !at && st === "failed" ? "timeout" : null,
-        bodyOverride: text !== body ? text : null,
-        publishedAt: live ? now : null,
-        permalink: live ? `https://www.${a.network}.com/northwind/${id}${i}` : null,
-        metrics: null,
-      };
-    }),
+    targets: [
+      ...(old?.targets.filter((t) => !items.some((x) => x.id === String(t.accountId))) ?? []),
+      ...items.map((x, i): SocialTarget => {
+        const a = accounts().find((y) => String(y.id) === x.id)!;
+        const text = d.own[a.id] ?? adapt(a.network, body, d.media).text;
+        const st = states[x.id];
+        const live = !at && st === "done";
+        return {
+          id: old?.targets.find((t) => t.accountId === a.id)?.id ?? id * 10 + i,
+          accountId: a.id,
+          network: a.network,
+          status: at ? "queued" : live ? "published" : st === "failed" ? "failed" : stopped ? "cancelled" : "publishing",
+          issue: !at && st === "failed" ? "timeout" : null,
+          bodyOverride: text !== body ? text : null,
+          publishedAt: live ? now : null,
+          permalink: live ? `https://www.${a.network}.com/northwind/${id}${i}` : null,
+          metrics: null,
+        };
+      }),
+    ],
   });
+}
+
+/** The page can't take a post right now: disconnected since, or no permission. Read from Accounts, not the plan's copy. */
+const offNow = (id: number) => {
+  const a = socialNow().accounts.find((x) => x.id === id);
+  return !a || !!blockedReason(a);
+};
+
+/** Just before the pages go (Schedule, Publish now, Continue, Retry): a page disconnected meanwhile is left out, and so is
+ *  one already dealt with in Posts (the post deleted, or the page put back on the schedule there). */
+function recheck(d: SocialDraft, ids: string[]) {
+  const id = POST_OF.get(d);
+  const post = id === undefined ? undefined : socialNow().posts.find((p) => p.id === id);
+  const deleted = id !== undefined && !post;
+  const off = ids.filter((x) => offNow(Number(x)));
+  const moved = ids.filter((x) => !off.includes(x) && (deleted || ["queued", "published"].includes(post?.targets.find((t) => String(t.accountId) === x)?.status ?? "")));
+  const gone = [...off, ...moved];
+  if (!gone.length) return null;
+  const one = off.length === 1;
+  const name = one ? pagesPhrase(accounts().filter((a) => String(a.id) === off[0])) : plural(off.length, "page");
+  const said = [
+    off.length && `${name} ${one ? "isn't" : "aren't"} connected any more, so I left ${one ? "it" : "them"} out.`,
+    moved.length && (deleted ? "This post was deleted in Posts, so I've left it there." : "You changed this post in Posts, so I left those pages as they are."),
+  ];
+  return { gone, next: { ...d, picked: d.picked.filter((p) => !gone.includes(String(p))) }, said: said.filter(Boolean).join(" ") };
 }
 
 export const SOCIAL_TASK: TaskDef = {
@@ -165,28 +226,33 @@ export const SOCIAL_TASK: TaskDef = {
   begin,
   title: (d) => (S(d).intent.product ? `${cap(S(d).intent.product!.name)} post` : "Social post"),
   thinkSteps: () => ["Reading what you want", "Checking what worked on your pages", "Planning the post"],
-  planSay: (d) => planSentence(S(d), ACCOUNTS),
+  planSay: (d) => planSentence(S(d), accounts()),
   planRows: (d) => [
-    { k: "Post", v: postLine(S(d)) },
-    { k: "Where", v: pagesPhrase(chosenOf(S(d), ACCOUNTS)), open: "where" },
+    { k: "Post", v: `${postLine(S(d))}${S(d).media.length ? ` · ${plural(S(d).media.length, "picture")}` : ""}` },
+    { k: "Where", v: pagesPhrase(chosenOf(S(d), accounts())), open: "where" },
     { k: "When", v: whenOf(S(d)) },
     { k: "Collection", v: collectionLine(S(d), socialNow().collections) },
     { k: "Cost", v: plural(POST_COST, "credit") },
   ],
-  planMeta: (d) => `${plural(chosenOf(S(d), ACCOUNTS).length, "page")} · ${slotOf(S(d))}`,
-  canStart: (d) => chosenOf(S(d), ACCOUNTS).length > 0,
+  planMeta: (d) => `${plural(chosenOf(S(d), accounts()).length, "page")} · ${slotOf(S(d))}`,
+  cost: () => POST_COST,
+  canStart: (d) => chosenOf(S(d), accounts()).length > 0,
   planHint: "Tell me what to change, e.g. post now, only Facebook, no discount",
   reviewHint: "Tell me what to change, e.g. shorter, no hashtags",
   changeHelp: {
     plan: "I can change where, when, the offer or the collection here, e.g. post now, only Facebook, no discount.",
     review: "I can change the wording, the pages or the time here, e.g. shorter or only Facebook. To edit one page by hand, use Preview.",
   },
+  knows: /\b(?:post|publish|promote|announce|schedule|now|today|tomorrow|tonight|\w+day|week|month|facebook|fb|instagram|insta|ig|linkedin|youtube|tiktok|threads|pages?|hashtags?|emojis?|short\w*|long\w*|playful|fun|discount|offer|off|price|collection|pictures?|photos?|images?)\b|%/i,
   change: (text, d) => {
-    const r = readChange(text, S(d), ACCOUNTS, socialNow().collections);
-    return r && "next" in r ? { next: r.next, said: r.said } : r;
+    const r = readChange(text, S(d), accounts(), socialNow().collections);
+    if (!r || !("next" in r)) return r;
+    const off = r.next.picked.find((id) => !S(d).picked.includes(id) && offNow(id));
+    if (off) return { refuse: `${brand(accounts().find((a) => a.id === off)!.network)} isn't connected right now. Reconnect it in Accounts first.` };
+    return { next: r.next, said: r.said };
   },
   steps: (d, { live, update }) => {
-    const pages = pagesOf(S(d), ACCOUNTS);
+    const pages = pagesOf(S(d), accounts());
     const left = problemsLeft(pages);
     return [
       { run: "Writing the post", done: "Wrote the post", open: "post" },
@@ -201,24 +267,28 @@ export const SOCIAL_TASK: TaskDef = {
       },
     ];
   },
-  reviewSay: (d) => reviewSentence(S(d), ACCOUNTS),
+  reviewSay: (d) => reviewSentence(S(d), accounts()),
   reviewMeta: (d) => {
-    const pages = pagesOf(S(d), ACCOUNTS);
+    const pages = pagesOf(S(d), accounts());
     const ready = readyOf(pages).length;
     return `${ready < pages.length ? `${ready} of ${plural(pages.length, "page")}` : plural(pages.length, "page")} · ${slotOf(S(d))}`;
   },
   goLabel: (d) => (S(d).when === "now" ? "Publish now" : "Schedule"),
-  canGo: (d) => readyOf(pagesOf(S(d), ACCOUNTS)).length > 0,
+  canGo: (d) => readyOf(pagesOf(S(d), accounts())).length > 0,
+  goAction: (d) => (S(d).when === "now" ? "publish" : "schedule"),
+  held: "Nothing is posted yet.",
+  recheck: (d, ids) => recheck(S(d), ids),
+  blocked: { start: "Pick a page first.", go: "No page is ready to post." },
   sentTitle: "Post",
-  sentMeta: (d) => `${plural(readyOf(pagesOf(S(d), ACCOUNTS)).length, "page")} · ${S(d).when === "now" ? "published" : "scheduled"}`,
+  sentMeta: (d, done, total) => (done < total ? `${done} of ${plural(total, "page")} published` : `${plural(total, "page")} · ${S(d).when === "now" ? "published" : "scheduled"}`),
   sentIcon: SendIcon,
   later: (d) => {
     const at = atOf(S(d));
     if (!at) return undefined;
-    return `Scheduled for ${shortSlot(at)} on ${plural(readyOf(pagesOf(S(d), ACCOUNTS)).length, "page")}`;
+    return `Scheduled for ${shortSlot(at)} on ${plural(readyOf(pagesOf(S(d), accounts())).length, "page")}`;
   },
   // The pages that passed their checks go out on the click (no teammate approval, PRD-12 US-SOC-A dropped 2026-12-08).
-  items: (d) => readyOf(pagesOf(S(d), ACCOUNTS)).map((p) => ({ id: String(p.a.id), name: p.a.name, sub: p.a.network })),
+  items: (d) => readyOf(pagesOf(S(d), accounts())).map((p) => ({ id: String(p.a.id), name: p.a.name, sub: p.a.network })),
   // The café page (or the last of several) fails once, so Retry shows (EC-SOC-03).
   failsOnce: (items) => (items.length > 1 ? (items.find((x) => x.id === "12") ?? items.at(-1)!).id : undefined),
   execVerb: "Publishing",
@@ -238,8 +308,8 @@ function SocialView({ view, d, editable, update, exec }: TaskViewProps) {
 
 /** "See list" on the Plan: the pages it goes to and why, then the ones left out and why. */
 function WhereView({ d }: { d: SocialDraft }) {
-  const chosen = chosenOf(d, ACCOUNTS);
-  const others = ACCOUNTS.filter((a) => !chosen.includes(a));
+  const chosen = chosenOf(d, accounts());
+  const others = accounts().filter((a) => !chosen.includes(a));
   const table = (list: SocialAccount[], why: (a: SocialAccount) => string) => (
     <div className={DOC_TABLE_FRAME}>
       <Table className={DOC_TABLE}>
@@ -353,8 +423,8 @@ function PostView({ d, editable, update }: { d: SocialDraft; editable: boolean; 
 function PagesView({ d, editable, title, update }: { d: SocialDraft; editable: boolean; title: string; update: TaskViewProps["update"] }) {
   const [editing, setEditing] = useState<number[]>([]);
   const base = postText(d);
-  const list = ACCOUNTS.filter((a) => (d.picked.includes(a.id) || (editable && d.dropped.includes(a.id))) && !blockedReason(a));
-  const on = chosenOf(d, ACCOUNTS).length;
+  const list = accounts().filter((a) => (d.picked.includes(a.id) || (editable && d.dropped.includes(a.id))) && !blockedReason(a));
+  const on = chosenOf(d, accounts()).length;
   const set = (f: (x: SocialDraft) => SocialDraft) => update((x) => f(S(x)));
   const toggle = (id: number, keep: boolean) =>
     set((x) =>
@@ -466,7 +536,7 @@ function ResultsView({ d, exec }: { d: SocialDraft; exec: NonNullable<TaskViewPr
   const n = exec.items.length;
   const at = atOf(d);
   const title = exec.when ? `Scheduled on ${plural(n, "page")}` : live === n ? `Live on ${plural(n, "page")}` : `Live on ${live} of ${plural(n, "page")}`;
-  const account = (x: ExecItem) => ACCOUNTS.find((a) => String(a.id) === x.id)!;
+  const account = (x: ExecItem) => accounts().find((a) => String(a.id) === x.id)!;
   const permalink = (a: SocialAccount) => `https://www.${a.network}.com/${a.handle ?? a.name.toLowerCase().replace(/\W+/g, "")}`;
   // The post is already in Posts (syncSocialPost): the link opens Posts › List, the post highlighted on its day (one
   // list since 2026-12-07, so no tab to pick).

@@ -18,8 +18,9 @@ import { CheckIcon, ChevronRightIcon, CircleAlertIcon, EyeIcon, FileTextIcon, Li
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import { openAgentDetail } from "@/lib/mock/agent-status";
+import { useCreditBalance } from "@/lib/mock/credits";
 import { cn } from "@/lib/utils";
-import { CHIP_LINK, DecidedBox, Details, OkCard } from "./gate-card";
+import { CHIP_LINK, DecidedBox, Details, OkCard, ShortOfCredits } from "./gate-card";
 import { type Entry, workTime } from "./run-model";
 import { taskDef } from "./tasks";
 import type { TaskDraft } from "./tasks/types";
@@ -57,17 +58,22 @@ export function StepList({ rows, label, center = false }: { rows: React.ReactNod
   );
 }
 
+/** Picks up what Stop paused, at no new charge. */
+function ContinueButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant="outline" size="xs" onClick={onClick}>
+      <PlayIcon data-icon="inline-start" />
+      Continue
+    </Button>
+  );
+}
+
 /** The muted header over a running log: "Working for 4s", or "Stopped" with Continue. */
 export function LiveHeader({ children, onResume }: { children: React.ReactNode; onResume?: () => void }) {
   return (
     <div className="flex min-h-7 items-center gap-2 text-sm text-subtle-foreground tabular-nums">
       {children}
-      {onResume && (
-        <Button variant="outline" size="xs" onClick={onResume}>
-          <PlayIcon data-icon="inline-start" />
-          Continue
-        </Button>
-      )}
+      {onResume && <ContinueButton onClick={onResume} />}
     </div>
   );
 }
@@ -128,7 +134,8 @@ export function DetailsChip({ label = "Details", onClick }: { label?: string; ic
 
 /**
  * The work going out, as one quiet line ("Sending · 20 of 50 · ~18 min") in the work line's grey and a short thin bar
- * after it; why it takes time on hover. The bar's length is the exact count (DESIGN.md §2 "Metrics").
+ * after it; why it takes time on hover. The bar's length is the exact count (DESIGN.md §2 "Metrics"). `onResume`: it was
+ * stopped; Continue stands beside it (2026-12-16: a stopped send had no way back).
  */
 export function ProgressLine({
   verb,
@@ -137,6 +144,7 @@ export function ProgressLine({
   eta,
   hint,
   label,
+  onResume,
 }: {
   verb: string;
   done: number;
@@ -145,9 +153,10 @@ export function ProgressLine({
   hint: string;
   /** The bar's name, read out ("Emails sent"). */
   label: string;
+  onResume?: () => void;
 }) {
   const pct = total ? Math.round((done / total) * 100) : 0;
-  return (
+  const line = (
     <Hint label={hint}>
       <div role="status" aria-live="polite" tabIndex={0} className="flex min-h-7 w-fit items-center gap-3 rounded-sm text-sm text-subtle-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className={cn(verb !== "Paused" && "shimmer motion-reduce:shimmer-none")}>
@@ -155,10 +164,17 @@ export function ProgressLine({
           {eta && ` · ${eta}`}
         </span>
         <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} className="h-1 w-24 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${pct}%` }} />
+          <div className="size-full rounded-full bg-primary transition-transform duration-300 ease-out motion-reduce:transition-none" style={{ transform: `translateX(${pct - 100}%)` }} />
         </div>
       </div>
     </Hint>
+  );
+  if (!onResume) return line;
+  return (
+    <div className="flex items-center gap-3">
+      {line}
+      <ContinueButton onClick={onResume} />
+    </div>
   );
 }
 
@@ -202,6 +218,9 @@ export function TaskThink({ e, onResume }: { e: T<"tthink">; onResume: () => voi
 export function TaskPlanCard({ e, open, onStart }: { e: T<"tplan">; open: boolean; onStart: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const def = taskDef(e.snap.kind);
+  const balance = useCreditBalance();
+  const cost = def.cost?.(e.snap) ?? 0;
+  const short = def.canStart(e.snap) && cost > balance;
   const rows = (
     <Details
       rows={def.planRows(e.snap).map((r) => [
@@ -232,10 +251,13 @@ export function TaskPlanCard({ e, open, onStart }: { e: T<"tplan">; open: boolea
       label="Plan"
       title="Plan"
       actions={
-        <Button size="sm" disabled={!def.canStart(e.snap)} onClick={onStart}>
-          Start
-        </Button>
+        <OffHint off={!def.canStart(e.snap)} why={def.blocked.start}>
+          <Button size="sm" disabled={!def.canStart(e.snap) || short} onClick={onStart}>
+            Start
+          </Button>
+        </OffHint>
       }
+      notes={short && <ShortOfCredits cost={cost} balance={balance} />}
     >
       {rows}
     </OkCard>
@@ -301,11 +323,12 @@ export function TaskSteps({
 
 /** The Review, the only gate: how much goes out and when, the one button, and Preview (the modal, where items can be
  *  left out or edited). Decided, it folds to its box, which opens the preview as it went. */
-export function TaskReviewCard({ e, d, open, onGo }: { e: T<"treview">; d: TaskDraft; open: boolean; onGo: () => void }) {
+export function TaskReviewCard({ e, exec, d, open, onGo }: { e: T<"treview">; /** What came of it, once sent. */ exec?: T<"texec">; d: TaskDraft; open: boolean; onGo: () => void }) {
   const def = taskDef(d.kind);
+  const done = exec ? exec.items.filter((x) => exec.states[x.id] === "done").length : 0;
   if (e.outcome === "changed") return <DecidedBox icon={FileTextIcon} title={def.sentTitle} meta="earlier version" muted />;
   if (e.outcome === "sent")
-    return <DecidedBox icon={def.sentIcon} title={def.sentTitle} meta={def.sentMeta(d)} label="Open preview" onClick={() => openTaskView("preview", e.id)} />;
+    return <DecidedBox icon={def.sentIcon} title={def.sentTitle} meta={def.sentMeta(d, done, exec?.items.length ?? 0)} label="Open preview" onClick={() => openTaskView("preview", e.id)} />;
   if (!open) return null;
   return (
     <OkCard
@@ -314,9 +337,11 @@ export function TaskReviewCard({ e, d, open, onGo }: { e: T<"treview">; d: TaskD
       meta={def.reviewMeta(d)}
       actions={
         <>
-          <Button size="sm" disabled={!def.canGo(d)} onClick={onGo}>
-            {def.goLabel(d)}
-          </Button>
+          <OffHint off={!def.canGo(d)} why={def.blocked.go}>
+            <Button size="sm" disabled={!def.canGo(d)} onClick={onGo}>
+              {def.goLabel(d)}
+            </Button>
+          </OffHint>
           <Button size="sm" variant="outline" onClick={() => openTaskView("preview", e.id)}>
             {def.previewLabel ?? "Preview"}
           </Button>
@@ -327,17 +352,39 @@ export function TaskReviewCard({ e, d, open, onGo }: { e: T<"treview">; d: TaskD
   );
 }
 
+/** A disabled button says why on hover and Tab: the span takes the pointer and focus the disabled button can't (PATTERNS 9.12). */
+function OffHint({ off, why, children }: { off: boolean; why: string; children: React.ReactNode }) {
+  if (!off) return children;
+  return (
+    <Hint label={why}>
+      <span tabIndex={0} className="inline-flex rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        {children}
+      </span>
+    </Hint>
+  );
+}
+
 /** After the click: one quiet progress line while the items go out; then a row per failed item with Retry, and the
  *  result line with Results. A scheduled task has one "Scheduled" line. */
-export function TaskProgress({ e, onRetry }: { e: T<"texec">; onRetry: (item: string) => void }) {
+export function TaskProgress({ e, stopped, onRetry, onResume }: { e: T<"texec">; stopped: boolean; onRetry: (item: string) => void; onResume: () => void }) {
   const def = taskDef(e.snap.kind);
   const total = e.items.length;
   const ok = e.items.filter((x) => e.states[x.id] === "done").length;
   const failed = e.items.filter((x) => e.states[x.id] === "failed");
   const settled = ok + failed.length;
   const results = <DetailsChip label={e.when ? "Details" : "Results"} icon={EyeIcon} onClick={() => openTaskView("results", e.id)} />;
-  if (!e.when && settled < total && !e.retrying.length)
-    return <ProgressLine verb={def.execVerb} done={settled} total={total} hint={def.execHint} label={def.execVerb} />;
+  // Stopped in the middle of a retry too: paused, with Continue.
+  if (!e.when && settled < total && (stopped || !e.retrying.length))
+    return (
+      <ProgressLine
+        verb={stopped ? "Paused" : def.execVerb}
+        done={settled}
+        total={total}
+        hint={def.execHint}
+        label={def.execVerb}
+        onResume={stopped ? onResume : undefined}
+      />
+    );
   const rows: React.ReactNode[] = [];
   if (e.when)
     rows.push(

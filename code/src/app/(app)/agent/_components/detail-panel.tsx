@@ -13,20 +13,24 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CAMPAIGN_NAME, FIRST_REPLY, type ListRow, SEND_WINDOW, SENDER, WITH_EMAIL, leadEmail } from "@/lib/mock/agent-run";
+import { type ListRow, SEND_WINDOW, SENDER, leadEmail } from "@/lib/mock/agent-run";
 import type { AgentDetail } from "@/lib/mock/agent-status";
 import { readCreditBalance, spendCredits } from "@/lib/mock/credits";
 import { cn } from "@/lib/utils";
 import { type Chip, FilterSelect, PAGE_SIZES, ROW_IN, type Sort, SortHead, TableFooterBar, rowDelay } from "./agent-tables";
-import { isOpen, scopeRows, useListEdits } from "./list-edits";
+import { isOpen, useListEdits } from "./list-edits";
+import { landUnlocked } from "./run-records";
 import { Callout, DOC_TABLE, DOC_TABLE_FRAME, DocSection, ModalPage } from "./modal-page";
-import { EmailCell, SequenceSteps, campaignStatus, emailList, headOf } from "./result-cards";
+import { EmailCell, SequenceSteps, campaignStatus, emailList, headOf, sampleName } from "./result-cards";
 import { SequenceFlow, day1State, followState } from "./sequence-flow";
 import { saveEmailEdit, useEmailEdits } from "./email-edits";
 import { AnswerDetail } from "./page-cards";
 import { TaskDetail } from "./task-detail";
 import { SelectionActions } from "./selection-actions";
-import { type Entry, type RunState, batchRows, n, resultsIn, scopeOf, stats } from "./run-model";
+import { type Entry, type RunState, areaOf, batchRows, batchSize, campaignName, inArea, n, planList, replyList, replyWords, stats, target } from "./run-model";
+
+/** The buyers as the user named them ("hotels", "aquarium shops"), capitalised for the start of a line. */
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 import type { AgentRun } from "./use-agent-run";
 
 // What "Open … →" shows, inside the result modal (result-modal.tsx; PATTERNS 9.19 "Mở kết quả", boss 2026-12-02): a
@@ -70,10 +74,9 @@ const QUIET_LINK =
  * action is Unlock, shown while some are picked.
  */
 function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
-  const sc = scopeOf(s);
+  // Who the user said they sell to, never a fixed "hotels" (critique 2026-12-15).
+  const who = target(s);
   const edits = useListEdits(s.startedAt);
-  // The batches sent were unlocked at Send.
-  const all = false;
   const sentIds = new Set([...(s.sizes.length ? batchRows(s, 1) : []), ...(s.sizes.length > 1 ? batchRows(s, 2) : [])].map((r) => r.id));
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort<ListSort>>(null);
@@ -82,10 +85,7 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
   // Selection by id: kept across pages and search (PATTERNS 9.1).
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const [ask, setAsk] = useState<UnlockAsk | null>(null);
-  const gone = new Set(edits.removed);
-  const marked = scopeRows(sc)
-    .filter((r) => !gone.has(r.id))
-    .map((r) => ({ ...r, open: isOpen(r, edits, all) || sentIds.has(r.id), shown: r.name }));
+  const marked = planList(s).map((r) => ({ ...r, open: isOpen(r, edits, s.startedAt) || sentIds.has(r.id), shown: r.name }));
   const unlocked = marked.filter((r) => r.open).length;
   const lockedCount = marked.length - unlocked;
   const term = q.trim().toLowerCase();
@@ -125,12 +125,13 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
       if (!spendCredits(cost, { kind: "unlock", label: `Unlocked ${n(cost)} ${cost === 1 ? "company" : "companies"}` }))
         return setAsk({ kind: "short", cost, balance: now, then: details });
       edits.unlock(ids);
+      landUnlocked(s, selected);
       clear();
-      toast.success(cost === 1 ? `${selected[0].shown} unlocked` : `${n(cost)} hotels unlocked`, {
+      toast.success(cost === 1 ? `${selected[0].shown} unlocked` : `${n(cost)} ${who} unlocked`, {
         description: `${n(now - cost)} credits left`,
       });
     };
-    const details = { companies: cost, alreadyUnlocked: 0, title: `Unlock ${n(cost)} hotels?`, onConfirm: run };
+    const details = { companies: cost, alreadyUnlocked: 0, title: `Unlock ${n(cost)} ${who}?`, onConfirm: run };
     const balance = readCreditBalance();
     if (cost > balance) return setAsk({ kind: "short", cost, balance, then: details });
     if (cost === 1) return run();
@@ -138,14 +139,15 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
   };
 
   const cols = canPick ? 4 : 3;
+  const star = s.edit.stars ? "4–5 star " : "";
   return (
     <ModalPage
       pill={pill}
-      title={`${n(marked.length)} hotels with email`}
+      title={`${n(marked.length)} ${star}${who} with email`}
       description={
         lockedCount
-          ? `Hotels in ${sc.short} with an email address. ${n(unlocked)} unlocked, ${n(lockedCount)} still locked.`
-          : `Hotels in ${sc.short} with an email address. Every email is unlocked.`
+          ? `${cap(star + who)} ${inArea(areaOf(s))} with an email address. ${n(unlocked)} unlocked, ${n(lockedCount)} still locked.`
+          : `${cap(star + who)} ${inArea(areaOf(s))} with an email address. Every email is unlocked.`
       }
     >
       <div className="flex flex-col gap-4">
@@ -156,8 +158,8 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
               <SearchIcon />
             </InputGroupAddon>
             <InputGroupInput
-              aria-label="Search hotels"
-              placeholder="Search hotels or cities"
+              aria-label={`Search ${who}`}
+              placeholder={`Search ${who} or cities`}
               className="text-base"
               value={q}
               onChange={(e) => {
@@ -168,21 +170,21 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
           </InputGroup>
         )}
         <div className={DOC_TABLE_FRAME}>
-          <Table aria-label="Hotels with email" className={cn(DOC_TABLE, "table-fixed")}>
+          <Table aria-label={`${cap(who)} with email`} className={cn(DOC_TABLE, "table-fixed")}>
             <TableHeader>
               <TableRow>
                 {canPick && (
                   <TableHead className="w-12 pr-0">
                     {pageLocked.length > 0 && (
                       <Checkbox
-                        aria-label="Select the locked hotels on this page"
+                        aria-label={`Select the locked ${who} on this page`}
                         checked={pageAll ? true : pageSome ? "indeterminate" : false}
                         onCheckedChange={(v) => pick(pageLocked.map((r) => r.id), v === true)}
                       />
                     )}
                   </TableHead>
                 )}
-                <SortHead label="Hotel" col="name" sort={sort} onSort={setSort} />
+                <SortHead label="Name" col="name" sort={sort} onSort={setSort} />
                 <SortHead label="City" col="city" sort={sort} onSort={setSort} className="w-44" />
                 <TableHead className="w-80">Email</TableHead>
               </TableRow>
@@ -214,7 +216,7 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
               ) : (
                 <TableRow>
                   <TableCell colSpan={cols} className="py-10 text-center whitespace-normal text-muted-foreground">
-                    No hotels match “{q.trim()}”.{" "}
+                    No {who} match “{q.trim()}”.{" "}
                     <Button variant="link" className={QUIET_LINK} onClick={() => setQ("")}>
                       Clear search
                     </Button>
@@ -227,7 +229,7 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
             total={sorted.length}
             page={p}
             size={size}
-            noun="hotels"
+            noun={who}
             onPage={setPage}
             onSize={(k) => {
               setSize(k);
@@ -249,7 +251,7 @@ function ListDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
       {/* The one action, only while locked rows are picked; it floats at the bottom of the page while it scrolls. */}
       {selected.length > 0 && (
         <div className="sticky bottom-6 z-20 -mt-6 flex justify-center">
-          <SelectionBar count={selected.length} label="Selected hotels" onClear={clear}>
+          <SelectionBar count={selected.length} label={`Selected ${who}`} onClear={clear}>
             <Button size="sm" onClick={unlock}>
               <LockIcon data-icon="inline-start" />
               Unlock {n(selected.length)} · {n(selected.length)} {selected.length === 1 ? "credit" : "credits"}
@@ -285,7 +287,7 @@ function EmailsDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
     <ModalPage
       pill={pill}
       title={pill}
-      description={`3 emails over 8 days, shown as written for ${WITH_EMAIL[0].name}. Each hotel gets its own name.`}
+      description={`3 emails over 8 days, shown as written for ${sampleName(s)}. Each one gets its own name.`}
     >
       {/* The 3-email sequence as its flow (who gets each email, where each stands), then every email in full. */}
       {flow && <SequenceFlow s={s} selected={selected} onSelect={pick} />}
@@ -319,7 +321,7 @@ function EmailsDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
 // ---------- the campaign ----------
 
 function CampaignDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
-  const sc = scopeOf(s);
+  const who = target(s);
   const cs = campaignStatus(s);
   const x = stats(s);
   const list = emailList(s);
@@ -327,13 +329,13 @@ function CampaignDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
   const sent = x.sent > 0;
   const fields: [string, string][] = [
     ["Status", status],
-    ["Audience", `Hotels in ${sc.short} · ${n(s.sizes.reduce((a, b) => a + b, 0) || s.edit.first)}`],
+    ["Audience", `${cap(who)} ${inArea(areaOf(s))} · ${n(s.sizes.reduce((a, b) => a + b, 0) || batchSize(s, 1))}`],
     ["Sender", SENDER],
     ["Send window", SEND_WINDOW],
-    ["Emails", "3 steps · follow-ups go out on their own, stop when a hotel replies"],
+    ["Emails", "3 steps · follow-ups go out on their own, stop when someone replies"],
   ];
   return (
-    <ModalPage pill={pill} title={CAMPAIGN_NAME} description={`The campaign behind your emails, to hotels in ${sc.short}.`}>
+    <ModalPage pill={pill} title={campaignName(s)} description={`The campaign behind your emails, to ${who} ${inArea(areaOf(s))}.`}>
       <dl className="flex flex-col divide-y divide-border/70 rounded-xl border border-border/70">
         {fields.map(([k, v]) => (
           <div key={k} className="grid grid-cols-[10rem_minmax(0,1fr)] gap-4 px-4 py-3.5">
@@ -380,7 +382,7 @@ function CampaignDetail({ s, pill }: { s: RunState; pill: React.ReactNode }) {
 // ---------- the results ----------
 
 type Outcome = "bounced" | "delivered" | "opened" | "clicked";
-type ResultRow = { id: string; name: string; email: string; outcome: Outcome; replied: boolean };
+type ResultRow = { id: string; name: string; email: string; outcome: Outcome; /** When they answered. */ replied?: string };
 type ResultFilter = "all" | "opened" | "unopened" | "clicked" | "replied" | "bounced";
 type ResultSort = "name" | "status";
 
@@ -404,7 +406,7 @@ const FILTER_TEST: Record<ResultFilter, (r: ResultRow) => boolean> = {
   opened: (r) => r.outcome === "opened" || r.outcome === "clicked",
   unopened: (r) => r.outcome === "delivered",
   clicked: (r) => r.outcome === "clicked",
-  replied: (r) => r.replied,
+  replied: (r) => !!r.replied,
   bounced: (r) => r.outcome === "bounced",
 };
 
@@ -418,28 +420,31 @@ const hash = (t: string) => {
 /**
  * Who got Day 1 and what each one did, spread over the hotels so every count equals stats() (the KPI strip above):
  * the first `sent` recipients in list order; `bounced` of them bounced, `opened` opened, `clicked` of those clicked;
- * the hotel that replied (FIRST_REPLY) is one of the openers. Deterministic.
+ * the ones that replied (replyList) are among the openers. Deterministic.
  */
 function resultRows(s: RunState, name: (r: ListRow) => string): ResultRow[] {
   const x = stats(s);
   const sent = [...batchRows(s, 1), ...(s.sizes.length > 1 ? batchRows(s, 2) : [])].slice(0, s.sent);
-  const replier = x.replied ? sent.find((r) => r.name === FIRST_REPLY.company) : undefined;
-  const pool = sent.filter((r) => r !== replier).sort((a, b) => hash(a.id) - hash(b.id));
+  const replies = replyList(s).slice(0, x.replied);
+  const when = new Map(replies.map((r) => [r.row?.id, r.after]));
+  const repliers = sent.filter((r) => when.has(r.id));
+  const pool = sent.filter((r) => !when.has(r.id)).sort((a, b) => hash(a.id) - hash(b.id));
   const bounced = new Set(pool.slice(0, x.bounced));
-  const openers = [...(replier ? [replier] : []), ...pool.slice(x.bounced)].slice(0, x.opened);
+  const openers = [...repliers, ...pool.slice(x.bounced)].slice(0, x.opened);
   const opened = new Set(openers);
-  const clicked = new Set(openers.filter((r) => r !== replier).slice(0, x.clicked));
+  const clicked = new Set(openers.filter((r) => !when.has(r.id)).slice(0, x.clicked));
   return sent.map((r) => ({
     id: r.id,
     name: name(r),
     email: leadEmail(r),
     outcome: bounced.has(r) ? "bounced" : clicked.has(r) ? "clicked" : opened.has(r) ? "opened" : "delivered",
-    replied: r === replier,
+    replied: when.get(r.id),
   }));
 }
 
 function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) {
   const { s } = run;
+  const who = target(s);
   const x = stats(s);
   const rows = resultRows(s, (r) => r.name);
   const [q, setQ] = useState("");
@@ -461,11 +466,12 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
   const pages = Math.max(1, Math.ceil(sorted.length / size));
   const p = Math.min(page, pages - 1);
   const shown = sorted.slice(p * size, p * size + size);
-  const to = FIRST_REPLY.from.split(",")[0];
+  const replies = replyList(s).slice(0, x.replied);
+  const to = replies[0]?.from.split(",")[0];
   return (
-    <ModalPage pill={pill} title={pill} description={`Email 1 went to ${n(x.sent)} hotels. Here is what they did.`}>
+    <ModalPage pill={pill} title={pill} description={`Email 1 went to ${n(x.sent)} ${who}. Here is what they did.`}>
       <KpiStrip className="divide-border/70 rounded-xl border-border/70">
-        <KpiStripItem label="Sent" value={n(x.sent)} note="hotels" />
+        <KpiStripItem label="Sent" value={n(x.sent)} note={who} />
         <KpiStripItem label="Delivered" {...rateKpi("delivery", x.delivered, x.sent)} />
         <KpiStripItem label="Opened" {...rateKpi("open", x.opened, x.delivered)} />
         <KpiStripItem label="Clicked" {...rateKpi("click", x.clicked, x.delivered)} />
@@ -473,33 +479,36 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
         <KpiStripItem label="Bounced" {...rateKpi("bounce", x.bounced, x.sent)} />
       </KpiStrip>
       <DocSection title="Replies">
-        {resultsIn(s) ? (
+        {replies.length ? (
           <>
             {/* What the customer said leads (designer 2026-12-02): their words at reading size, then one muted line of
-                who and when; the only thing that stands out besides is the action, while there's one to take. */}
-            <article aria-label={`Reply from ${FIRST_REPLY.company}`} className="flex items-start gap-4 rounded-xl border border-border/70 p-5">
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <p className="text-base text-pretty">{FIRST_REPLY.text}</p>
-                <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-subtle-foreground">
-                  <span>
-                    {to} · {FIRST_REPLY.company} · {FIRST_REPLY.after}
-                  </span>
-                  {s.replySent && (
-                    <span className="inline-flex items-center gap-1">
-                      · <CheckIcon aria-hidden className="size-3.5" /> Replied
+                who and when; the only thing that stands out besides is the action, while there's one to take. The first
+                one is the one that needs the user. */}
+            {replies.map((r, i) => (
+              <article key={r.company} aria-label={`Reply from ${r.company}`} className="flex items-start gap-4 rounded-xl border border-border/70 p-5">
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <p className="text-base text-pretty">{r.text}</p>
+                  <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-subtle-foreground">
+                    <span>
+                      {r.from.split(",")[0]} · {r.company} · {r.after}
                     </span>
-                  )}
-                </p>
-              </div>
-              {!s.replySent && !s.replyDraft && (
-                <Button size="sm" className="shrink-0" onClick={run.reviewReply}>
-                  Review reply
-                </Button>
-              )}
-            </article>
+                    {i === 0 && s.replySent && (
+                      <span className="inline-flex items-center gap-1">
+                        · <CheckIcon aria-hidden className="size-3.5" /> Replied
+                      </span>
+                    )}
+                  </p>
+                </div>
+                {i === 0 && !s.replySent && !s.replyDraft && (
+                  <Button size="sm" className="shrink-0" onClick={run.reviewReply}>
+                    Review reply
+                  </Button>
+                )}
+              </article>
+            ))}
             {s.replyDraft && (
               <Callout title={s.replySent ? `Your reply to ${to}` : `Draft reply to ${to}`}>
-                <p className="whitespace-pre-line">{FIRST_REPLY.draft}</p>
+                <p className="whitespace-pre-line">{replyWords(s)}</p>
                 {!s.replySent && <p className="mt-2 text-muted-foreground">Send it from the chat.</p>}
               </Callout>
             )}
@@ -518,7 +527,7 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
                 </InputGroupAddon>
                 <InputGroupInput
                   aria-label="Search recipients"
-                  placeholder="Search hotels or emails"
+                  placeholder={`Search ${who} or emails`}
                   className="text-[15px] md:text-[15px]"
                   value={q}
                   onChange={(e) => {
@@ -545,7 +554,7 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
             <Table aria-label="Recipients" className={cn(DOC_TABLE, "table-fixed")}>
               <TableHeader>
                 <TableRow>
-                  <SortHead label="Hotel" col="name" sort={sort} onSort={setSort} />
+                  <SortHead label="Name" col="name" sort={sort} onSort={setSort} />
                   <TableHead className="w-80">Email</TableHead>
                   {/* Plain words, no coloured badges (boss 2026-12-02). */}
                   <SortHead label="Status" col="status" sort={sort} onSort={setSort} className="w-36" />
@@ -559,7 +568,7 @@ function ResultsDetail({ run, pill }: { run: AgentRun; pill: React.ReactNode }) 
                       <TableCell>{r.name}</TableCell>
                       <TableCell className="tabular-nums">{r.email}</TableCell>
                       <TableCell>{statusLabel(OUTCOME[r.outcome].status)}</TableCell>
-                      <TableCell>{r.replied ? FIRST_REPLY.after : null}</TableCell>
+                      <TableCell>{r.replied}</TableCell>
                     </TableRow>
                   ))
                 ) : (

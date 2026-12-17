@@ -20,6 +20,7 @@ const KIND: Record<FileKind, { label: string; Icon: typeof FileTextIcon }> = {
   pdf: { label: "PDF", Icon: FileTextIcon },
   word: { label: "Word", Icon: FileTypeIcon },
   excel: { label: "Excel", Icon: FileSpreadsheetIcon },
+  csv: { label: "CSV", Icon: FileSpreadsheetIcon },
 };
 
 /** The kinds the agent reads; anything else is refused before upload, as in the live composer. */
@@ -28,6 +29,7 @@ export function kindOf(file: File): FileKind | undefined {
   if (/\.pdf$/i.test(file.name)) return "pdf";
   if (/\.docx?$/i.test(file.name)) return "word";
   if (/\.xlsx?$/i.test(file.name)) return "excel";
+  if (/\.csv$/i.test(file.name)) return "csv";
   return undefined;
 }
 

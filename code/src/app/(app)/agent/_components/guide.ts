@@ -5,7 +5,11 @@ import { DOMAIN_RE, FREE_MAIL, ME, domainOf, normaliseDomain } from "@/app/(app)
 import { type InstructionsChoice, mergeWebsiteDraft, readSavedCompany, saveCompany } from "@/app/(app)/settings/_components/company-store";
 import { SOCIAL_IN_MENU } from "@/components/layout/app-sidebar";
 import { guideHref } from "@/components/saella/guide-hint";
+import type { Company } from "@/lib/mock/companies";
+import { readCreditBalance } from "@/lib/mock/credits";
 import { type AgentFilters, agentMatches } from "@/lib/mock/lead-agent";
+import { unlockCompanies } from "@/lib/mock/unlocks";
+import { WORKSPACE } from "@/lib/mock/workspace";
 import {
   type GuideLine,
   type GuideStatus,
@@ -21,6 +25,9 @@ import {
   useSetupDone,
   useSetupProgress,
 } from "@/lib/mock/setup-progress";
+import { isQuestion } from "./brief";
+import { asksForJob } from "./finished";
+import { isPlainYes, isRefusal } from "./plain-yes";
 import { type Entry, type RunState, push } from "./run-model";
 
 // Getting started (PRD-03 AC-AG-HOME-06, AG-GUIDE-002; Organization AC-ORG-GS-09, BR-RULE-ORG-13, EC-ORG-10): a chat of
@@ -170,7 +177,7 @@ const HANDOFF_GAP_MS = 1600;
  * /setup finished: the chat opens on what the agent did, one line at a time, then step 4's card. `said` is set to the
  * next step so the guide driver doesn't post its card early; the last beat posts it.
  */
-export function handOffFromSetup(campaign: string) {
+export function handOffFromSetup(campaign: string, created: boolean) {
   // A clean chat that starts with what /setup did; the workspace counts as new (the mock's sent batches don't count as
   // done), and `said` holds the next step back so the driver doesn't post its card early.
   setupActions.restartGuide();
@@ -178,7 +185,7 @@ export function handOffFromSetup(campaign: string) {
   const beats: NewGuideLine[][] = [
     [{ t: "say", text: "I saved your company details. These companies match your market:" }],
     [{ t: "data" }],
-    [{ t: "say", text: `I created your campaign "${campaign}". You can rename it anytime. Next: your first email.` }],
+    [{ t: "say", text: `${created ? `I created your campaign "${campaign}".` : `Your campaign "${campaign}" is ready.`} You can rename it anytime. Next: your first email.` }],
     [{ t: "step", key: "template" }],
   ];
   beats.forEach((lines, i) => window.setTimeout(() => setupActions.post(lines), HANDOFF_START_MS + i * HANDOFF_GAP_MS));
@@ -186,14 +193,15 @@ export function handOffFromSetup(campaign: string) {
 
 // ---------- step 4 in the chat ----------
 
-/** The first email the agent writes for the workspace (mock; live: the agent's writer with the company details). */
+/** The first email the agent writes for the workspace (mock; live: the agent's writer with the company details).
+ *  {{company_name}} is the recipient's company; the workspace's own name is written out (PATTERNS 9.27). */
 export const FIRST_EMAIL = {
-  subject: "Tiles that last, for your next project",
+  subject: "Wall tiles for {{company_name}}",
   body: [
     "Hi {{recipient_first_name}},",
-    "I'm reaching out from {{company_name}}. We make glazed ceramic tiles for hotels and builders in Vietnam: hard-wearing, easy to clean, made in small batches in our Thu Duc studio.",
-    "Would a short call next week help you see if they fit your next project? I can send samples first.",
-    "Best,\n{{sender_name}}",
+    `I'm {{sender_name}} from ${WORKSPACE.company}, a tile workshop in Bat Trang. We make glazed wall and floor tiles for hotels and resorts, with matching bathroom pieces.`,
+    "Our Song Hong range comes in eight glazes and starts at 280,000 VND per m². If {{company_name}} has a renovation coming up, I can send you samples at no cost.",
+    `{{sender_name}}\n${WORKSPACE.company}`,
   ].join("\n\n"),
 };
 const WRITE_MS = 1400;
@@ -273,9 +281,10 @@ export function prepareSend(ask = true) {
   setupActions.post([{ t: "say", text: "Your first send is ready. Check who it goes to, then send it." }, { t: "batch" }]);
 }
 
-/** Send on the first send: step 6 done (mock: the batch goes out). */
-export function sendFirst() {
-  setupActions.mark(["send"], true);
+/** Send on the first send: unlocks the companies it goes to, at the cost the card names (all or nothing), then step 6 is
+ *  done (mock: the batch goes out). */
+export function sendFirst(to: Company[]) {
+  if (!readSetupProgress().marked.includes("send") && unlockCompanies(to, readCreditBalance())) setupActions.mark(["send"], true);
 }
 
 // ---------- step 1 by the website ----------
@@ -294,7 +303,8 @@ export function readSite(raw: string): string | null {
   if (!site) return "Enter your website.";
   if (!DOMAIN_RE.test(site)) return "That doesn't look like a website. Try yourcompany.com.";
   if (readSetupProgress().website?.status !== "asking") return null;
-  setupActions.post([{ t: "user", text: site }]);
+  // A typed sentence ("my website is …") shows as it was typed.
+  setupActions.post([{ t: "user", text: typedNow ?? site }]);
   setupActions.setWebsite({ site, status: "reading" });
   window.setTimeout(() => {
     // Mock: a .invalid address can't be reached (AC-ORG-W-03: the manual way back, not a dead end).
@@ -344,8 +354,9 @@ export function guideAsks(done: ReadonlySet<SetupStepKey>) {
 }
 
 /**
- * Words typed in the Getting started chat: an answer to the card waiting (yes / checklist, go / skip). Anything else is
- * not handled here (false): the caller starts it as a new task.
+ * Words typed in the Getting started chat: an answer to the card waiting (yes / checklist, go / skip, a website). While
+ * a card waits, anything else gets a short line here and the guide stays open (2026-12-16: "not yet" left it and started
+ * a sales job). Only a task the agent does ("Find hotels in Hue") isn't handled here (false): the caller starts it.
  */
 export function guideText(text: string, done: ReadonlySet<SetupStepKey>, go: (href: string) => void): boolean {
   typedNow = text.trim();
@@ -356,28 +367,54 @@ export function guideText(text: string, done: ReadonlySet<SetupStepKey>, go: (hr
   }
 }
 
+/** The address in a sentence ("my website is tiles.vn"). */
+const siteIn = (text: string) => text.match(/(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?![a-z0-9@])/i)?.[0] ?? null;
+/** The agent's line under what the user typed; the card waiting stays. */
+const stay = (text: string) => {
+  setupActions.post([...echo(), { t: "say", text }]);
+  return true;
+};
+
 function answerTyped(text: string, done: ReadonlySet<SetupStepKey>, go: (href: string) => void): boolean {
   const low = text.trim().toLowerCase();
-  if (readSetupProgress().guide === "offered") {
-    const yes = /^(yes|ok|okay|sure|guide)\b/.test(low);
-    if (!yes && !/checklist|^(no|later|not now)\b/.test(low)) return false;
+  const { guide, website } = readSetupProgress();
+  const w = website?.status;
+  const step = liveStep(done);
+  const offered = guide === "offered";
+  // A task of its own, not a word about the user ("my website is…", "I have a small shop", "not yet").
+  if (asksForJob(text)) return false;
+  const waits = offered || w === "asking" || w === "reading" || w === "draft" || !!step;
+  // Between two cards the next one is a moment away; with no step left the words are for the agent.
+  if (!waits) return guide === "guided" && REQUIRED_STEPS.some((x) => !done.has(x.key) && !readSetupProgress().skipped.includes(x.key)) ? stay("One moment, your next step is coming.") : false;
+  if (w === "reading") return stay("I'm reading your website now. One moment.");
+  // A website said at any point of step 1 is read right away.
+  const site = text.includes("@") ? null : siteIn(text);
+  if (site && w !== "draft" && !done.has("company")) {
+    if (offered) {
+      runGuideAction("guide:start");
+      setupActions.said("company");
+    }
+    setupActions.setWebsite({ site: "", status: "asking" });
+    return readSite(site) === null;
+  }
+  if (offered) {
+    const yes = isPlainYes(text, "start", startLabel(done)) || /^(?:guide|show)(?: me)?$/.test(low);
+    if (!yes && !/checklist|^(?:no|no thanks|later|not now)[.!]?$/.test(low)) return stay(`${isQuestion(text) ? "I can't answer that here yet. " : "No rush. "}Press ${startLabel(done)} when you're ready, or take the checklist.`);
     answerGreeting(yes, done, go);
     return true;
   }
-  // The website asked for (a typed address), or the draft (confirm / edit).
-  const w = readSetupProgress().website?.status;
-  if (w === "asking") return DOMAIN_RE.test(normaliseDomain(text)) && readSite(text) === null;
+  // The website asked for, or the draft (confirm / edit).
+  if (w === "asking") return stay(isRefusal(text) ? "No rush. Paste your website when you're ready, like yourcompany.com." : "That doesn't look like a website. Try yourcompany.com.");
   if (w === "draft") {
-    if (/^(yes|ok|okay|confirm|save)\b/.test(low)) confirmDraft("keep");
+    if (isPlainYes(text, "save", DRAFT_CONFIRM)) confirmDraft("keep");
     else if (/^edit\b/.test(low)) editDraft(go);
-    else return false;
+    else return stay(`Nothing is saved yet. Press ${DRAFT_EDIT} to change it, or ${DRAFT_CONFIRM} when it looks right.`);
     return true;
   }
-  const step = liveStep(done);
   if (!step) return false;
-  if (/^(skip|later|not now)\b/.test(low)) skipStep(step.key);
-  else if (/^(yes|ok|okay|go|sure|show)\b/.test(low)) doStep(step, go);
-  else return false;
+  if (/^(?:skip|skip it|skip for now|later|not now)[.!]?$/.test(low)) skipStep(step.key);
+  else if (isPlainYes(text, "start", step.cta) || /^show(?: me)?$/.test(low)) doStep(step, go);
+  else return stay(`${isQuestion(text) ? "I can't answer that here yet." : "No rush."} This step is here when you're ready, or press ${GUIDE_SKIP}.`);
   return true;
 }
 

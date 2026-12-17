@@ -43,14 +43,15 @@ import { useSetupProgress } from "@/lib/mock/setup-progress";
 import { cn } from "@/lib/utils";
 import { GUIDE_CHAT, GUIDE_TITLE } from "./guide";
 import { pastChat } from "./past-chats";
-import { type RunState, needsYou, running, threadKind, threadTitle } from "./run-model";
+import { type RunState, busy, chatName, needsYou, threadKind } from "./run-model";
 import { KIND_ICON } from "./tasks";
+import type { AgentRun } from "./use-agent-run";
 
 // The agent's chats, left of the thread, laid out like Gemini's sidebar (designer 2026-11-27):
 // - top: "Agent", then Hide on the right; no divider under it;
 // - nav rows with an icon: New task, Search, Scheduled (opens in place), Agent instructions;
 // - "Recents", one list for every feature (designer 2026-12-04, Grok / Claude; the "Campaigns" folders are gone), with
-//   a filter (all / needs your OK): the open chat first, then every chat, newest first, each with its kind's small icon
+//   a filter (all / needs your OK): this session's chats first, then the earlier ones, newest first, each with its kind's small icon
 //   (email, social, inbox, leads, or a plain question).
 // Rows are Gemini's soft pills (rounded-full, 36px); the open chat is a grey pill in semibold. A state shows only as a
 // mark at the row's end (orange needs-you dot, grey spinner while working); its words sit in the hint. A chat row shows
@@ -138,9 +139,9 @@ function Glide({ follow = false, className, children }: { follow?: boolean; clas
         aria-hidden
         className={cn(
           "pointer-events-none absolute inset-x-0 rounded-full bg-muted/70 transition-opacity duration-150",
-          box?.glide && "transition-[top,height,opacity] duration-200 motion-reduce:transition-opacity"
+          box?.glide && "transition-[translate,opacity] duration-200 motion-reduce:transition-opacity"
         )}
-        style={{ top: box?.top ?? 0, height: box?.height ?? 0, opacity: box && shown ? 1 : 0, transitionTimingFunction: GLIDE_EASE }}
+        style={{ top: 0, translate: `0 ${box?.top ?? 0}px`, height: box?.height ?? 0, opacity: box && shown ? 1 : 0, transitionTimingFunction: GLIDE_EASE }}
       />
       {children}
     </div>
@@ -248,33 +249,36 @@ function ChatRow({
   );
 }
 
-/** The current chat's state in words: what its hint says. */
-function currentHint(s: RunState) {
-  if (running(s)) return "Working";
+/** The state of a chat of this session in words: what its hint says. */
+function liveHint(s: RunState) {
+  if (busy(s)) return "Working";
   if (needsYou(s)) return "Needs your OK";
-  if (s.stopped) return "Stopped";
-  if (s.sizes.length) return "Sent · now";
-  return "Now";
+  if (s.stopped || s.task?.stopped) return "Stopped";
+  return s.sizes.length ? "Sent · today" : "Today";
 }
 
 type Filter = "all" | "needs";
 
 export function TaskList({
-  s,
+  chats: live,
+  current = null,
   viewing = null,
   onView,
-  onCurrent,
+  onShow,
   open = true,
   onNew,
   onCollapse,
 }: {
-  s: RunState;
+  /** This session's chats, newest first: the open one and the ones going on behind it. */
+  chats: AgentRun["chats"];
+  /** The open one. */
+  current?: number | null;
   /** The past chat open read-only (past-chats.ts), if any: its row is the selected one. */
   viewing?: string | null;
   /** Opens a past chat read-only. */
   onView?: (id: string) => void;
-  /** Back to the live chat from a past one. */
-  onCurrent?: () => void;
+  /** Opens a chat of this session. */
+  onShow?: (id: number) => void;
   /** Off while the column slides shut: the content fades and drifts left ahead of it (Beautiful UI's sidebar copy). */
   open?: boolean;
   onNew: () => void;
@@ -283,16 +287,16 @@ export function TaskList({
   const scheduled = [
     ...SCHEDULED_TASKS,
   ];
-  const started = s.mode === "run" && Boolean(s.job || s.task);
-  const current = () => (
+  const liveRow = ({ id, s }: (typeof live)[number]) => (
     <ChatRow
-      title={threadTitle(s) ?? TASK_TITLE}
+      key={id}
+      title={chatName(s) ?? TASK_TITLE}
       icon={KIND_ICON[threadKind(s)]}
-      hint={currentHint(s)}
-      selected={!viewing}
-      working={running(s)}
+      hint={liveHint(s)}
+      selected={!viewing && id === current}
+      working={busy(s)}
       dot={needsYou(s)}
-      onSelect={() => onCurrent?.()}
+      onSelect={() => onShow?.(id)}
     />
   );
   const [searching, setSearching] = useState(false);
@@ -335,8 +339,8 @@ export function TaskList({
     }, PAGE_MS);
     return () => window.clearTimeout(timer);
   }, [loadingMore, filter, shown]);
-  const showCurrent = started && (filter === "all" || needsYou(s));
-  // Getting started (guide.ts), once offered: a chat of today's, right under the open one. It never needs an OK.
+  const shownLive = live.filter((c) => filter === "all" || needsYou(c.s));
+  // Getting started (guide.ts), once offered: a chat of today's, right under this session's. It never needs an OK.
   const showGuide = useSetupProgress().log.length > 0 && filter === "all";
   const guideRow = () => (
     <ChatRow
@@ -404,11 +408,10 @@ export function TaskList({
         >
           {header}
           <ChatResults
-            s={s}
-            started={started}
+            live={live}
             scheduled={scheduled}
-            onCurrent={() => {
-              onCurrent?.();
+            onShow={(id) => {
+              onShow?.(id);
               closeSearch();
             }}
             onPast={(id) => {
@@ -490,10 +493,10 @@ export function TaskList({
             </div>
             {recentsOpen && (
               <>
-                {showCurrent && current()}
+                {shownLive.map(liveRow)}
                 {showGuide && guideRow()}
                 {chats.map((t) => past(t))}
-                {!showCurrent && !showGuide && chats.length === 0 && (
+                {!shownLive.length && !showGuide && chats.length === 0 && (
                   <p className="px-3 py-2 text-sm text-muted-foreground">No chats yet</p>
                 )}
                 {more && (
@@ -552,20 +555,18 @@ type Scheduled = { id: string; title: string; when: string };
 
 /**
  * Search results, after Beautiful UI's SearchList (MIT): grouped (Chats, Scheduled), the match marked in
- * each title, one pill that follows ↑↓ and the pointer, Enter opens, Esc closes. Before anything is typed: the open
- * chat and the latest few. Nothing found: an empty state with what to do. The chat filter doesn't apply here.
+ * each title, one pill that follows ↑↓ and the pointer, Enter opens, Esc closes. Before anything is typed: this
+ * session's chats and the latest few. Nothing found: an empty state with what to do. The chat filter doesn't apply here.
  */
 function ChatResults({
-  s,
-  started,
+  live,
   scheduled,
-  onCurrent,
+  onShow,
   onPast,
 }: {
-  s: RunState;
-  started: boolean;
+  live: AgentRun["chats"];
   scheduled: Scheduled[];
-  onCurrent: () => void;
+  onShow: (id: number) => void;
   onPast: (id: string) => void;
 }) {
   const query = useCommandState((st) => st.search);
@@ -574,10 +575,9 @@ function ChatResults({
   const guideHit = useSetupProgress().log.length > 0 && (!q || hit(GUIDE_TITLE));
   const latest = [...PAST_TASKS].sort((a, b) => a.daysAgo - b.daysAgo);
   const chats = latest.flatMap((g) => g.tasks);
-  const title = threadTitle(s) ?? TASK_TITLE;
-  const CurrentIcon = KIND_ICON[threadKind(s)];
-  const currentHit = started && (!q || hit(title));
-  const foundChats = q ? chats.filter((t) => hit(t.title)) : chats.slice(0, RECENT_SHOWN - (currentHit ? 1 : 0) - (guideHit ? 1 : 0));
+  const nameOf = (s: RunState) => chatName(s) ?? TASK_TITLE;
+  const foundLive = live.filter((c) => !q || hit(nameOf(c.s))).slice(0, q ? undefined : RECENT_SHOWN);
+  const foundChats = q ? chats.filter((t) => hit(t.title)) : chats.slice(0, Math.max(0, RECENT_SHOWN - foundLive.length - (guideHit ? 1 : 0)));
   const foundScheduled = q ? scheduled.filter((t) => hit(t.title)) : [];
   const item = "h-9 gap-3 rounded-full px-3 data-selected:bg-transparent";
   const meta = "max-w-24 truncate tracking-normal";
@@ -596,17 +596,18 @@ function ChatResults({
         </Empty>
       </CommandEmpty>
       <Glide follow>
-        {(currentHit || guideHit || foundChats.length > 0) && (
+        {(foundLive.length > 0 || guideHit || foundChats.length > 0) && (
           <CommandGroup heading={q ? "Chats" : "Recent"} className={group}>
-            {currentHit && (
-              <CommandItem value="chat:current" className={cn(item, "font-semibold")} onSelect={onCurrent}>
-                <CurrentIcon className="text-muted-foreground" />
+            {foundLive.map(({ id, s }) => (
+              <CommandItem key={id} value={`chat:live:${id}`} className={item} onSelect={() => onShow(id)}>
+                <KindIcon kind={threadKind(s)} />
                 <span className="min-w-0 flex-1 truncate">
-                  <TextHighlight text={title} query={q} />
+                  <TextHighlight text={nameOf(s)} query={q} />
                 </span>
-                <CommandShortcut className={meta}>{currentHint(s)}</CommandShortcut>
+                {needsYou(s) && <Mark dot />}
+                <CommandShortcut className={meta}>{liveHint(s)}</CommandShortcut>
               </CommandItem>
-            )}
+            ))}
             {guideHit && (
               <CommandItem value={`chat:${GUIDE_CHAT}`} className={item} onSelect={() => onPast(GUIDE_CHAT)}>
                 <SignpostIcon className="text-muted-foreground" />

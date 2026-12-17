@@ -5,7 +5,8 @@ import { SUPPORTED_NETWORKS, type SocialAccount, type SocialCollection, type Soc
 import { WORKSPACE_TZ_LABEL } from "@/lib/time";
 import { brand } from "@/app/(app)/social/_components/rules";
 import { type Adapted, adapt, blockedReason, type Problem, problemsOf } from "@/app/(app)/social/_components/adapt";
-import { addedLine, type Intent, offerOf, readTweak, type Style, SUGGESTED_AT, writePost } from "./social-write";
+import { fold } from "../plain-yes";
+import { addedLine, type Intent, NET_RE, offerOf, readTweak, type Style, SUGGESTED_AT, writePost } from "./social-write";
 
 export type SocialDraft = {
   kind: "social";
@@ -24,6 +25,9 @@ export type SocialDraft = {
    *  changes it by typing its name or in the post's Details. null: the workspace has none yet, so Saella makes one
    *  named after the post when it goes out. */
   collectionId: number | null;
+  /** What the agent couldn't do from the first sentence (a network that isn't connected, a time it can't set), said with
+   *  the Plan; gone after a change. */
+  note?: string;
 };
 
 /** Words in the ask → words in a collection's name, most specific first. */
@@ -112,6 +116,8 @@ export function pagesPhrase(chosen: SocialAccount[]) {
 /** The Plan's Post row: "Ember mugs · 15% off" (+ "code EMBER15" only when the user gave it), then any change of
  *  wording asked for. */
 export function postLine(d: SocialDraft) {
+  const own = d.intent.exact;
+  if (own) return `Your words: “${own.length > 70 ? `${own.slice(0, 70).trimEnd()}…` : own}”`;
   const o = offerOf(d.intent, d.style);
   const name = d.intent.product?.name ?? "Studio news";
   const offer = o.percent ? [`${o.percent}% off`, ...(o.code ? [`code ${o.code}`] : [])] : o.gift ? ["free gift wrap"] : ["no offer"];
@@ -123,12 +129,14 @@ export function postLine(d: SocialDraft) {
  *  Wednesday morning."). */
 export function planSentence(d: SocialDraft, accounts: SocialAccount[]) {
   const chosen = chosenOf(d, accounts);
+  if (!chosen.length && d.note) return d.note;
   const o = offerOf(d.intent, d.style);
   const what = d.intent.product ? `the ${d.intent.product.name}` : "your news";
   const window = (d.intent.window ?? "This week only").replace(/ only$/, "").toLowerCase();
   const offer = o.percent ? ` with ${o.percent}% off ${window}` : o.gift ? " as a gift, with free gift wrap" : "";
   const where = !chosen.length ? "once you pick a page" : chosen.length === 1 ? `on ${chosen[0].name}` : `on ${chosen.length} pages`;
-  return `Push ${what}${offer}, ${where} ${d.when === "now" ? "right away" : "Wednesday morning"}.`;
+  const line = d.intent.exact ? "Post your words as you wrote them" : `Push ${what}${offer}`;
+  return `${line}, ${where} ${d.when === "now" ? "right away" : "Wednesday morning"}.${d.note ? ` ${d.note}` : ""}`;
 }
 
 /** Saella's sentence over the Review: how many pages are ready, what keeps the others back, and the line she added
@@ -146,18 +154,6 @@ export function reviewSentence(d: SocialDraft, accounts: SocialAccount[]) {
   return ready ? `${ready} of ${pages.length} pages are ready.${fix}${check}` : `No page is ready yet.${fix}`;
 }
 
-/** The words the user types for each network. Only SUPPORTED_NETWORKS are read (readChange), so the hidden ones stay
- *  here for when they come back. */
-const NET_RE: Partial<Record<SocialNetwork, RegExp>> = {
-  facebook: /\b(facebook|fb)\b/i,
-  instagram: /\b(instagram|insta|ig)\b/i,
-  threads: /\bthreads\b/i,
-  linkedin: /\blinked\s?in\b/i,
-  tiktok: /\btik\s?tok\b/i,
-  youtube: /\byoutube\b/i,
-  pinterest: /\bpinterest\b/i,
-};
-
 const WORDING: Record<string, string> = {
   "short:true": "shorter",
   "short:false": "longer",
@@ -166,6 +162,20 @@ const WORDING: Record<string, string> = {
   "hashtags:false": "no hashtags",
   "hashtags:true": "with hashtags",
 };
+
+/** When the words ask to post: now, the suggested slot (tomorrow, Wed 9:00 AM), or `other`, a time it can't set here
+ *  ("Friday", "tomorrow at 3pm"). "not now" is never now. */
+export function readWhen(text: string): SocialDraft["when"] | "other" | null {
+  const t = fold(text).replace(/\b(?:not|dont|instead of|khong)(?: \w+)? (?:now|today|right away|ngay)\b/g, " ");
+  const hour = t.match(/\b(?:at|luc) (\d{1,2})(?: ?(\d{2}))? ?(am|pm|h|gio)?\b/) ?? t.match(/\b(\d{1,2})(?: (\d{2}))? ?(am|pm|gio)\b/);
+  const nine = !hour || (Number(hour[1]) === 9 && !Number(hour[2] ?? 0) && hour[3] !== "pm");
+  if (/\b(?:monday|tuesday|thursday|friday|saturday|sunday|(?:on|next|for) (?:mon|tues?|thurs?|thu|fri|sat|sun)|next week|next month|next wed(?:nesday)?|weekend|tonight|this evening|this afternoon|in \d+ (?:hours?|minutes?|days?|weeks?)|tuan sau|toi nay|chieu nay)\b/.test(t) && !/\bthis weekend\b/.test(t)) return "other";
+  if (/\b(?:tomorrow|wed|wednesday|schedule|later|morning|ngay mai|sang mai|thu tu)\b/.test(t)) return nine ? "suggested" : "other";
+  if (/\b(?:now|right away|asap|immediately|today|ngay bay gio|dang ngay|hom nay)\b/.test(t)) return hour ? "other" : "now";
+  return hour && !nine ? "other" : null;
+}
+/** Two times to pick from here; the rest is done in Posts (post-ops "Schedule again", Edit). */
+export const NO_OTHER_TIME = `I can only post it now or ${shortSlot(SUGGESTED_AT)} from here. For another time, schedule it, then change the time in Posts.`;
 
 /**
  * A change typed at the Plan or the Review, read by keywords: when ("post now", "tomorrow"), where ("only Facebook",
@@ -188,19 +198,28 @@ export function readChange(
     collectionId = named.id;
     said.push(`in ${named.name}`);
   }
-  if (/\b(now|right away|asap|immediately|today)\b/.test(t)) {
-    if (when !== "now") said.push("posting now");
-    when = "now";
-  } else if (/\b(tomorrow|wed(nesday)?|schedule|later|morning)\b/.test(t)) {
-    if (when !== "suggested") said.push(`posting ${shortSlot(SUGGESTED_AT)}`);
-    when = "suggested";
-  }
+  const time = readWhen(text);
+  if (time === "other") return { refuse: NO_OTHER_TIME };
+  if (time === "now" && when !== "now") said.push("posting now");
+  if (time === "suggested" && when !== "suggested") said.push(`posting ${shortSlot(SUGGESTED_AT)}`);
+  when = time ?? when;
 
   const nets = SUPPORTED_NETWORKS.filter((n) => NET_RE[n]?.test(t));
   const netOf = (id: number) => accounts.find((a) => a.id === id)?.network;
   const usable = (n: SocialNetwork) => accounts.filter((a) => a.network === n && !blockedReason(a));
   const names = nets.map(brand).join(" and ");
+  const none = nets.filter((n) => !usable(n).length);
+  // "Add Northwind Saigon": one page by its own name.
+  const called = accounts.filter((a) => t.includes(a.name.toLowerCase()) && !picked.includes(a.id) && !blockedReason(a) && (!nets.length || nets.includes(a.network)));
+  if (called.length === 1 && /\b(add|also|include|post|on|to|only)\b/.test(t) && !/\b(no|not|without|drop|remove|skip|leave)\b/.test(t)) {
+    const [a] = called;
+    const alone = /\bonly\b/.test(t) && !nets.length;
+    picked = alone ? [a.id] : [...picked, a.id];
+    why = { ...why, [a.id]: "You asked for it" };
+    said.push(`${alone ? "only" : "adding"} ${a.name}`);
+  }
   if (nets.length && /\bonly\b/.test(t)) {
+    if (none.length === nets.length) return { refuse: `${names} isn't connected right now. Reconnect it in Accounts first.` };
     const keep = picked.filter((id) => nets.includes(netOf(id)!));
     picked = keep.length ? keep : nets.flatMap((n) => usable(n).slice(0, 1).map((a) => a.id));
     said.push(`only ${names}`);
@@ -237,13 +256,18 @@ export function readChange(
   // Wording: what differs from the post as it is (the offer is read above).
   const tweak = readTweak(text, style) ?? {};
   delete tweak.discount;
+  // The user's own words go out as written: only hashtags can be added to them.
+  if (intent.exact && (rewrite || "short" in tweak || "playful" in tweak))
+    return { refuse: "I'm posting your words as you wrote them. To change them, use Preview at the review." };
   for (const [k, v] of Object.entries(tweak)) said.push(WORDING[`${k}:${v}`]);
   if (Object.keys(tweak).length) {
     style = { ...style, ...tweak };
     rewrite = true;
   }
 
-  if (!said.length) return null;
+  if (!said.length) return time === "suggested" ? { refuse: `It's already set for ${shortSlot(SUGGESTED_AT)}. Nothing is posted yet.` } : null;
   const dropped = d.dropped.filter((id) => !picked.includes(id));
-  return { next: { ...d, picked, why, dropped, when, intent, style, collectionId, own: rewrite ? {} : d.own }, said: said.join(", "), rewrite };
+  // A page's words edited by hand stay as the user wrote them, and it says so.
+  if (rewrite && Object.keys(d.own).length) said.push("the pages you edited stay as you wrote them");
+  return { next: { ...d, picked, why, dropped, when, intent, style, collectionId, note: undefined }, said: said.join(", "), rewrite };
 }

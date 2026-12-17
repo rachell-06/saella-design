@@ -10,7 +10,7 @@ import {
   SCOPES,
   SEND_AT,
   SEND_LIMIT,
-  STARRED,
+  plainReply,
   TASK_TITLE,
   WITH_EMAIL,
   type ListRow,
@@ -18,12 +18,18 @@ import {
   type ScopeKey,
 } from "@/lib/mock/agent-run";
 import type { AgentFilters, CleanFix } from "@/lib/mock/lead-agent";
+import { WORKSPACE_TZ_LABEL } from "@/lib/time";
 import type { Contact } from "@/lib/mock/contacts";
 import type { SetupStepKey } from "@/lib/mock/setup-progress";
 import { type Brief, isTiles } from "./brief";
 import type { LeadsSession } from "./leads-session";
-import type { AnswerDoc, AnswerLink, AnswerTable, PageFollow, PageSession } from "./page-answers";
-import { listCounts, scopeRows } from "./list-edits";
+import { fold, isPlainYes, partsOf } from "./plain-yes";
+import { rateInfo } from "@/components/saella/rate-meter";
+import type { SentFile } from "@/components/features/agent-chat/data";
+import type { SocialMedia } from "@/lib/mock/social";
+import type { AnswerDoc, AnswerLink, AnswerTable, PageFollow, PageRef, PageSession } from "./page-answers";
+import { isOpen, readListEdits, scopeRows } from "./list-edits";
+import { fitRows, ownArea, sameArea } from "./sample-rows";
 import { taskDef } from "./tasks";
 import { taskBusy, taskWaits } from "./tasks/engine";
 import type { ExecItem, ItemState, TaskDraft, TaskState } from "./tasks/types";
@@ -34,15 +40,22 @@ import type { ExecItem, ItemState, TaskDraft, TaskState } from "./tasks/types";
 // writes the emails and shows email 1 as one recipient gets it, the only gate (credits are charged when the user sends);
 // 4 it reports back against the goal (replies), each update a short message, one button only when the user must act;
 // 5 after the reply it sums up what it learned and offers the next batch, which repeats step 3. One decision at a time,
-// one primary button. The mailbox and send-limit demos (`?demo=`, lib/mock/agent-run) arrive inside steps 3 and 4.
+// one primary button. The mailbox send-limit and bounces demos (`?demo=`, lib/mock/agent-run) arrive inside steps 3 and 4.
 
 export type Edit = "short" | "price";
 /** An object the agent made, opened in full in the result modal ("See list", "Edit email", "Details"). */
 export type CardKind = "list" | "emails" | "campaign" | "results";
 /** The object a say line points to, so a turn that changes something never ends in prose only. */
 export type Points = "emails";
-/** One row under an out-of-scope answer: a real page, or the sample job before one starts. */
-export type AltRow = ({ kind: "link" } & Alternative) | { kind: "job"; text: string };
+/** One row under an out-of-scope answer: a real page, the sample job before one starts, a job's words put in the
+ *  composer (`fill`, not sent), one of the open page's questions (`ask`, answered at once), or the Upload contacts
+ *  dialog with the list the user attached (`upload`). */
+export type AltRow =
+  | ({ kind: "link" } & Alternative)
+  | { kind: "job"; text: string }
+  | { kind: "fill"; text: string; fill: string }
+  | { kind: "upload"; text: string; file?: File }
+  | { kind: "ask"; text: string; page: PageRef; key: string };
 
 /** The questions: the one follow-up of step 1 when who or where is missing (`brief`); in a Leads session
  *  (leads-session.ts) which task (`leads`) and which companies to look for (`leadsWho`). Options are ↳ rows under the
@@ -60,7 +73,8 @@ export type PlanEdit = { stars: boolean; first: number; city: string | null };
 export type UpdateTone = "info" | "action" | "success";
 
 export type Entry =
-  | { id: number; t: "user"; text: string; at?: number }
+  /** `files`: what they attached, shown above the words (no words: a file sent on its own). */
+  | { id: number; t: "user"; text: string; files?: SentFile[]; at?: number }
   /** An answered choice: the user's bubble, plain text like a typed message. */
   | { id: number; t: "picked"; text: string; at?: number }
   /** The agent's words; `at` is when it said them (the hover row's "2 min ago"). Paragraphs split on a blank line. */
@@ -70,16 +84,29 @@ export type Entry =
   | { id: number; t: "work"; key: WorkKey; result?: string; at?: number; doneAt?: number }
   /** The Plan card of step 2: `ok` once approved, `changed` when a newer plan replaced it; `edit` keeps the plan as it
    *  was decided, so its collapsed box reads the same after a later change. */
-  | { id: number; t: "plan"; outcome?: "ok" | "changed"; edit?: PlanEdit; at?: number }
-  /** The review of email 1 before batch `batch` goes out (step 3), `sent` once approved. */
-  | { id: number; t: "review"; batch: number; outcome?: "sent"; at?: number }
-  /** An update of step 4, with its small time label ("Tue 17:00"). `lead` is the bold start of an action message;
-   *  `details` links the results; `reply` carries the Review reply button. */
-  | { id: number; t: "update"; tone: UpdateTone; time: string; text: string; lead?: string; details?: boolean; reply?: boolean; email?: { step: number; meta: string }; at?: number }
+  | { id: number; t: "plan"; outcome?: "ok" | "changed"; edit?: PlanEdit; cost?: number; at?: number }
+  /** The review of email 1 before batch `batch` goes out (step 3), `sent` once approved, `undone` when Undo took the
+   *  send back in its window (a new review comes under it). */
+  | { id: number; t: "review"; batch: number; outcome?: "sent" | "undone"; at?: number }
+  /** An update of step 4, with its small time label ("Tue 5:00 PM"). `lead` is the bold start of an action message;
+   *  `details` links the results; `reply` carries the Review reply button; `bounce` flags a bounce rate past its band. */
+  | {
+      id: number;
+      t: "update";
+      tone: UpdateTone;
+      time: string;
+      text: string;
+      lead?: string;
+      details?: boolean;
+      reply?: boolean;
+      email?: { step: number; meta: string; to: number };
+      bounce?: { part: number; whole: number };
+      at?: number;
+    }
   /** The reply the agent drafted, opened from "Review reply". */
   | { id: number; t: "reply"; at?: number }
   /** The next batch, offered at the end of step 5. */
-  | { id: number; t: "next"; outcome?: "yes" | "no"; at?: number }
+  | { id: number; t: "next"; outcome?: "yes" | "no"; cost?: number; at?: number }
   | { id: number; t: "oos"; text: string; rows: AltRow[]; at?: number }
   /** The send paused on an error (mailbox demo); `fixed` once reconnected. */
   | { id: number; t: "halt"; fixed?: boolean }
@@ -99,6 +126,8 @@ export type Entry =
       outcome?: "applied" | "skipped" | "undone";
       applied?: number;
       originals?: Contact[];
+      /** The same contacts right after it. */
+      after?: Contact[];
       at?: number;
     }
   // ---- the Getting started chat (guide.ts, guide-card.tsx) ----
@@ -154,6 +183,8 @@ export type RunState = {
   scope: ScopeKey;
   /** The plan as the user changed it. */
   edit: PlanEdit;
+  /** Parts of the first sentence the agent can't do, named once above the plan (firstEdits). */
+  missed: string[];
   /** The question open, if any: its options show under the agent's words. */
   ask: Ask | null;
   /** The work running now, if any. */
@@ -161,6 +192,9 @@ export type RunState = {
   /** Where the conversation waits, if anywhere. */
   step: Step | null;
   stopped: boolean;
+  /** Send was pressed and the Undo window is open (UNDO_MS from `at`): nothing has gone out yet, `cost` credits were
+   *  taken for these companies (`paid`) and come back on Undo. Cleared when the window ends, and the send runs. */
+  pending: { at: number; cost: number; paid: string[] } | null;
   /** Live counters of each kind of work. `sent` counts every email 1 sent so far, across batches. */
   found: number;
   checked: number;
@@ -178,8 +212,13 @@ export type RunState = {
   /** Replies so far: the goal tracker counts them. */
   replies: number;
   replyDraft: boolean;
+  /** The reply's words as the user edited them; null while it's the agent's draft. Kept here, so every place that shows
+   *  the reply shows the same words, and leaving the page loses nothing. */
+  replyText: string | null;
   replySent: boolean;
   credits: number;
+  /** What the last batch sent cost: once it is paid, its emails count as unlocked. */
+  charged: number;
   short: boolean;
   noPrice: boolean;
   tested: boolean;
@@ -189,6 +228,8 @@ export type RunState = {
   halt: "mailbox" | null;
   /** The mailbox was reconnected once: the send runs to the end. */
   mailboxFixed: boolean;
+  /** Bounces reached 10% (designer 2026-12-16): no more emails go out from this job. Only Saella lifts it. */
+  paused: boolean;
   /** Emails past today's send limit, queued for tomorrow morning (limit demo). */
   deferred: number;
   /** A Leads session ("Run with agent" on a Leads tab), not the outreach job. */
@@ -197,6 +238,8 @@ export type RunState = {
   page: PageSession | null;
   /** A task of another type (social, inbox, leads), run by tasks/engine.ts. */
   task: TaskState | null;
+  /** Pictures attached before there was a post to put them in: its draft starts with them (tasks/engine.ts). */
+  photos: SocialMedia[];
 };
 
 export const FIRST_BATCH = 50;
@@ -208,10 +251,12 @@ export const freshRun = (): RunState => ({
   brief: null,
   scope: "dn",
   edit: { stars: false, first: FIRST_BATCH, city: null },
+  missed: [],
   ask: null,
   work: null,
   step: null,
   stopped: false,
+  pending: null,
   found: 0,
   checked: 0,
   write: 0,
@@ -223,18 +268,22 @@ export const freshRun = (): RunState => ({
   beat: 0,
   replies: 0,
   replyDraft: false,
+  replyText: null,
   replySent: false,
   credits: 0,
+  charged: 0,
   short: false,
   noPrice: false,
   tested: false,
   demo: null,
   halt: null,
   mailboxFixed: false,
+  paused: false,
   deferred: 0,
   leads: null,
   page: null,
   task: null,
+  photos: [],
 });
 
 export const n = (v: number) => v.toLocaleString("en-US");
@@ -252,6 +301,16 @@ export const threadTitle = (s: RunState): string | undefined =>
         : TASK_TITLE
       : (s.leads?.title ?? s.page?.title ?? undefined);
 
+/** The user has said something in it: a chat worth keeping when another one opens. */
+export const spoken = (s: RunState) => s.mode === "run" && s.feed.some((e) => e.t === "user" || e.t === "picked");
+/** The chat's name in the lists: its title, else the user's first words. */
+export const chatName = (s: RunState): string | undefined => {
+  const first = s.feed.find((e) => e.t === "user");
+  return threadTitle(s) ?? (first?.t === "user" ? first.text || first.files?.[0]?.name : undefined);
+};
+/** When the chat started. */
+export const chatStart = (s: RunState) => s.startedAt || (s.feed[0] as { at?: number } | undefined)?.at;
+
 /** The kind of task this chat runs, for its icon in Recents. */
 export const threadKind = (s: RunState) => (s.task ? s.task.kind : s.job ? ("outreach" as const) : ("chat" as const));
 
@@ -261,41 +320,107 @@ export const target = (s: RunState) => s.brief?.target ?? "hotels";
 const tiles = (s: RunState) => !s.brief || isTiles(s.brief);
 /** The area as the plan names it. */
 export const areaOf = (s: RunState) => s.brief?.area ?? scopeOf(s).area;
-/** Where the first batch starts: the city typed at the plan, else the first place of the area. */
-export const startCity = (s: RunState) => s.edit.city ?? areaOf(s).replace(/^the\s+/i, "").split(/\s*&\s*|\s+and\s+/)[0];
+/** "in Da Nang", "on the central coast". */
+export const inArea = (a: string) => `${/\bcoast$/i.test(a) ? "on" : "in"} ${a}`;
+/** Where the first batch starts: the city typed at the plan, else the scope's first city when the area has more than
+ *  one (Da Nang & Nha Trang, the central coast); null for one city, or an area the mock has no rows for. */
+export function startCity(s: RunState): string | null {
+  if (s.edit.city) return s.edit.city;
+  const sc = scopeOf(s);
+  return sc.start && sameArea(areaOf(s), sc.area) ? sc.start : null;
+}
 
-/** How many get email 1 in batch `b` (the current one by default). */
-export const batchSize = (s: RunState, b = s.batch) => (b <= 1 ? s.edit.first : NEXT_BATCH.size);
+/** Everyone on the plan, in order: the buyers with an email in the area, only the 4–5 star ones when asked. "See list",
+ *  the batches, the emails and the replies all read these rows, so they name the same companies (sample-rows.ts). */
+export function planList(s: RunState): ListRow[] {
+  const sc = scopeOf(s);
+  const rows = fitRows(sc, scopeRows(sc), target(s), areaOf(s));
+  const k = sc.starred / rows.length;
+  // Mock: the starred ones spread evenly, exactly as many as the plan says.
+  const kept = s.edit.stars ? rows.filter((_, i) => Math.floor((i + 1) * k + 1e-9) > Math.floor(i * k + 1e-9)) : rows;
+  const gone = readListEdits(s.startedAt).removed;
+  return gone.length ? kept.filter((r) => !gone.includes(r.id)) : kept;
+}
+
+/** The hotels the plan is about (PATTERNS 9.19 "Số liệu"): every one with an email in the area the user named, or
+ *  only the 4–5 star ones. The chain found → with an email → this batch starts here. */
+export const planTotal = (s: RunState) => planList(s).length;
+/** How many get email 1 in batch `b` (the current one by default), never more than the plan still holds: 0 for the next
+ *  batch once everyone on it got one. */
+export const batchSize = (s: RunState, b = s.batch): number =>
+  b <= 1 ? Math.min(s.edit.first, planTotal(s)) : Math.min(NEXT_BATCH.size, planTotal(s) - batchSize(s, 1));
 export const recipients = (s: RunState) => batchSize(s);
 /** Emails sent in the batches before the current one. */
 export const sentBefore = (s: RunState) => s.sizes.slice(0, Math.max(0, s.batch - 1)).reduce((a, b) => a + b, 0);
-/** The credits a batch costs: 1 a hotel, its email unlocked when the user sends (PATTERNS 9.18; sending is free). */
-export const batchCost = (s: RunState, b = s.batch) => batchSize(s, b);
+/**
+ * The credits a batch costs: 1 for each email still locked, unlocked when the user sends (PATTERNS 9.18: already
+ * unlocked ones, before the run or by hand in the list, are free; sending is free). The Plan, the review's Send and the
+ * Next batch card all read this one number.
+ */
+export const batchCost = (s: RunState, b = s.batch) => lockedRows(s, b).length;
+/** The companies of batch `b` whose email is still to unlock. */
+export function lockedRows(s: RunState, b = s.batch) {
+  const st = readListEdits(s.startedAt);
+  return batchRows(s, b).filter((r) => !isOpen(r, st, s.startedAt));
+}
 
 /**
- * Who gets batch `b`, in order (the review card flips through them): the first batch from the start city (only the
- * 4–5 star ones when asked; mock: every third), the next one the beachfront hotels left.
+ * Who gets batch `b`, in order, all from the plan's list (the user's filter holds for every batch): the first batch from
+ * the start city, then elsewhere if it has too few; the next one the ones left, the beachfront hotels first.
  */
 export function batchRows(s: RunState, b = s.batch): ListRow[] {
-  const rows = scopeRows(scopeOf(s));
-  const starred = rows.filter((r, i) => !s.edit.stars || i % 2 === 0);
-  const inCity = starred.filter((r) => r.city === startCity(s));
-  const pool = inCity.length >= batchSize(s, 1) ? inCity : starred;
+  const rows = planList(s);
+  const city = startCity(s);
+  const pool = city ? [...rows.filter((r) => r.city === city), ...rows.filter((r) => r.city !== city)] : rows;
   const first = pool.slice(0, batchSize(s, 1));
   if (b <= 1) return first;
   const taken = new Set(first.map((r) => r.id));
   const left = rows.filter((r) => !taken.has(r.id));
   const beach = (r: ListRow) => (/beach|ocean|bay|my khe|bai /i.test(r.name) ? 0 : 1);
-  return [...left].sort((x, y) => beach(x) - beach(y)).slice(0, NEXT_BATCH.size);
+  return [...left].sort((x, y) => beach(x) - beach(y)).slice(0, batchSize(s, b));
 }
+/** The start city holds the whole first batch. */
+const cityHolds = (s: RunState, city: string) => planList(s).filter((r) => r.city === city).length >= batchSize(s, 1);
 
 /** What the agent saw so far: every email 1 sent, how many bounced, opened and replied. Rates by rateKpi (PATTERNS 9.7). */
-export function stats(s: RunState) {
-  const sent = s.sent;
-  const bounced = Math.round(sent * 0.08);
+export const stats = (s: RunState) => ({ ...statsOf(s, s.sent), replied: s.replies });
+function statsOf(s: RunState, sent: number) {
+  // Rounded down, so a small batch never reads 10% while nothing pauses; `?demo=bounces` is the list that goes past it.
+  const bounced = s.demo === "bounces" ? Math.ceil(sent * 0.12) : Math.floor(sent * 0.08);
   const delivered = sent - bounced;
-  return { sent, bounced, delivered, opened: Math.round(delivered * 0.67), clicked: Math.round(delivered * 0.13), replied: s.replies };
+  return { sent, bounced, delivered, opened: Math.round(delivered * 0.67), clicked: Math.round(delivered * 0.13) };
 }
+/** Batch `b`'s own part of those numbers (replies come to the first one). */
+export function batchStats(s: RunState, b: number) {
+  const before = b > 1 ? (s.sizes[0] ?? 0) : 0;
+  const all = statsOf(s, b < s.batch ? s.sizes[0] : s.sent);
+  const was = statsOf(s, before);
+  const part = (k: keyof typeof all) => all[k] - was[k];
+  return { sent: part("sent"), bounced: part("bounced"), delivered: part("delivered"), opened: part("opened"), clicked: part("clicked"), replied: b > 1 ? 0 : s.replies };
+}
+/** What the user sells, without "your": "new mugs". */
+export const sells = (s: RunState) => (s.brief && s.brief.product !== "your product" ? s.brief.product.replace(/^(?:your|the)\s+/i, "") : "product");
+/**
+ * The replies of the first batch, in the order they come (mock): the first one needs the user. From companies that got
+ * the email; about the tiles only when the user sells them.
+ */
+export function replyList(s: RunState) {
+  const rows = batchRows(s, 1);
+  const own = tiles(s) ? {} : plainReply(sells(s));
+  const all = [{ ...FIRST_REPLY, ...own }, ...MORE_REPLIES].map((r) => ({ ...r, row: rows.find((x) => x.name === r.company) }));
+  const spare = rows.filter((r, i) => i % 2 === 1 && !all.some((x) => x.row === r));
+  return all.map((r) => {
+    const row = r.row ?? spare.shift() ?? rows[0];
+    return { ...r, row, company: row?.name ?? r.company };
+  });
+}
+/** The reply that needs the user. */
+export const firstReply = (s: RunState) => replyList(s)[0] as ReturnType<typeof replyList>[number] & { draft: string };
+/** The reply to the customer as it stands: the user's words, else the agent's draft. */
+export const replyWords = (s: RunState) => s.replyText ?? firstReply(s).draft;
+/** The campaign the emails go out in: "New tiles – hotels, Da Nang & Nha Trang". */
+export const campaignName = (s: RunState) =>
+  s.brief && s.brief.product !== "your product" ? `${upper(sells(s))} – ${target(s)}, ${areaOf(s)}` : `${upper(target(s))} – ${areaOf(s)}`;
 /** Something has gone out: the results exist. */
 export const resultsIn = (s: RunState) => s.sizes.length > 0;
 
@@ -304,49 +429,102 @@ export const resultsIn = (s: RunState) => s.sizes.length > 0;
 /** The agent's case for how to sell it: the bubble above the Plan card. */
 export function planSay(s: RunState) {
   if (tiles(s))
-    return "Here's how I'd sell it. Hotels renovate rooms in low season and care about tiles that survive sea air, so I'd lead with that.";
+    return "Here's how I'd sell it. Hotels by the sea need wall tiles that salt air and damp don't mark, so I'd lead with that and offer free samples.";
   const b = s.brief!;
   return `Here's how I'd sell it. ${upper(target(s))} try a new supplier when it costs them nothing to test, so I'd lead with a free sample of ${lower(b.product)}.`;
 }
 
-/** The Plan card's rows: who, where to start, the pitch (the cost and the rhythm are in the card). */
+/**
+ * The Plan card's rows: who, where to start, the pitch (the cost and the rhythm are in the card), and `first`, the
+ * decided Plan's short line. One chain of numbers (designer 2026-12-15): who = every hotel with an email in the area the
+ * user named, start = this batch out of them; only words the user or the data gave (no "boutique").
+ */
 export function planRows(s: RunState) {
   const t = target(s);
-  const total = s.edit.stars ? STARRED[s.scope] : listCounts(s.startedAt, scopeOf(s), false).total;
+  const total = planTotal(s);
+  const size = batchSize(s, 1);
+  const city = startCity(s);
   const star = s.edit.stars ? "4–5 star " : "";
-  const kind = s.edit.stars ? "4–5 star " : tiles(s) ? "boutique " : "";
   return {
-    who: `${n(total)} ${star}${t} in ${areaOf(s)} with an email`,
-    start: `The ${n(s.edit.first)} ${kind}${t} in ${startCity(s)} first`,
-    pitch: tiles(s) ? "Tiles that don't stain or fade in sea air, with free samples before low season" : `A free sample of ${lower(s.brief!.product)}, then one clear reason to switch`,
+    who: `${n(total)} ${star}${t} ${inArea(areaOf(s))} with an email`,
+    start: size >= total ? `All ${n(total)} at once` : !city ? `${n(size)} of them first` : cityHolds(s, city) ? `${n(size)} in ${city} first` : `${n(size)} of them, ${city} first`,
+    first: `${n(size)} ${star}${t}${city ? (cityHolds(s, city) ? ` in ${city} first` : `, ${city} first`) : " first"}`,
+    pitch: tiles(s) ? "Wall tiles that stay white in sea air, with free samples" : `A free sample of ${lower(s.brief!.product)}, then one clear reason to switch`,
   };
 }
 
 /** The composer's hint while the Plan waits ("Change something" puts the cursor there). */
 export const PLAN_HINT = "Tell me what to change, e.g. only 4–5 star, or start with 20";
 
-/** A change typed at the plan, read for the mock ("only 4–5 star", "start with 20", "start in Nha Trang"); null when
- *  the words change nothing the plan can show. */
-export function planChange(s: RunState, text: string): { edit: PlanEdit; said: string } | null {
+const STARS = /\b(4|5|four|five)\b[^.]*\bstars?\b|\b[45]\s*sao\b|luxury|high.?end|upscale/i;
+/** A number about the companies ("more than 20 employees", "30 rooms"), not how many go first. */
+const SIZE = /\b(?:more|less|fewer) than\b|\b(?:at least|over|under|above|below)\b|\d\s*(?:\+|%|(?:employees|staff|rooms|workers|people|years|reviews|branches|nhân viên|phòng)(?![a-z]))/i;
+const FIRST = /(?:\b(?:start(?:ing)?|begin|first|only|just|batch|send)\b|^with\b|bắt đầu|chỉ)\D{0,12}?(\d{1,3})\b|\b(\d{1,3})\s*(?:first|to start|at first)\b/i;
+/** "I can't do this part yet: “…”.": what the agent couldn't do is named, never dropped in silence (2026-12-16). */
+export const missedSay = (parts: string[]) => (parts.length ? ` I can't do this part yet: “${parts.join(", ")}”.` : "");
+
+/** A change typed at the plan, read for the mock ("only 4–5 star", "start with 20", "start in Nha Trang"), part by part;
+ *  `missed` are the parts it can't do. Null when the words change nothing the plan can show. */
+export function planChange(s: RunState, text: string): { edit: PlanEdit; said: string; missed: string[] } | null {
   const edit = { ...s.edit };
   const said: string[] = [];
-  if (/\b(4|5|four|five)\b[^.]*\bstars?\b|luxury|high.?end|upscale/i.test(text) && !s.edit.stars) {
-    edit.stars = true;
-    said.push(`only 4–5 star ${target(s)}`);
+  const missed: string[] = [];
+  for (const part of partsOf(text)) {
+    let read = false;
+    if (STARS.test(part)) {
+      read = true;
+      if (!edit.stars) said.push(`only 4–5 star ${target(s)}`);
+      edit.stars = true;
+    }
+    const k = SIZE.test(part) ? null : part.replace(/\b\d\s*(?:[–-]|to|and|or)?\s*\d?\s*(?:stars?|sao)\b/gi, "").match(FIRST);
+    if (k) {
+      read = true;
+      const first = Math.min(100, Math.max(5, Number(k[1] ?? k[2])));
+      if (first !== edit.first) said.push(`starting with ${first}`);
+      edit.first = first;
+    }
+    // A start city only inside an area of several cities (one-city scopes have nowhere else to start).
+    const city = !scopeOf(s).start ? null : /nha trang/i.test(part) ? "Nha Trang" : /da nang|đà nẵng/i.test(part) ? "Da Nang" : null;
+    if (city) {
+      read = true;
+      if (city !== startCity({ ...s, edit })) said.push(`starting in ${city}`);
+      edit.city = city;
+    }
+    if (!read) missed.push(part);
   }
-  const plain = text.replace(/\b\d\s*[–-]?\s*\d?\s*stars?\b/gi, "");
-  const k = plain.match(/\b(?:start|begin|first|only|batch|with)\D{0,12}?(\d{1,3})\b|\b(\d{1,3})\s*(?:first|to start|at first)\b/i);
-  const first = k ? Math.min(100, Math.max(5, Number(k[1] ?? k[2]))) : null;
-  if (first && first !== s.edit.first) {
-    edit.first = first;
-    said.push(`starting with ${first}`);
+  return said.length ? { edit, said: said.join(", "), missed } : null;
+}
+
+const OTHER_STARS = /\b(?:[1-3]|one|two|three)[\s-]*stars?\b/i;
+/** What the first sentence already says about the plan: 4–5 star, how many first. `missed`: a filter on the companies it
+ *  names and the agent doesn't have ("with more than 20 employees"), said with the plan. */
+export function firstEdits(s: RunState, text: string): Pick<RunState, "edit" | "missed"> {
+  const c = planChange(s, text);
+  // "Find 30 restaurants in Hue": the number of buyers asked for goes first.
+  const asked = text.match(/\b(?:find|get|reach|email|contact|to|for)\s+(\d{1,3})\s+(?!stars?\b)(?=\p{L})/iu)?.[1];
+  const first = asked && (c?.edit.first ?? s.edit.first) === s.edit.first ? Math.min(100, Math.max(5, Number(asked))) : undefined;
+  const filter = text.match(/\b(?:with|having|that have)\s+[^,.;]*\d[^,.;]*/i)?.[0] ?? text.match(/\b(?:more|less|fewer) than \d[^,.;]*/i)?.[0];
+  const missed = [filter && SIZE.test(filter) && !STARS.test(filter) && !/%/.test(filter) ? filter : null, text.match(OTHER_STARS)?.[0]].filter((x): x is string => !!x);
+  return { edit: { ...(c ? { ...c.edit, city: s.edit.city } : s.edit), ...(first && { first }) }, missed: [...s.missed, ...missed] };
+}
+
+/** A change to the emails typed while they're written or reviewed: shorter, without the price. `missed`: its other
+ *  parts, less a "send it" (nothing goes out with a change). Null: no change it knows. */
+export function emailChange(text: string): { edits: Edit[]; missed: string[] } | null {
+  const edits: Edit[] = [];
+  const missed: string[] = [];
+  for (const part of partsOf(text)) {
+    const t = fold(part);
+    const asks = /^(?:what|which|how|why|who|where|when|is|are|does|should)\b/.test(t);
+    const short = /\b(?:short|shorter|shorten|brief|briefer|ngan)\b/.test(t) && !/\b(?:not|dont|do not|khong|dung)\b.*\b(?:short|shorter|shorten|ngan)\b|\btoo short\b/.test(t);
+    const price =
+      (/\b(?:no|without|remove|drop|take|cut|delete|hide|skip|leave|bo|xoa|khong)\b.*\b(?:price|prices|pricing|gia)\b/.test(t) && !/\b(?:dont|do not|dung) (?:remove|drop|take|cut|delete|hide|skip|bo|xoa)\b/.test(t)) ||
+      /\b(?:dont|do not|dung)\b.*\b(?:mention|show|include|say|put|de|ghi|nhac)\b.*\b(?:price|gia)\b/.test(t);
+    if (!asks && short) edits.push("short");
+    if (!asks && price) edits.push("price");
+    if ((asks || (!short && !price)) && !isPlainYes(part, "send")) missed.push(part);
   }
-  const city = /nha trang/i.test(text) ? "Nha Trang" : /da nang/i.test(text) ? "Da Nang" : null;
-  if (city && city !== startCity(s)) {
-    edit.city = city;
-    said.push(`starting in ${city}`);
-  }
-  return said.length ? { edit, said: said.join(", ") } : null;
+  return edits.length ? { edits: [...new Set(edits)], missed } : null;
 }
 
 // ---------- the work ----------
@@ -365,7 +543,11 @@ const ROWS = LEAD_ROWS.length;
 /** Finding first, then checking each email. */
 export const checking = (s: RunState) => s.found >= ROWS;
 
-export const running = (s: RunState) => s.mode === "run" && ((s.work !== null && !s.stopped && !s.halt) || taskBusy(s.task));
+export const running = (s: RunState) => s.mode === "run" && ((s.work !== null && !s.stopped && !s.halt && !s.pending) || taskBusy(s.task));
+/** Working as the user sees it: Send's Undo window counts, the send is under way, only not out yet. */
+export const busy = (s: RunState) => running(s) || !!s.pending;
+/** How long Undo stays open after Send (designer 2026-12-15): nothing goes out before it ends. */
+export const UNDO_MS = 30_000;
 /** Waiting at a card that needs the user's OK: the plan, the review, the next batch (a task's Plan or Review). */
 export const waitingOk = (s: RunState) =>
   s.mode === "run" && (s.task ? taskWaits(s.task) : !s.work && (s.step === "plan" || s.step === "review" || s.step === "wrap"));
@@ -458,21 +640,26 @@ export const workTime = (ms: number) => {
  *  phase running now (`at`; all done once the work has its result). */
 export function workPhases(s: RunState, key: WorkKey): { phases: string[]; at: number } {
   const t = target(s);
-  if (key === "find") return { phases: [`Searching the registry for ${t} in ${areaOf(s)}`, "Checking which ones have an email"], at: checking(s) ? 1 : 0 };
+  if (key === "find") return { phases: [`Searching the registry for ${t} ${inArea(areaOf(s))}`, "Checking which ones have an email"], at: checking(s) ? 1 : 0 };
   if (key === "write")
     return {
-      phases: [`Writing email 1 for every ${t.replace(/s$/, "")}`, "Writing email 2 for those who don't open", "Writing email 3 for those who open but don't reply"],
+      phases: [/ and |,/.test(t) ? `Writing email 1 for all the ${t}` : `Writing email 1 for every ${t.replace(/s$/, "")}`, "Writing email 2 for those who don't open", "Writing email 3 for those who open but don't reply"],
       at: Math.min(2, Math.floor(s.write / (WRITE_TICKS / 3))),
     };
-  return { phases: [`Unlocking ${n(batchSize(s))} emails`, `Sending email 1 to ${n(batchSize(s))} ${t}`], at: 1 };
+  const cost = s.pending?.cost ?? s.charged;
+  const send = `Sending email 1 to ${n(batchSize(s))} ${t}`;
+  return cost ? { phases: [`Unlocking ${n(cost)} emails`, send], at: 1 } : { phases: [send], at: 0 };
 }
 
 // ---------- the review (step 3) ----------
 
 /** The bubble above the review's buttons says all the user needs (designer 2026-12-02): who, that each one is
  *  personal, when it goes. The email itself is a click away (Preview, the modal). */
+/** When batch `b` goes out, with the zone: a time tied to an action always states it (DESIGN.md §2, PATTERNS 9.8). */
+export const sendAt = (b: number) => `${SEND_AT[Math.min(Math.max(1, b), SEND_AT.length) - 1]} ${WORKSPACE_TZ_LABEL}`;
+
 export function reviewSay(s: RunState) {
-  const at = SEND_AT[Math.min(s.batch, SEND_AT.length) - 1];
+  const at = sendAt(s.batch);
   const who = `${n(batchSize(s))} ${target(s)}`;
   if (s.batch > 1) return `Email 1 for the next ${who} is ready, with subject line B. It goes out ${at}.`;
   return `Email 1 is ready for ${who}, each with its own name and contact. It goes out ${at}.`;
@@ -484,23 +671,35 @@ export const toReview = (s: RunState): RunState =>
 
 // ---------- the updates (step 4) and the next batch (step 5) ----------
 
-const update = (s: RunState, tone: UpdateTone, time: string, text: string, more: { lead?: string; details?: boolean; reply?: boolean; email?: { step: number; meta: string } } = {}) =>
-  push(s, { t: "update", tone, time, text, ...more });
+type UpdateMore = Partial<Pick<Extract<Entry, { t: "update" }>, "lead" | "details" | "reply" | "email" | "bounce">>;
+const update = (s: RunState, tone: UpdateTone, time: string, text: string, more: UpdateMore = {}) => push(s, { t: "update", tone, time, text, ...more });
+
+/** The bounces of email 1 so far, for the update's warning line (shown only past the warning band, PATTERNS 9.7). */
+const bounceOf = (s: RunState) => {
+  const x = stats(s);
+  return x.bounced ? { part: x.bounced, whole: x.sent } : undefined;
+};
 
 /** The first update's numbers, in one sentence each: sent, opened, bounced (and that the agent took them off). */
 function statsLine(s: RunState) {
   const x = stats(s);
-  const bounced = x.bounced ? ` ${n(x.bounced)} addresses bounced, I took them off the list.` : "";
+  const bounced = x.bounced ? x.bounced === 1 ? " 1 address bounced, I took it off the list." : ` ${n(x.bounced)} addresses bounced, I took them off the list.` : "";
   return `${n(x.sent)} sent. ${n(x.opened)} opened.${bounced}`;
 }
 
 /** The agent's case for the next batch: the bubble above the Next card. */
 export function wrapSay(s: RunState) {
-  const learnt = tiles(s) ? "Hotels near the beach answered most." : `Smaller ${target(s)} answered most.`;
-  return `First batch is done: ${n(s.replies)} replies from ${n(batchSize(s, 1))} ${target(s)}. ${learnt} Want me to do the next ${n(NEXT_BATCH.size)}, starting with ${nextWho(s).replace(/ \w+$/, " ones")}?`;
+  const learnt = beachside(s) ? "Hotels near the beach answered most." : `Smaller ${target(s)} answered most.`;
+  const left = batchSize(s, 2);
+  const done = `First batch is done: ${n(s.replies)} replies from ${n(batchSize(s, 1))} ${target(s)}. ${learnt}`;
+  if (!left) return `${done} That was everyone on your list.`;
+  const next = `${left < NEXT_BATCH.size ? "last" : "next"} ${n(left)}`;
+  return `${done} Want me to do the ${next}${s.edit.stars ? "" : `, starting with ${beachside(s) ? "beachfront" : "smaller"} ones`}?`;
 }
-/** Who the next batch goes to. */
-export const nextWho = (s: RunState) => (tiles(s) ? NEXT_BATCH.who : `smaller ${target(s)}`);
+/** The sample tiles to hotels by the sea: the one job whose list has beachfront hotels. */
+const beachside = (s: RunState) => tiles(s) && ownArea(scopeOf(s), areaOf(s));
+/** Who the next batch goes to: the filter the user set first, always. */
+export const nextWho = (s: RunState) => (s.edit.stars ? `${target(s)}, 4–5 star` : beachside(s) ? NEXT_BATCH.who : `smaller ${target(s)}`);
 
 /** Step 4's updates for the batch just sent, one per beat; the hook plays them on a timer while `step` is "report". */
 function script(s: RunState): ((st: RunState) => RunState)[] {
@@ -510,25 +709,25 @@ function script(s: RunState): ((st: RunState) => RunState)[] {
         update(
           { ...st, step: "done" },
           "info",
-          "Mon 17:00",
-          `${n(batchSize(st))} more sent, to ${nextWho(st)}. ${n(Math.round(batchSize(st) * 0.58))} opened. I'll tell you as soon as one replies.`
+          "Mon 5:00 PM",
+          `${n(batchSize(st))} more sent${st.edit.stars ? "" : `, to ${nextWho(st)}`}. ${n(batchStats(st, st.batch).opened)} opened. I'll tell you as soon as one replies.`
         ),
     ];
   const limit: ((st: RunState) => RunState)[] = s.deferred
     ? [
         (st) =>
-          update(st, "info", "Tue 17:00", `${n(st.sent)} went out today: that's the daily limit on ${SEND_LIMIT.domain}. The other ${n(st.deferred)} go out ${SEND_LIMIT.resets}, nothing to do.`),
+          update(st, "info", "Tue 5:00 PM", `${n(st.sent)} went out today: that's the daily limit on ${SEND_LIMIT.domain}. The other ${n(st.deferred)} go out ${SEND_LIMIT.resets}, nothing to do.`),
         (st) => {
           const all = { ...st, sent: st.sent + st.deferred, deferred: 0 };
-          return update(all, "info", "Wed 7:00", `The other ${n(st.deferred)} went out this morning. ${statsLine(all)}`, { details: true });
+          return pauseOnBounces(update(all, "info", "Wed 7:00 AM", `The other ${n(st.deferred)} went out this morning. ${statsLine(all)}`, { details: true, bounce: bounceOf(all) }));
         },
       ]
-    : [(st) => update(st, "info", "Tue 17:00", statsLine(st), { details: true })];
+    : [(st) => pauseOnBounces(update(st, "info", "Tue 5:00 PM", statsLine(st), { details: true, bounce: bounceOf(st) }))];
   return [
     ...limit,
     (st) =>
-      update({ ...st, replies: 1, step: "reply" }, "action", FIRST_REPLY.after, "they want samples for 40 rooms. I drafted an answer.", {
-        lead: `${FIRST_REPLY.company} replied`,
+      update({ ...st, replies: 1, step: "reply" }, "action", FIRST_REPLY.after, `they want ${tiles(st) ? "samples for 40 rooms" : "a sample and a price list"}. I drafted an answer.`, {
+        lead: `${firstReply(st).company} replied`,
         reply: true,
       }),
     // Each follow-up that goes out says so with its box, so the email it sent can be read again (designer 2026-12-02).
@@ -538,20 +737,43 @@ function script(s: RunState): ((st: RunState) => RunState)[] {
       return update(
         { ...st, replies: 1 + MORE_REPLIES.length },
         "info",
-        "Fri 9:00",
-        `Email 2 went to the ${n(to)} that hadn't opened. ${MORE_REPLIES.length} more replies came in, from ${MORE_REPLIES.join(" and ")}. They're in your inbox.`,
-        { email: { step: 2, meta: `${n(to)} ${target(st)} · Fri 9:00` } }
+        "Fri 9:00 AM",
+        `Email 2 went to the ${n(to)} that hadn't opened. ${MORE_REPLIES.length} more replies came in, from ${replyList(st).slice(1).map((r) => r.company).join(" and ")}.`,
+        { details: true, email: { step: 2, meta: `${n(to)} ${target(st)} · Fri 9:00 AM`, to } }
       );
     },
     (st) => {
       const x = stats(st);
       const to = Math.max(0, x.opened - st.replies);
-      return update(st, "info", "Mon 9:00", `Email 3 went to the ${n(to)} that opened but haven't replied yet.`, {
-        email: { step: 3, meta: `${n(to)} ${target(st)} · Mon 9:00` },
+      return update(st, "info", "Mon 9:00 AM", `Email 3 went to the ${n(to)} that opened but haven't replied yet.`, {
+        email: { step: 3, meta: `${n(to)} ${target(st)} · Mon 9:00 AM`, to },
       });
     },
-    (st) => push({ ...st, step: "wrap" }, { t: "say", text: wrapSay(st) }, { t: "next" }),
+    // Nobody left on the plan: no next batch to offer.
+    (st) => (batchSize(st, 2) ? push({ ...st, step: "wrap" }, { t: "say", text: wrapSay(st) }, { t: "next" }) : push({ ...st, step: "done" }, { t: "say", text: wrapSay(st) })),
   ];
+}
+
+/** The pause counts the whole workspace's last 7 days, from 200 sent (PRD BR-RULE-EC-18; designer 2026-12-17). */
+const PAUSE_MIN_SENT = 200;
+/** At the auto-pause level (10%, rate-meter.tsx). Mock: `?demo=bounces` is a workspace already past 200 sent, so this job
+ *  tips it over; otherwise only the job's own numbers are known. */
+const bouncedOut = (s: RunState, part: number, whole: number) => (s.demo === "bounces" || whole >= PAUSE_MIN_SENT) && rateInfo("bounce", part, whole).flag === "danger";
+/** Why nothing more goes out, and what ends it: the same words as the app's other paused alerts. No Resume: only Saella
+ *  lifts the pause (decisions.md, designer 2026-11-18). */
+export const PAUSED_SAY = "Unsent emails go out once Saella reviews and lifts the pause.";
+/** At 10% bounces the job stops sending (designer 2026-12-16): no follow-ups, no next batch, and what the user can do. */
+function pauseOnBounces(s: RunState): RunState {
+  const b = bounceOf(s);
+  if (!b || !bouncedOut(s, b.part, b.whole)) return s;
+  return push({ ...s, paused: true, step: "done" }, {
+    t: "oos",
+    text: `**Sending is paused.**\n\nBounces reached 10%. Remove the bad addresses from your lists. ${PAUSED_SAY}`,
+    rows: [
+      { kind: "link", text: "Review lists", href: "/contacts" },
+      { kind: "link", text: "Sending health", href: "/settings/sending" },
+    ],
+  });
 }
 
 /** One beat of step 4: the next update for this batch (nothing while a reply waits for the user). */
@@ -571,7 +793,7 @@ export function tick(s: RunState): RunState {
     if (next.checked < ROWS) return next;
     // Found and checked: the agent's case for how to sell it, then the Plan card.
     const st = finishWork(next, `Searched the registry · Found ${n(sc.found)} ${target(s)}, ${n(sc.email)} with email`);
-    return push({ ...st, step: "plan" }, { t: "say", text: planSay(st) }, { t: "plan" });
+    return push({ ...st, step: "plan" }, { t: "say", text: planSay(st) + missedSay(st.missed) }, { t: "plan" });
   }
   if (s.work === "write") {
     const next = { ...s, write: s.write + 1 };

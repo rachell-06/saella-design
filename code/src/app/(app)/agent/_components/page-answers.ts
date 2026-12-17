@@ -793,6 +793,14 @@ export function startPage(page: PageRef, key: string): RunState {
   return answerInto(push(st, { t: "user", text: q.text }), page, q.key);
 }
 
+/** A page question picked inside a chat (the rows under "I can't answer that here yet"): asked and answered in the
+ *  same chat, which keeps what was said before and becomes this page's session. `said`: typed in the user's own words. */
+export function askInto(s: RunState, page: PageRef, key: string, said?: string): RunState {
+  const q = QUESTIONS[page.key].find((x) => x.key === key) ?? QUESTIONS[page.key][0];
+  const base = s.page ? s : { ...s, page: { page, title: q.text, asked: [] } };
+  return answerInto(push(base, { t: "user", text: said ?? q.text }), page, q.key);
+}
+
 /** A follow-up clicked: its words as the user's ("Yes" for a proposal), then the answer or the action's reply. */
 export function pageFollow(s: RunState, item: FollowItem): RunState {
   // An /agent job's what-next (run-model nextSteps): no page to answer about, only the action's own reply.

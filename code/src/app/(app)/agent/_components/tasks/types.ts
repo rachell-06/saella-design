@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ChoiceOption } from "../choice-card";
+import type { GateAction } from "../plain-yes";
 import type { InboxDraft } from "./inbox-data";
 import type { LeadsDraft } from "./leads-data";
 import type { SocialDraft } from "./social-flow";
@@ -27,6 +28,8 @@ export type TaskState = {
   draft: TaskDraft;
   phase: TaskPhase;
   stopped: boolean;
+  /** Parts of the first sentence this task can't do, named once with the Plan. */
+  missed?: string[];
   /** The one clarifying question, while open: its options (quick-reply pills under the agent's words). */
   ask?: ChoiceOption[];
 };
@@ -58,12 +61,17 @@ export type TaskDef = {
   /** The Plan's box once decided: "3 pages · Wed 9:00 AM". */
   planMeta: (d: TaskDraft) => string;
   canStart: (d: TaskDraft) => boolean;
+  /** Credits Start takes, the ones its Cost row names (use-agent-run.ts charges them, once); none: free. */
+  cost?: (d: TaskDraft) => number;
   /** The composer's hint while the Plan, then the Review, wait: what can be typed to change it. A function when the
    *  example depends on the task (the inbox names only networks it holds). */
   planHint: string | ((d: TaskDraft) => string);
   reviewHint: string | ((d: TaskDraft) => string);
   /** What the agent says when a typed change isn't one it can make. */
   changeHelp: { plan: string; review: string };
+  /** Words about things this task does; a part of the user's sentence without them, that `change` can't make either, is
+   *  named as not done (engine.ts missedIn). */
+  knows: RegExp;
   change: (text: string, d: TaskDraft) => { next: TaskDraft; said: string } | { refuse: string } | null;
   /** The steps after Start. `live`: the draft can still change (the fix buttons show and use `update`). */
   steps: (d: TaskDraft, ctx: StepCtx) => StepDef[];
@@ -72,13 +80,22 @@ export type TaskDef = {
   /** The Review's one solid button ("Publish now", "Send 8 replies", "Merge 38"); off when nothing can go. */
   goLabel: (d: TaskDraft) => string;
   canGo: (d: TaskDraft) => boolean;
+  /** What the button does, for a typed yes (plain-yes.ts): its verbs. */
+  goAction: (d: TaskDraft) => GateAction;
+  /** Said when typed words don't approve the Review: "Nothing is sent yet." */
+  held: string;
+  /** Looks at the items again just before they go (Send, Continue, Retry): the ones that changed meanwhile (a comment
+   *  answered by hand, a page disconnected, a contact deleted) are left out of the draft; `said` tells the user. */
+  recheck?: (d: TaskDraft, ids: string[]) => { gone: string[]; next: TaskDraft; said: string } | null;
+  /** Why Start / the Review's button is off, in its tooltip (PATTERNS 9.12: never a silent disabled button). ≤10 words. */
+  blocked: { start: string; go: string };
   /** The Review's second button, which opens the modal ("See drafts"); "Preview" when not given. */
   previewLabel?: string;
   /** A quiet extra step in the Review, after its two buttons (Inbox: "Mark 4 as no reply needed", designer 2026-12-08). */
   ReviewExtra?: React.ComponentType<{ d: TaskDraft }>;
-  /** The decided Review's box: "Post · 3 pages · published". */
+  /** The decided Review's box: "Post · 3 pages · published"; while it goes, or stopped part way: "1 of 3 pages published". */
   sentTitle: string;
-  sentMeta: (d: TaskDraft) => string;
+  sentMeta: (d: TaskDraft, done: number, total: number) => string;
   sentIcon: LucideIcon;
   /** Set when the task goes out later (a scheduled post): no per-item progress, one "Scheduled" line. */
   later?: (d: TaskDraft) => string | undefined;

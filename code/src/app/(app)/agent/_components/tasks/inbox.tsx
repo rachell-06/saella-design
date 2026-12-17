@@ -31,6 +31,7 @@ import {
   netWords,
   noReplyOnes,
   ownWords,
+  recheckInbox,
   replies,
   replyOf,
   skipLine,
@@ -60,14 +61,16 @@ const lockedWhy = (m: InboxMsg) => (m.win === "waiting" ? "waits for them to ans
 function change(text: string, d: InboxDraft): { next: InboxDraft; said: string } | null {
   const t = text.toLowerCase();
   const said: string[] = [];
+  // Words the user wrote stay theirs.
+  const keep = Object.values(d.own).some((x) => x.trim()) ? " (the ones you wrote stay)" : "";
   let next = { ...d };
   const set = (patch: Partial<InboxDraft>, words: string) => {
     next = { ...next, ...patch };
     said.push(words);
   };
-  if (/\b(short|shorter|brief)\b/.test(t) && !d.short) set({ short: true, own: {} }, "shorter replies");
-  if (/\b(long|longer|fuller|more detail)\b/.test(t) && d.short) set({ short: false, own: {} }, "fuller replies");
-  if (/\b(thank|thanks|nice ones|everyone|all of them)\b/.test(t) && !d.thanks) set({ thanks: true }, "thanking the nice ones too");
+  if (/\b(short|shorter|brief)\b/.test(t) && !d.short) set({ short: true }, `shorter replies${keep}`);
+  if (/\b(long|longer|fuller|more detail)\b/.test(t) && d.short) set({ short: false }, `fuller replies${keep}`);
+  if (/\b(thank|thanks|nice ones|everyone|all of them)\b/.test(t) && !d.thanks && !/\b(don'?t|do not|no|not)\b/.test(t)) set({ thanks: true }, "thanking the nice ones too");
   const nets = SUPPORTED_NETWORKS.filter((n) => NET_RE[n]?.test(t));
   if (nets.length && /\bonly\b/.test(t)) set({ nets }, `only ${netWords(nets)}`);
   else if (nets.length && /\b(no|not|skip|without|leave)\b/.test(t))
@@ -78,7 +81,7 @@ function change(text: string, d: InboxDraft): { next: InboxDraft; said: string }
 export const INBOX_TASK: TaskDef = {
   kind: "inbox",
   icon: MessageSquareReplyIcon,
-  match: (t) => /\binbox\b/i.test(t) || (/\b(repl(y|ies)|answer|respond)\b/i.test(t) && /\b(comments?|messages?|dms?)\b/i.test(t)),
+  match: (t) => /\binbox\b/i.test(t) || (/\b(repl(y|ies)|answer|respond)\b/i.test(t) && /\b(comments?|messages?|dms?)\b/i.test(t)) || /(?:trả lời|phản hồi).*(?:bình luận|tin nhắn)/i.test(t),
   begin: () => freshInbox(),
   title: () => "Inbox replies",
   thinkSteps: () => ["Reading your inbox", "Planning the replies"],
@@ -103,6 +106,7 @@ export const INBOX_TASK: TaskDef = {
     plan: "I can make the replies shorter, thank the nice comments too, or keep to one network, e.g. only Facebook.",
     review: "I can make the replies shorter or leave a network out. To change one reply, use See drafts.",
   },
+  knows: /\b(?:repl\w*|answer|respond|comments?|messages?|dms?|inbox|short\w*|brief|long\w*|fuller|thank\w*|nice|everyone|facebook|fb|instagram|insta|ig|linkedin|skip.*spam|ignore.*spam)\b/i,
   change: (text, d) => change(text, I(d)),
   steps: (d) => {
     const x = I(d);
@@ -134,10 +138,14 @@ export const INBOX_TASK: TaskDef = {
   reviewMeta: (d) => replies(toSend(I(d)).length),
   goLabel: (d) => `Send ${replies(toSend(I(d)).length)}`,
   canGo: (d) => toSend(I(d)).length > 0,
+  goAction: () => "send",
+  held: "Nothing is sent yet.",
+  recheck: (d, ids) => recheckInbox(I(d), ids),
+  blocked: { start: "No messages need a reply.", go: "No replies are ready to send." },
   previewLabel: "See drafts",
   ReviewExtra: NoReplyButton,
   sentTitle: "Replies",
-  sentMeta: (d) => `${replies(toSend(I(d)).length)} · sent`,
+  sentMeta: (_d, done, total) => (done < total ? `${done} of ${replies(total)} sent` : `${replies(total)} · sent`),
   sentIcon: MessageSquareReplyIcon,
   items: (d) => toSend(I(d)).map((m) => ({ id: m.id, name: m.author, sub: m.network })),
   failsOnce: (items) => items.find((x) => x.sub === "instagram")?.id,

@@ -35,14 +35,14 @@ import {
   splitMentions,
 } from "./prompt-menu";
 
-// The agent's composer, in the side panel and on the /agent page: sending, Stop and attachments. Images, PDF, Word and Excel up to 5 MB, for this turn only
+// The agent's composer, in the side panel and on the /agent page: sending, Stop and attachments. Images, PDF, Word, Excel and CSV up to 5 MB, for this turn only
 // (PRD-03 AC-AG-A-01/02/04); a pasted image attaches too. Enter sends, Shift+Enter adds a line. With `menus`, `/` opens
 // the commands and `@` the mentions (prompt-menu.tsx).
 // The agent's own composers (with `menus`) follow Beautiful UI's PromptBar (MIT): a picked "@Name" shows as a chip in the
 // text, a mic dictates where the browser can (Web
 // Speech API), and Send stays neutral until there is something to send. No model picker: Saella has one agent.
 const MAX_BYTES = 5 * 1024 * 1024;
-const ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx";
+const ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv";
 
 export function ChatComposer({
   busy,
@@ -99,14 +99,14 @@ export function ChatComposer({
     const kind = kindOf(f);
     if (!kind || f.size > MAX_BYTES) {
       toast.error(kind ? `“${f.name}” is over 5 MB` : `The agent can't read “${f.name}”`, {
-        description: "Attach an image, PDF, Word or Excel file up to 5 MB.",
+        description: "Attach an image, PDF, Word, Excel or CSV file up to 5 MB.",
       });
       return;
     }
     if (kind === "image") {
       revoke(image);
       setImage({ name: f.name, kind, bytes: f.size, url: URL.createObjectURL(f) });
-    } else setDoc({ name: f.name, kind, bytes: f.size });
+    } else setDoc({ name: f.name, kind, bytes: f.size, raw: f });
   };
 
   const remove = (f: SentFile) => {
@@ -212,8 +212,10 @@ export function ChatComposer({
     return () => cancelAnimationFrame(f);
   }, [menuOpen, menuId, menuKey, active?.value]);
 
+  // A file on its own is a message too (designer 2026-12-16).
+  const ready = !!text.trim() || files.length > 0;
   const send = () => {
-    if (!text.trim() || busy || disabled) return;
+    if (!ready || busy || disabled) return;
     onSend(text.trim(), files.length ? files : undefined); // the sent message now shows the preview, so it is not revoked here
     setText("");
     // Attachments apply to this turn only (AC-AG-A-04).
@@ -264,7 +266,7 @@ export function ChatComposer({
   ) : (
     <InputGroupButton
       size="icon-sm"
-      aria-label="Attach file (image, PDF, Word or Excel, up to 5 MB)"
+      aria-label="Attach file (image, PDF, Word, Excel or CSV, up to 5 MB)"
       onClick={() => fileRef.current?.click()}
       disabled={busy || Boolean(disabled)}
     >
@@ -288,7 +290,7 @@ export function ChatComposer({
       <SquareIcon data-icon="inline-start" />
       Stop
     </InputGroupButton>
-  ) : stoppable && !text.trim() && !disabled ? (
+  ) : stoppable && !ready && !disabled ? (
     <Hint label="Stop">
       <InputGroupButton
         size="icon-sm"
@@ -315,7 +317,7 @@ export function ChatComposer({
         micButton && "ml-0"
       )}
       aria-label="Send"
-      disabled={!text.trim() || Boolean(disabled)}
+      disabled={!ready || Boolean(disabled)}
       onClick={send}
     >
       <ArrowUpIcon />

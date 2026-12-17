@@ -4,13 +4,13 @@ import { PAST_TASKS } from "@/lib/mock/agent-run";
 import { sampleCampaigns } from "@/lib/mock/campaigns";
 
 // What the agent's composer offers after `/` and `@` (prompt-menu.tsx). A command starts the prompt in plain words and
-// leaves the caret for the rest; a mention names a Saella object. Backend: the mentions come from the workspace's own
+// leaves the caret for the rest (each one reaches something that exists, use-agent-run `pointed`); a mention names a Saella object. Backend: the mentions come from the workspace's own
 // lists, campaigns and templates (most recent first), and the agent resolves "@name" to the object.
 
 export const COMMANDS: PromptMenuItem[] = [
   { value: "find", label: "Find companies", insert: "Find companies ", icon: SearchIcon },
   { value: "unlock", label: "Unlock emails", insert: "Unlock the emails of ", icon: LockOpenIcon },
-  { value: "write", label: "Write emails", insert: "Write an email to ", icon: PenLineIcon },
+  { value: "write", label: "Write emails", insert: "Write emails to ", icon: PenLineIcon },
   { value: "campaign", label: "Set up a campaign", insert: "Set up a campaign for ", icon: MailIcon },
   { value: "report", label: "Weekly report", insert: "Give me this week's report ", icon: BarChart3Icon },
 ];

@@ -1,8 +1,10 @@
 "use client";
 
-import { CheckIcon, type LucideIcon, PenLineIcon, SearchIcon, SendIcon, UnplugIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CheckIcon, type LucideIcon, PenLineIcon, SearchIcon, SendIcon, Undo2Icon, UnplugIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { type Entry, type RunState, WORK_VERB, type WorkKey, batchSize, liveLabel, sentBefore, workPhases, workTime, workTools } from "./run-model";
+import { type Entry, type RunState, UNDO_MS, WORK_VERB, type WorkKey, batchSize, liveLabel, n, sentBefore, target, workPhases, workTime, workTools } from "./run-model";
 import { FoldedLog, LiveHeader, ProgressLine, SPIN, StepList, useElapsed } from "./thread-parts";
 
 // The agent's work in the thread, as Grok Bot shows its thinking (designer 2026-12-02): while it runs, a muted header
@@ -30,7 +32,7 @@ const MIN_PER_EMAIL = 0.6;
 
 /** The send in progress, as one quiet line (designer 2026-12-02: simpler): "Sending · 20 of 50 · ~18 min" in the work
  *  line's grey, a short thin bar after it; why it's slow on hover. */
-function SendProgress({ s }: { s: RunState }) {
+function SendProgress({ s, onResume }: { s: RunState; onResume: () => void }) {
   const total = batchSize(s);
   const done = Math.min(total, Math.max(0, s.sent - sentBefore(s)));
   const left = Math.max(1, Math.round((total - done) * MIN_PER_EMAIL));
@@ -43,7 +45,42 @@ function SendProgress({ s }: { s: RunState }) {
       eta={paused ? undefined : `~${left} min`}
       hint="Paced to protect your sending. You can leave this page."
       label="Emails sent"
+      onResume={s.stopped ? onResume : undefined}
     />
+  );
+}
+
+/** Whole seconds left until `until`, ticking while shown. */
+function useSecondsLeft(until: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, []);
+  return Math.max(0, Math.ceil((until - now) / 1000));
+}
+
+/**
+ * Send's Undo window (designer 2026-12-15): "Sending to 50 hotels in 28s" in the work line's grey and Undo beside it,
+ * like the line's Continue. Nothing has gone out yet; Undo takes it all back, credits too. Read out once, not each second.
+ */
+function PendingSend({ s, onUndo }: { s: RunState; onUndo: () => void }) {
+  const left = useSecondsLeft((s.pending?.at ?? 0) + UNDO_MS);
+  const who = `${n(batchSize(s))} ${target(s)}`;
+  return (
+    <div className="flex min-h-7 items-center gap-2 text-sm text-subtle-foreground tabular-nums">
+      <SendIcon aria-hidden className="size-3.5 shrink-0" />
+      <span aria-hidden className="shimmer motion-reduce:shimmer-none">
+        Sending to {who} in {left}s
+      </span>
+      <span role="status" className="sr-only">
+        Sending to {who} in {UNDO_MS / 1000} seconds. You can undo it.
+      </span>
+      <Button variant="outline" size="xs" onClick={onUndo}>
+        <Undo2Icon data-icon="inline-start" />
+        Undo
+      </Button>
+    </div>
   );
 }
 
@@ -52,7 +89,7 @@ function SendProgress({ s }: { s: RunState }) {
  * far (Stop is the composer's; Continue beside the header once stopped). Paused on an error (the mailbox demo), the
  * header says what broke, in the error tone. Done: the folded line; a click opens the steps under it.
  */
-export function WorkLog({ es, s, onResume }: { es: Work[]; s: RunState; onResume: () => void }) {
+export function WorkLog({ es, s, onResume, onUndo }: { es: Work[]; s: RunState; onResume: () => void; onUndo: () => void }) {
   const shown = es.filter((x) => x.result || workIsLive(x, s));
   const e = shown.at(-1);
   const live = !!e && workIsLive(e, s);
@@ -70,7 +107,8 @@ export function WorkLog({ es, s, onResume }: { es: Work[]; s: RunState; onResume
 
   // Sending takes long for real (paced to protect the sender's reputation): a progress line instead of the steps
   // (designer 2026-12-02), so the user sees how far along it is and that they needn't wait here.
-  if (live && e.key === "send" && !broke) return <SendProgress s={s} />;
+  if (live && e.key === "send" && s.pending) return <PendingSend s={s} onUndo={onUndo} />;
+  if (live && e.key === "send" && !broke) return <SendProgress s={s} onResume={onResume} />;
 
   if (live)
     return (

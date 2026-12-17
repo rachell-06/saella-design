@@ -2,11 +2,15 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CopyIcon, PencilLineIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 import { toast } from "sonner";
 import { splitMentions, mentionTokens } from "@/components/features/agent-chat/prompt-menu";
+import { FileAttachment } from "@/components/features/agent-chat/file-attachment";
+import { ImportDialog } from "@/components/features/import-dialog";
 import { Hint } from "@/components/saella/hint";
 import { SaellaAvatar } from "@/components/saella/saella-avatar";
+import { AttachmentGroup } from "@/components/ui/attachment";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent } from "@/components/ui/message";
@@ -20,6 +24,8 @@ import {
   useMessageScroller,
 } from "@/components/ui/message-scroller";
 import { CHAT_START } from "@/lib/mock/agent-run";
+import { type Contact, contactsHref, getContacts } from "@/lib/mock/contacts";
+import { rememberUpload } from "@/lib/mock/lead-agent";
 import { cn } from "@/lib/utils";
 import { AGENT_MSG, ChoiceRows, PILL, PILL_ITEM, PILL_LIST, PillCue, SUGGEST_RISE, SystemRow, USER_BUBBLE } from "./choice-card";
 import { briefQuestion } from "./brief";
@@ -277,9 +283,17 @@ function FollowUps({ rows, label = "Follow-ups" }: { rows: FollowUp[]; label?: s
 }
 
 
-function altRows(rows: AltRow[], run: AgentRun): FollowUp[] {
+function altRows(rows: AltRow[], run: AgentRun, onUpload: (file?: File) => void): FollowUp[] {
   return rows.map((r, i) =>
-    r.kind === "link" ? { key: `l${i}`, text: r.text, href: r.href } : { key: `j${i}`, text: r.text, onClick: () => run.startJob(r.text), disabled: run.s.job }
+    r.kind === "link"
+      ? { key: `l${i}`, text: r.text, href: r.href }
+      : r.kind === "fill"
+        ? { key: `f${i}`, text: r.text, onClick: () => composeInChat(r.fill) }
+        : r.kind === "upload"
+          ? { key: `u${i}`, text: r.text, onClick: () => onUpload(r.file) }
+        : r.kind === "ask"
+          ? { key: `a${i}`, text: r.text, onClick: () => run.askPageHere({ ...r.page, search: window.location.search }, r.key) }
+          : { key: `j${i}`, text: r.text, onClick: () => run.startJob(r.text), disabled: run.s.job }
   );
 }
 
@@ -391,10 +405,27 @@ function SayBlock({
 /** An out-of-scope or off-topic answer: rich text streaming in (rich-text.tsx), then what Saella can do instead. */
 function OosBlock({ e, run }: { e: Extract<Entry, { t: "oos" }>; run: AgentRun }) {
   const count = useStream(e.text, e.at);
+  const router = useRouter();
+  // A contact list attached in the chat: the app's own Upload contacts dialog, opened with that file.
+  const [upload, setUpload] = useState<{ open: boolean; file?: File; before?: ReadonlySet<Contact> }>({ open: false });
   return (
     <div className={AGENT_MSG}>
       <StreamRich text={e.text} count={count} rich />
-      {count >= e.text.length && <FollowUps label="What Saella can do instead" rows={altRows(e.rows, run)} />}
+      {count >= e.text.length && (
+        <FollowUps
+          label={e.rows.some((r) => r.kind === "link" && r.href === "/settings/sending") ? "What you can do" : "What Saella can do instead"}
+          rows={altRows(e.rows, run, (file) => setUpload({ open: true, file, before: new Set(getContacts()) }))}
+        />
+      )}
+      {e.rows.some((r) => r.kind === "upload") && (
+        <ImportDialog
+          open={upload.open}
+          onOpenChange={(open) => setUpload((u) => ({ ...u, open }))}
+          file={upload.file}
+          onImported={() => rememberUpload(getContacts().filter((c) => !upload.before?.has(c)).map((c) => c.id))}
+          onViewContacts={(tags) => router.push(contactsHref(tags))}
+        />
+      )}
     </div>
   );
 }
@@ -559,16 +590,16 @@ const RISE = "animate-in fade-in slide-in-from-bottom-2 ease-emphasized motion-r
 function StopView({ e, run }: { e: Entry; run: AgentRun }) {
   const { s } = run;
   if (e.t === "pageCard") return <PageCard e={e} />;
-  if (e.t === "plan") return <PlanCard s={s} outcome={e.outcome} edit={e.edit} onApprove={() => run.approvePlan()} />;
-  if (e.t === "review") return <ReviewCard s={s} batch={e.batch} outcome={e.outcome} onSend={() => run.sendBatch()} onEdit={run.editEmail} />;
-  if (e.t === "next") return <NextCard s={s} outcome={e.outcome} onAnswer={(yes) => run.nextBatch(yes)} />;
+  if (e.t === "plan") return <PlanCard s={s} outcome={e.outcome} edit={e.edit} cost={e.cost} onApprove={() => run.approvePlan()} />;
+  if (e.t === "review") return <ReviewCard s={s} batch={e.batch} outcome={e.outcome} onSend={(said) => run.sendBatch(said)} onEdit={run.editEmail} />;
+  if (e.t === "next") return <NextCard s={s} outcome={e.outcome} cost={e.cost} onAnswer={(yes) => run.nextBatch(yes)} />;
   // The Getting started chat's questions (guide-card.tsx).
   if (e.t === "guide") return <GuideCard e={e} />;
   if (e.t === "halt") return <MailboxCard s={s} fixed={e.fixed} onReconnect={run.reconnect} />;
   // A task of another type: the shared Plan and Review (thread-parts.tsx).
   if (e.t === "tplan") return <TaskPlanCard e={e} open={s.task?.phase === "plan"} onStart={run.startTask} />;
   if (e.t === "treview" && s.task)
-    return <TaskReviewCard e={e} d={e.outcome ? (e.snap ?? s.task.draft) : s.task.draft} open={s.task.phase === "review"} onGo={run.goTask} />;
+    return <TaskReviewCard e={e} exec={s.feed.find((x) => x.t === "texec" && x.snap === e.snap) as Extract<Entry, { t: "texec" }> | undefined} d={e.outcome ? (e.snap ?? s.task.draft) : s.task.draft} open={s.task.phase === "review"} onGo={run.goTask} />;
   return null;
 }
 
@@ -595,12 +626,21 @@ function EntryView({
     return (
       <Message align="end" className={cn("group/msg pl-16", fresh && cn(RISE, "duration-300"))}>
         <MessageContent className="relative">
-          <Bubble variant="muted" className={USER_BUBBLE}>
-            <BubbleContent className="text-[15px] leading-[1.6]">
-              <MentionText text={e.text} />
-            </BubbleContent>
-          </Bubble>
-          <UserActions text={e.text} at={e.at} editable={!readOnly} />
+          {e.files && (
+            <AttachmentGroup className="max-w-full justify-end self-end">
+              {e.files.map((f) => (
+                <FileAttachment key={f.name} file={f} className="max-w-80" />
+              ))}
+            </AttachmentGroup>
+          )}
+          {e.text && (
+            <Bubble variant="muted" className={USER_BUBBLE}>
+              <BubbleContent className="text-[15px] leading-[1.6]">
+                <MentionText text={e.text} />
+              </BubbleContent>
+            </Bubble>
+          )}
+          {e.text && <UserActions text={e.text} at={e.at} editable={!readOnly} />}
         </MessageContent>
       </Message>
     );
@@ -621,8 +661,8 @@ function EntryView({
       </Message>
     );
   let body: React.ReactNode = null;
-  if (e.t === "work") body = <WorkLog es={works ?? [e]} s={s} onResume={run.resume} />;
-  if (e.t === "update") body = <UpdateView e={e} s={s} onReview={run.reviewReply} onSendReply={() => run.sendReply()} />;
+  if (e.t === "work") body = <WorkLog es={works ?? [e]} s={s} onResume={run.resume} onUndo={() => run.undoSend()} />;
+  if (e.t === "update") body = <UpdateView e={e} s={s} onReview={run.reviewReply} onEditReply={run.editReply} onSendReply={() => run.sendReply()} />;
   if (DECISIONS.has(e.t)) body = <StopView e={e} run={run} />;
   // A Getting started step on its own is the agent's turn: its card in the agent's bubble.
   if (e.t === "guide" && e.step) body = <div className={AGENT_MSG}>{body}</div>;
@@ -633,7 +673,7 @@ function EntryView({
   if (e.t === "pageCard") body = <PageCard e={e} />;
   if (e.t === "tthink") body = <TaskThink e={e} onResume={run.resume} />;
   if (e.t === "tsteps" && s.task) body = <TaskSteps e={e} d={e.snap ?? s.task.draft} onResume={run.resume} update={run.updateTask} />;
-  if (e.t === "texec") body = <TaskProgress e={e} onRetry={(item) => run.retryTask(e.id, item)} />;
+  if (e.t === "texec") body = <TaskProgress e={e} stopped={!!s.task?.stopped} onRetry={(item) => run.retryTask(e.id, item)} onResume={run.resume} />;
   // What comes right after the agent's words (a send stop's buttons, a page answer's follow-ups) is held back until the
   // words have streamed in (useStream: about 4ms a character).
   const said = s.feed.findLast((x) => x.t === "say" && x.id < e.id);
@@ -674,5 +714,6 @@ function AskOptions({ run }: { run: AgentRun }) {
   if (s.ask !== "brief" || !s.brief) return null;
   // Step 1's one follow-up: who or where (brief.ts).
   const q = briefQuestion(s.brief);
+  if (!q.options.length) return null;
   return <ChoiceRows label={q.label} options={q.options} onPick={(o) => run.answer("brief", o.value, o.title)} />;
 }

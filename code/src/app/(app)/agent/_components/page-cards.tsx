@@ -31,10 +31,12 @@ const INLINE_COLS = 3;
 /** A table's title without its trailing count ("Willing to meet · 6"): the box and the document say the count. */
 const bare = (title: string) => title.replace(/ · [\d,.]+$/, "");
 
+/** "1 row", "12 rows". */
+const counted = (t: AnswerTable) => `${n(t.rows.length)} ${t.rows.length === 1 && !t.noun ? "row" : (t.noun ?? "rows")}`;
 /** "12 companies"; just "12" when the title already names them ("Active campaigns · 4"), so the line fits the dock. */
 const countOf = (t: AnswerTable) => {
   const noun = t.noun ?? "rows";
-  return t.title.toLowerCase().includes(noun) ? n(t.rows.length) : `${n(t.rows.length)} ${noun}`;
+  return t.title.toLowerCase().includes(noun) ? n(t.rows.length) : counted(t);
 };
 
 /** What the box opens: the answer's document, or one built around its long table. */
@@ -42,7 +44,7 @@ function docOf(e: PageCardEntry): AnswerDoc | null {
   if (e.doc) return e.doc;
   const t = e.table;
   if (!t || (t.rows.length <= INLINE_ROWS && t.columns.length <= INLINE_COLS)) return null;
-  return { title: bare(t.title), description: [`${n(t.rows.length)} ${t.noun ?? "rows"}`, t.meta].filter(Boolean).join(" · "), sections: [{ title: "", table: t }] };
+  return { title: bare(t.title), description: [counted(t), t.meta].filter(Boolean).join(" · "), sections: [{ title: "", table: t }] };
 }
 
 function Cell({ c }: { c: AnswerCell }) {

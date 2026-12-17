@@ -131,6 +131,21 @@ export function markNoReply(ids: string[]) {
   toast.success(`${changed.length} marked as no reply needed`, { action: { label: "Undo", onClick: () => put("open") } });
 }
 
+/** Replies whose comment or message was answered, closed or deleted in Social › Inbox since the agent read it: they're
+ *  left out just before they go, never answered twice (2026-12-16). */
+export function recheckInbox(d: InboxDraft, ids: string[]) {
+  const now = socialNow().inbox;
+  const gone = ids.filter((id) => now.find((m) => m.id === id)?.status !== "open");
+  if (!gone.length) return null;
+  const answered = gone.every((id) => now.find((m) => m.id === id)?.status === "replied");
+  const one = gone.length === 1;
+  return {
+    gone,
+    next: { ...d, off: [...d.off, ...gone] },
+    said: `${gone.length} ${one ? "was" : "were"} already ${answered ? "answered" : "handled"} in the Inbox, so I left ${one ? "it" : "them"} out.`,
+  };
+}
+
 /** "2 spam, 4 thank-yous": why the rest get no reply. */
 export function skipLine(d: InboxDraft) {
   const rest = skipped(d);

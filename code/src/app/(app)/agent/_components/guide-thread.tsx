@@ -13,8 +13,9 @@ import type { AgentRun } from "./use-agent-run";
 
 /**
  * The Getting started chat (guide.ts), open in place of the live run on /agent or in the dock, like a past chat: its
- * lines from the setup store, its cards live. Typed words answer the card waiting (yes, checklist, skip; a step's screen
- * opens with this chat in the dock, guide-card useStepRoute); anything else starts as a new task.
+ * lines from the setup store, its cards live. Typed words answer the card waiting (yes, checklist, skip, a website; a
+ * step's screen opens with this chat in the dock, guide-card useStepRoute) and stay here; only a task the agent does
+ * starts a new chat.
  */
 export function GuideThread({ run, column, footerClassName = "pb-3" }: { run: AgentRun; column: string; footerClassName?: string }) {
   const p = useSetupProgress();
@@ -30,8 +31,8 @@ export function GuideThread({ run, column, footerClassName = "pb-3" }: { run: Ag
       footer={
         <ChatComposer
           busy={false}
-          onSend={(t) => {
-            if (!guideText(t, done, route.go)) run.start(t);
+          onSend={(t, files) => {
+            if (files || !guideText(t, done, route.go)) run.start(t, files);
           }}
           onStop={() => {}}
           placeholder={guideAsks(done) ? "Or tell me what you want…" : "Ask anything"}

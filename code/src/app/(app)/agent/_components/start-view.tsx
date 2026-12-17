@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { LinkIcon, type LucideIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
+import type { SentFile } from "@/components/features/agent-chat/data";
 import { SaellaHover } from "@/components/saella/saella-character";
 import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ export function StartView({
   initialText = "",
   onAsk,
 }: {
-  onStart: (text: string) => void;
+  onStart: (text: string, files?: SentFile[]) => void;
   compact?: boolean;
   /** Text handed in by another screen (openAgent({ prompt })): fills the composer, not sent. */
   initialText?: string;
@@ -85,7 +86,13 @@ export function StartView({
       busy={false}
       text={text}
       onTextChange={setText}
-      onSend={(t) => onStart(t)}
+      onSend={(t, files) => {
+        // One of this page's questions typed out (not clicked) gets the same answer as its chip, not the outreach brief.
+        const norm = (x: string) => x.trim().toLowerCase().replace(/[?.!\s]+$/, "");
+        const q = page ? pageQuestions(page).find((x) => norm(x.text) === norm(t)) : undefined;
+        if (page && q && !files) onAsk?.({ ...page, search: window.location.search }, q.key);
+        else onStart(t, files);
+      }}
       onStop={() => {}}
       placeholder={PLACEHOLDER}
       textareaRef={composerRef}
