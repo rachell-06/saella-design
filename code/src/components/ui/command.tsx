@@ -39,8 +39,11 @@ function CommandDialog({
   children,
   className,
   showCloseButton = false,
+  contentProps,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
+  /** Extra props for the dialog's content, e.g. useFocusReturn's. */
+  contentProps?: Pick<React.ComponentProps<typeof DialogContent>, "onOpenAutoFocus" | "onCloseAutoFocus">
   title?: string
   description?: string
   className?: string
@@ -54,6 +57,7 @@ function CommandDialog({
           className
         )}
         showCloseButton={showCloseButton}
+        {...contentProps}
       >
         {/* Inside the content so the hidden title only exists while the palette is open (no stray heading). */}
         <DialogHeader className="sr-only">

@@ -8,6 +8,7 @@ import { AgentDock } from "@/app/(app)/agent/_components/agent-dock";
 import { AgentRunProvider } from "@/app/(app)/agent/_components/agent-run-provider";
 import { AgentResultModal } from "@/app/(app)/agent/_components/result-modal";
 import { FloatingLauncher } from "@/components/layout/floating-launcher";
+import { VideoJobs } from "@/components/features/video-jobs";
 import {
   AppSidebar,
   type AppSidebarUser,
@@ -18,6 +19,7 @@ import { SearchCommand } from "@/components/layout/search-command";
 import { TopbarCredits } from "@/components/layout/sidebar-credits";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
+import { requestLeave } from "@/lib/leave-guard";
 import { cn } from "@/lib/utils";
 import {
   ResizablePanel,
@@ -63,6 +65,7 @@ export function AppShell({
   // × on the page beside the dock (designer 2026-11-28): the page was opened from the agent, so closing it goes back to
   // the agent, centred on /agent (the dock's Expand does the same).
   const backToAgent = () => {
+    if (!requestLeave("/agent")) return;
     closeAgentDock();
     router.push("/agent");
   };
@@ -153,7 +156,9 @@ export function AppShell({
               <div className="flex min-h-0 flex-1">
               {/* Hidden, not unmounted, while the dock is expanded over it: the page keeps its scroll and state. */}
               <div className={cn("relative flex min-h-0 min-w-0 flex-1", dockExpanded && "hidden")}>
-              <div id="page-content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none">
+              {/* relative: sr-only text (absolute) in a scrolled list stays inside this box; without it, it stretches the app
+                  frame and the page gets a second scrollbar. */}
+              <div id="page-content" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none">
                 {/* Full width up to 1536px (DESIGN.md). Beside the dock the page keeps room on the right for its ×. */}
                 {/* /agent is an app surface, not a document: it fills the width on wide screens (designer 2026-11-28), its task
                     list against the sidebar and the chat taking the rest; other pages keep the 1536px column. */}
@@ -213,6 +218,8 @@ export function AppShell({
       </SidebarProvider>
       {/* What the agent made, opened in full over the whole app (from /agent or the dock). */}
       <AgentResultModal />
+      {/* Clips or a video finished while the seller is elsewhere (Create › Videos). */}
+      <VideoJobs />
       </TopbarCrumbsProvider>
     </AgentRunProvider>
   );

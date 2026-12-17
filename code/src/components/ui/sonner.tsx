@@ -11,8 +11,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
-      // Top centre (like the shadcn Sonner demo): bottom-right sat under the "Ask the agent" pill.
+      // Top centre (like the shadcn Sonner demo): bottom-right sat under the "Ask the agent" pill. Just below the top bar
+      // (3rem), not over the search (critique 2026-12-15).
       position="top-center"
+      offset={{ top: 56 }}
       icons={{
         success: (
           <CircleCheckIcon className="size-4 text-success" />

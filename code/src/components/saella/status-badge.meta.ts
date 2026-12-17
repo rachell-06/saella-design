@@ -14,6 +14,8 @@ export const statusBadgeMeta: ComponentMeta = {
       "One recipient of a batch (report › Recipients, a badge on every row, designer 2026-11-18). Queued/Delivered neutral; held by an auto-pause: recipient-queued with label='Waiting'.",
     "post-sending":
       "Social post or page whose time has come but isn't out yet (Posts › post sheet, designer 2026-12-09): warning tone, the hue of its yellow ↑ page mark. Its other words reuse scheduled / sent / failed / draft.",
+    "video-draft | video-making | video-review-clips | video-review | video-ready | video-published | video-scheduled | video-failed":
+      "Create › Videos (list and video header): the two review gates are warning (the seller has to act), Making is the running orange, Ready and Published success, Scheduled (to YouTube) info. Clips still being made show video-making with label='Making clips'.",
     label: "Overrides the word only; the colour still follows status.",
   },
   relationships: {

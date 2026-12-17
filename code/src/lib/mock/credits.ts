@@ -20,10 +20,12 @@ export type CreditEntry = {
   amount: number;
   /** What was paid, for purchases (e.g. "$90.00"). */
   price?: string;
+  /** A refund: the kind it gives back ("unlock" for an undone send); an agent prompt when not said. */
+  of?: string;
 };
 
 /** A ledger row as Billing › Usage lists it (live app api/credits/usage). */
-export type UsageKind = "agent" | "unlock" | "export" | "plan" | "topup" | "refund" | "welcome" | "other";
+export type UsageKind = "agent" | "unlock" | "export" | "video" | "plan" | "topup" | "refund" | "welcome" | "other";
 export type UsageRow = {
   at: string;
   what: string;
@@ -42,6 +44,7 @@ export const KIND_LABEL: Record<UsageKind, string> = {
   agent: "Agent actions",
   unlock: "Unlocks",
   export: "Exports",
+  video: "Videos",
   plan: "Monthly credits",
   topup: "Top-ups",
   refund: "Refunds",
@@ -120,22 +123,22 @@ export function useCreditStanding() {
 }
 
 let seq = 0;
-function record(kind: string, label: string, amount: number, price?: string) {
-  const entry: CreditEntry = { id: `session-${++seq}`, at: new Date().toISOString(), kind, label, amount, price };
+function record(kind: string, label: string, amount: number, price?: string, of?: string) {
+  const entry: CreditEntry = { id: `session-${++seq}`, at: new Date().toISOString(), kind, label, amount, price, of };
   return [entry, ...state.ledger];
 }
 
 /** Add credits (a pack bought, a plan upgrade, or `kind: "refund"` for a charge given back). */
 export function addCredits(
   amount: number,
-  entry: { kind: string; label: string; price?: string } = { kind: "topup", label: "Credits added" }
+  entry: { kind: string; label: string; price?: string; of?: string } = { kind: "topup", label: "Credits added" }
 ) {
   // Bought and granted credits join this cycle's total, so the share left never passes 100%. A refund only gives back
   // what was spent from it, so the total stays.
   state = {
     balance: state.balance + amount,
     cycleTotal: entry.kind === "refund" ? state.cycleTotal : state.cycleTotal + amount,
-    ledger: record(entry.kind, entry.label, amount, entry.price),
+    ledger: record(entry.kind, entry.label, amount, entry.price, entry.of),
   };
   emit();
 }
@@ -162,9 +165,10 @@ export function useCycleSpend(who?: string) {
   const session = useCreditLedger();
   const since = new Date(`${cycleStart()}T00:00:00Z`).getTime();
   const rows = [
-    ...session.map((e) => ({ kind: e.kind, credits: e.amount, who: SIGNED_IN_NAME, at: Infinity })),
+    ...session.map((e) => ({ kind: e.kind, of: e.of, credits: e.amount, who: SIGNED_IN_NAME, at: Infinity })),
     ...CREDIT_HISTORY.filter((r) => r.status !== "Failed").map((r) => ({
       kind: r.kind as string,
+      of: undefined as string | undefined,
       credits: r.credits ?? 0,
       who: r.who,
       at: new Date(r.at).getTime(),
@@ -173,7 +177,7 @@ export function useCycleSpend(who?: string) {
   const byKind = new Map<UsageKind, number>();
   for (const r of rows) {
     const kind: UsageKind | null =
-      r.kind === "refund" ? "agent" : r.credits < 0 ? (r.kind in KIND_LABEL ? (r.kind as UsageKind) : "other") : null;
+      r.kind === "refund" ? (r.of && r.of in KIND_LABEL ? (r.of as UsageKind) : "agent") : r.credits < 0 ? (r.kind in KIND_LABEL ? (r.kind as UsageKind) : "other") : null;
     if (kind) byKind.set(kind, (byKind.get(kind) ?? 0) - r.credits);
   }
   return [...byKind.entries()]

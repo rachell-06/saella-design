@@ -19,6 +19,7 @@ export function TagInput({
   id,
   value,
   onChange,
+  onDraft,
   suggestions = [],
   placeholder = "Add tags",
   invalid,
@@ -31,6 +32,8 @@ export function TagInput({
   id?: string;
   value: string[];
   onChange: (tags: string[]) => void;
+  /** The text typed but not added yet, for a button that counts it as a tag. */
+  onDraft?: (text: string) => void;
   /** Existing tags offered in the dropdown. */
   suggestions?: string[];
   placeholder?: string;
@@ -39,7 +42,11 @@ export function TagInput({
   className?: string;
 }) {
   const listId = useId();
-  const [draft, setDraft] = useState("");
+  const [draft, setText] = useState("");
+  const setDraft = (text: string) => {
+    setText(text);
+    onDraft?.(text);
+  };
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const has = (t: string) => value.some((v) => v.toLowerCase() === t.toLowerCase());

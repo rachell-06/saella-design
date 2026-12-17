@@ -1,5 +1,8 @@
 "use client";
 
+// Kept for later, not mounted (designer 2026-12-15): AgentPanel here (AgentLauncher, the bubble, IS in use) and what only it draws (the "Costs N credits"
+// ApprovalCard, the split send and test send in agent-chat/) can't be reached in the app now. Kept so the old floating
+// chat can come back; delete together if it won't.
 import { SCROLL_POPOVER_LIST } from "@/lib/scroll";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { CheckIcon, HistoryIcon, Maximize2Icon, Minimize2Icon, SquarePenIcon, XIcon } from "lucide-react";

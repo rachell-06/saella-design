@@ -83,6 +83,8 @@
   }
   html {
     @apply font-sans;
+    /* Pages that scroll and pages that don't keep the same width: no 7px jump between Settings pages. */
+    scrollbar-gutter: stable;
   }
 }
 

@@ -11,7 +11,6 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandSeparator,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -31,6 +30,8 @@ export function MultiSelect({
   placeholder,
   searchPlaceholder = "Search",
   className,
+  "aria-invalid": invalid,
+  "aria-describedby": describedBy,
 }: {
   id?: string;
   options: string[];
@@ -41,6 +42,9 @@ export function MultiSelect({
   /** Placeholder of the search box, e.g. "Search countries". */
   searchPlaceholder?: string;
   className?: string;
+  /** The field has an error, and the id of its message. */
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
 }) {
   // As many picks as fit, then "+N" for the rest (designer 2026-11-14; was first pick + count only, leaving the bar
   // half empty). Measured from hidden copies of each pick; the first one always shows and truncates if it must.
@@ -99,6 +103,8 @@ export function MultiSelect({
           id={id}
           variant="outline"
           role="combobox"
+          aria-invalid={invalid}
+          aria-describedby={describedBy}
           className={cn("w-full justify-between font-normal focus-visible:ring-0", value.length === 0 && "text-subtle-foreground", className)}
         >
           <span ref={boxRef} className="relative flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
@@ -143,18 +149,27 @@ export function MultiSelect({
                 );
               })}
             </CommandGroup>
-            {value.length > 0 && (
-              <>
-                <CommandSeparator />
-                <CommandGroup>
-                  <CommandItem value="__clear" onSelect={() => onChange([])} className={OPTION_ROW}>
-                    Clear
-                  </CommandItem>
-                </CommandGroup>
-              </>
-            )}
           </CommandList>
         </Command>
+        {/* Below the list, not in it: Clear shows from the first pick, wherever the list is scrolled (designer
+            2026-12-16). The same foot as tree-select.tsx. */}
+        {value.length > 0 && (
+          <div className="flex items-center justify-between border-t px-3 py-2">
+            <span className="text-sm text-muted-foreground tabular-nums">{value.length} selected</span>
+            <Button
+              variant="link"
+              size="sm"
+              onClick={(e) => {
+                // The button goes with the last pick: back to the search box, or the list.
+                const box = e.currentTarget.closest("[data-slot=popover-content]");
+                onChange([]);
+                (box?.querySelector<HTMLElement>("input") ?? box?.querySelector<HTMLElement>("[cmdk-root]"))?.focus();
+              }}
+            >
+              Clear
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );

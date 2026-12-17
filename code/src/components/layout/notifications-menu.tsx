@@ -3,9 +3,9 @@
 import { SCROLL_POPOVER_LIST } from "@/lib/scroll";
 import { WORKSPACE_TZ } from "@/lib/time";
 import { NOW as MOCK_NOW } from "@/lib/mock/constants";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { BellIcon, Building2Icon, CoinsIcon, GlobeIcon, MailIcon, MessageSquareWarningIcon, Share2Icon, UserPlusIcon } from "lucide-react";
+import { BellIcon, Building2Icon, CoinsIcon, GlobeIcon, MailIcon, MessageSquareWarningIcon, PlugIcon, Share2Icon, UserPlusIcon } from "lucide-react";
 import { reconnectLogin } from "@/app/(app)/social/_components/reconnect";
 import { useSocial } from "@/lib/mock/social-store";
 import { type AppNotification, notifications as seed } from "@/lib/mock/workspace";
@@ -50,6 +50,7 @@ function ago(iso: string) {
 export function NotificationsMenu({ items: initial = seed }: { items?: AppNotification[] }) {
   const [seeded, setItems] = useState(() => [...initial].sort((a, b) => b.at.localeCompare(a.at)));
   const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
   // A Facebook Page whose comments and messages stopped coming in (real-time updates off, AC-SOC-C-09): one
   // notification per Page, with Connect right here (designer 2026-12-10, was a banner on Inbox). Only the case the user
   // can fix (a permission left out); a fault on Saella's side is not shown. Sent to workspace admins only (backend):
@@ -62,7 +63,7 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
       id: `rt-${a.id}`,
       kind: "social",
       title: `Comments from ${a.name} may be missing`,
-      body: "Connect Facebook again and allow every permission.",
+      body: "Connect again and allow all permissions.",
       at: new Date(NOW - 20 * 60000).toISOString(),
       read: readSocial.includes(`rt-${a.id}`),
       action: { label: "Connect", onSelect: () => reconnectLogin(a) },
@@ -84,6 +85,8 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
   const markAll = () => {
     setReadSocial(social.map((n) => n.id));
     setItems((list) => list.map((n) => ({ ...n, read: true })));
+    // The button turns off with nothing left to read: keep the focus in the panel.
+    panel.current?.focus();
   };
 
   return (
@@ -104,6 +107,7 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        ref={panel}
         align="end"
         className="flex w-96 flex-col gap-0 p-0"
         // Focus the panel, not Mark all read: no focus ring on a button nobody picked.
@@ -167,23 +171,27 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className={cn("text-sm text-foreground", !n.read && "font-semibold")}>{n.title}</span>
                           <span className="line-clamp-2 text-sm text-muted-foreground">{n.body}</span>
-                          {n.action && (
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              className="mt-1 self-start"
-                              onClick={() => {
-                                n.action!.onSelect();
-                                markRead(n.id);
-                                setOpen(false);
-                              }}
-                            >
-                              {n.action.label}
-                            </Button>
-                          )}
                           {/* 12px metadata is muted-foreground at the faintest (DESIGN §5). */}
                           <span className="text-xs text-muted-foreground tabular-nums">{ago(n.at)}</span>
                         </span>
+                        {n.action && (
+                          // The fix stands out from the text around it (designer 2026-12-15, was outline): brand tint
+                          // like other "needs you" states, not solid orange (that stays the page's one main action).
+                          // Beside the text, centred on the icon (designer 2026-12-15, was under the text).
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            className="mt-1.5 shrink-0 border-brand/25 bg-primary-subtle font-medium text-primary-soft-foreground hover:bg-[color-mix(in_oklch,var(--primary-subtle),var(--brand)_12%)] hover:text-primary-soft-foreground"
+                            onClick={() => {
+                              n.action!.onSelect();
+                              markRead(n.id);
+                              setOpen(false);
+                            }}
+                          >
+                            {n.kind === "social" && <PlugIcon data-icon="inline-start" />}
+                            {n.action.label}
+                          </Button>
+                        )}
                         {/* Unread is a dot plus weight and the sr-only word, never colour alone. */}
                         {!n.read && <span className="mt-3.5 size-2.5 shrink-0 rounded-full bg-brand" aria-hidden />}
                         {!n.read && <span className="sr-only">Unread</span>}

@@ -10,7 +10,7 @@ export const approvalCardMeta: ComponentMeta = {
     "state=running": "Approve shows a spinner + 'Working'; everything disabled.",
     "state=approved | declined": "One line: tick + result ('Campaign created as a draft · 1 credit used') or 'You said no. Nothing was changed.'",
     "confirmLabel=": "Live send: a tick naming the exact recipient count; Approve and Always allow stay disabled until ticked (AC-AG-G-06).",
-    "cost=": "Billable step: 'Costs 1 credit ($0.09)' beside the buttons before it runs (PATTERNS.md §9.18). Omit for a free step.",
+    "cost=": "Billable step: 'Costs 1 credit' beside the buttons before it runs (PATTERNS.md §9.18). Omit for a free step.",
     "note=": "One consequence line, e.g. 'Nothing is sent until you approve.'",
   },
   relationships: {

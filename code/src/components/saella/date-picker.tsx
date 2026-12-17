@@ -38,6 +38,7 @@ export function DatePicker({
   invalid,
   className,
   "aria-label": ariaLabel,
+  "aria-describedby": describedBy,
 }: {
   id?: string;
   value?: string;
@@ -49,6 +50,8 @@ export function DatePicker({
   invalid?: boolean;
   className?: string;
   "aria-label"?: string;
+  /** The id of its error line. */
+  "aria-describedby"?: string;
 }) {
   const disabled = bounds(min, max);
   const [open, setOpen] = useState(false);
@@ -60,6 +63,7 @@ export function DatePicker({
           variant="outline"
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           className={cn("justify-start font-normal focus-visible:ring-0", !value && "text-subtle-foreground", className)}
         >
           <CalendarIcon data-icon="inline-start" />
@@ -192,8 +196,13 @@ export function DateRangePicker({
   );
 }
 
-// Every half hour, 00:00–23:30.
+// Every half hour, 00:00–23:30, read as 12:00 AM – 11:30 PM (designer 2026-12-16, as every time in the app).
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+
+const clock = (t: string) => {
+  const [h, m] = t.split(":");
+  return `${+h % 12 || 12}:${m} ${+h < 12 ? "AM" : "PM"}`;
+};
 
 export function TimePicker({
   id,
@@ -201,18 +210,21 @@ export function TimePicker({
   onChange,
   invalid,
   className,
+  "aria-describedby": describedBy,
 }: {
   id?: string;
   value?: string;
   onChange: (value: string) => void;
   invalid?: boolean;
   className?: string;
+  /** The id of its error line. */
+  "aria-describedby"?: string;
 }) {
   // A value off the half-hour grid (e.g. from the URL) stays selectable.
   const options = value && !TIMES.includes(value) ? [...TIMES, value].sort() : TIMES;
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger id={id} aria-invalid={invalid || undefined} className={cn("w-full", className)}>
+      <SelectTrigger id={id} aria-invalid={invalid || undefined} aria-describedby={describedBy} className={cn("w-full", className)}>
         <ClockIcon data-icon="inline-start" className="text-muted-foreground" />
         <SelectValue placeholder="Pick a time" />
       </SelectTrigger>
@@ -220,7 +232,7 @@ export function TimePicker({
         <SelectGroup>
           {options.map((t) => (
             <SelectItem key={t} value={t}>
-              {t}
+              {clock(t)}
             </SelectItem>
           ))}
         </SelectGroup>

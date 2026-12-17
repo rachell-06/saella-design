@@ -9,6 +9,7 @@ import {
   Building2Icon,
   ChartLineIcon,
   ChevronsUpDownIcon,
+  ClapperboardIcon,
   CreditCardIcon,
   GlobeIcon,
   InboxIcon,
@@ -127,6 +128,11 @@ const groups: { label?: string; items: NavItem[] }[] = [
       { href: "/social/accounts", label: "Accounts", icon: AtSignIcon, keywords: ["Social accounts", "Connections", "Posting slots"] },
     ],
   },
+  {
+    // AI clips for social posts (designer 2026-12-14): its own group, more kinds of content may join it later.
+    label: "Create",
+    items: [{ href: "/create/videos", label: "Videos", icon: ClapperboardIcon, keywords: ["Video", "AI video", "Clips", "Reels", "TikTok"] }],
+  },
 ];
 export const navGroups = SOCIAL_IN_MENU ? groups : groups.filter((g) => g.label !== "Social Media");
 // The agent's own page: one prompt runs the whole outreach job (decisions.md). It sits above the nav as its own
@@ -243,7 +249,7 @@ function AgentButton({ current }: { current: string }) {
               <Hint label={status}>
                 <span tabIndex={0} className="flex items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   {needs > 0 ? (
-                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-medium text-primary-foreground tabular-nums">
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">
                       {needs}
                     </span>
                   ) : (
@@ -319,7 +325,14 @@ export function AppSidebar({
 }: React.ComponentProps<typeof Sidebar> & {
   user: AppSidebarUser;
 }) {
-  const { setOpen, toggleSidebar } = useSidebar();
+  const { setOpen } = useSidebar();
+  // Open and Close swap places: the focus goes from the one that hides to the one that shows.
+  const swap = (open: boolean) => {
+    setOpen(open);
+    window.setTimeout(() =>
+      document.querySelector<HTMLElement>(`[data-sidebar] button[aria-label="${open ? "Close" : "Open"} sidebar"]`)?.focus()
+    );
+  };
   return (
     <Sidebar {...props}>
       {/* Header (designer 2026-12-02: back to the open/close button, sidebar open by default). Expanded: the logo home
@@ -338,7 +351,7 @@ export function AppSidebar({
             </SidebarMenuButton>
           </SidebarMenuItem>
           <Hint label="Close sidebar">
-            <Button variant="ghost" size="icon-sm" aria-label="Close sidebar" onClick={toggleSidebar} className="text-muted-foreground">
+            <Button variant="ghost" size="icon-sm" aria-label="Close sidebar" onClick={() => swap(false)} className="text-muted-foreground">
               <PanelLeftCloseIcon />
             </Button>
           </Hint>
@@ -349,7 +362,7 @@ export function AppSidebar({
               size="lg"
               tooltip="Open sidebar"
               aria-label="Open sidebar"
-              onClick={() => setOpen(true)}
+              onClick={() => swap(true)}
               className="group/logo justify-center"
             >
               <Image
