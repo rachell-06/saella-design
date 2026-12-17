@@ -29,6 +29,7 @@ import { ExportDialog } from "./export-dialog";
 import { type UnlockAsk, UnlockDialog } from "@/components/features/unlock-dialog";
 import { quoteUnlock, unlockCompanies, useUnlocks } from "@/lib/mock/unlocks";
 import { readCreditBalance } from "@/lib/mock/credits";
+import { requestLeave } from "@/lib/leave-guard";
 import {
   DEFAULT_FILTERS,
   DEFAULT_STATUS,
@@ -126,17 +127,26 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
   const searchAnchor = useRef<HTMLDivElement>(null);
 
   const search: Search = { query, filters };
-  const matches = useMemo(() => filterCompanies({ query, filters }), [filters, query]);
+  // The agent's send can add the companies it unlocked (run-records.ts): read again when the unlocks change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const matches = useMemo(() => filterCompanies({ query, filters }), [filters, query, unlocked]);
   const unlockedMatches = useMemo(() => matches.filter((c) => unlocked.has(c.id)), [matches, unlocked]);
-  // Find companies lists what is still locked: an unlocked company moves to the Unlocked tab.
-  const lockedMatches = useMemo(() => matches.filter((c) => !unlocked.has(c.id)), [matches, unlocked]);
+  const searchKey = JSON.stringify([query, filters]);
+  // Find companies lists what is still locked: an unlocked company moves to the Unlocked tab. One unlocked from its own
+  // row (or its sheet) stays in place, shown as unlocked, until the next search, filter or bulk unlock: the row below
+  // never slides its lock under the cursor.
+  const [kept, setKept] = useState<{ key: string; ids: ReadonlySet<string> }>({ key: "", ids: NO_UNLOCKS });
+  const stay = kept.key === searchKey ? kept.ids : NO_UNLOCKS;
+  const lockedNow = useMemo(() => matches.filter((c) => !unlocked.has(c.id) || stay.has(c.id)), [matches, unlocked, stay]);
+  // The same rows keep the same array, so an unlock in place doesn't send the table back to page 1 or drop the selection.
+  const [lockedMatches, setLockedMatches] = useState(lockedNow);
+  if (lockedMatches !== lockedNow && !sameRows(lockedMatches, lockedNow)) setLockedMatches(lockedNow);
   const results = view === "unlocked" ? unlockedMatches : lockedMatches;
   const offerFilters = offer?.mapped ? toFilters(offer.filters) : null;
   // The result count before anything changes (Apollo previews matches): what this tab would list.
   const offerCount = offerFilters
     ? filterCompanies({ query: "", filters: offerFilters }).filter((c) => !unlocked.has(c.id)).length
     : 0;
-  const searchKey = JSON.stringify([query, filters]);
   // The last unlock on this search: when it empties the list, the empty state says where they went.
   const [justUnlocked, setJustUnlocked] = useState<{ count: number; key: string } | null>(null);
 
@@ -190,14 +200,16 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
     if (q.cost === 0) return;
     const run = () => {
       const now = readCreditBalance();
+      setKept({ key: searchKey, ids: confirm ? NO_UNLOCKS : new Set([...stay, ...targets.map((c) => c.id)]) });
+      if (!confirm) setSelection((s) => Object.fromEntries(Object.entries(s).filter(([id]) => id !== targets[0].id)));
       if (!unlockCompanies(targets, now)) return setAsk({ kind: "short", cost: q.cost, balance: now, then: details });
       const left = now - q.cost;
       setJustUnlocked({ count: q.fresh.length, key: searchKey });
       toast.success(
         q.fresh.length === 1 ? `${q.fresh[0].name} unlocked` : `${q.fresh.length.toLocaleString("en-US")} companies unlocked`,
         {
-          description: `Moved to Unlocked · ${left.toLocaleString("en-US")} credits left`,
-          action: { label: "View unlocked", onClick: () => router.push("/companies/unlocked") },
+          description: `${confirm ? "Moved" : "Added"} to Unlocked · ${left.toLocaleString("en-US")} credits left`,
+          action: { label: "View unlocked", onClick: () => requestLeave("/companies/unlocked") && router.push("/companies/unlocked") },
         }
       );
     };
@@ -212,6 +224,7 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
     unlocked,
     onOpen: setOpen,
     onUnlock: (c) => unlock([c], false),
+    markUnlocked: view === "all",
     selectable: true,
   });
 
@@ -226,8 +239,9 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
   return (
     // Full height (Studio Admin products): 100svh minus header 3rem, page padding 2 × 1.5rem, and 2.5rem so the
     // paging footer ends above the floating "Ask the agent" button. -mb-8 takes back the 2rem the page's bottom
-    // padding (pb-24, for that button) adds below, so only the table scrolls, not the page.
-    <div className="-mb-8 flex h-[calc(100svh-8rem)] min-h-[560px] flex-col gap-4 md:gap-6">
+    // padding (pb-24, for that button) adds below, so only the table scrolls, not the page. The floor is in rem: with a
+    // larger browser font size the rows stay visible and the page scrolls.
+    <div className="-mb-8 flex h-[calc(100svh-8rem)] min-h-[35rem] flex-col gap-4 md:gap-6">
       {/* No page action (export is being removed, PRD Master "api/export"; live app COMPANIES_EXPORT_ENABLED =
           false). The agent menu covers all of Leads, so it sits at the end of the tab row. */}
       {/* Leads' own actions on every tab (designer 2026-12-01), so the header reads the same on all three: they open
@@ -244,7 +258,8 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
                 Add contact
               </Link>
             </Button>
-            <Button size="sm" asChild>
+            {/* While rows are selected the selection bar's action is the page's one solid button (PATTERNS 9.1). */}
+            <Button size="sm" variant={selected.length > 0 ? "outline" : "default"} asChild>
               <Link href="/contacts?open=upload">
                 <UploadIcon data-icon="inline-start" />
                 Upload contacts
@@ -264,10 +279,10 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
       {/* One card per Leads tab, built like Leads › Contacts. Search matches name, representative, tax code and email
           (PRD Master v1.5.0; AC-CON-B-01). */}
       <Card className="min-h-0 flex-1 gap-0 pb-0">
-        <CardHeader className="border-b has-data-[slot=card-action]:grid-cols-1 md:has-data-[slot=card-action]:grid-cols-[1fr_auto]">
+        <CardHeader className="border-b has-data-[slot=card-action]:grid-cols-1 md:has-data-[slot=card-action]:grid-cols-[auto_minmax(0,1fr)]">
           {/* No count here: the table's footer says it ("1 – 20 of N companies"). */}
           <CardTitle className="text-xl leading-none">{view === "unlocked" ? "Unlocked companies" : "Companies"}</CardTitle>
-          <CardAction className="col-start-1 row-start-auto flex w-full flex-wrap justify-start gap-2 justify-self-stretch md:col-start-2 md:row-span-2 md:row-start-1 md:w-auto md:flex-nowrap md:justify-end md:justify-self-end">
+          <CardAction className="col-start-1 row-start-auto flex w-full flex-wrap justify-start gap-2 justify-self-stretch md:col-start-2 md:row-span-2 md:row-start-1 md:w-auto md:max-w-full md:flex-nowrap md:justify-end md:justify-self-end">
             <Popover open={offer !== null} onOpenChange={(o) => !o && setDismissedFor(query)}>
               <PopoverAnchor asChild>
                 <InputGroup ref={searchAnchor} className={view === "all" ? "h-7 w-full md:w-80" : "h-7 w-full md:w-64"}>
@@ -401,8 +416,9 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
                           Nothing else here is left to unlock.
                         </EmptyDescription>
                       </EmptyHeader>
+                      {/* Outline: "Upload contacts" in the header is the page's solid button (DESIGN §2). */}
                       <EmptyContent className="flex-row justify-center">
-                        <Button size="sm" asChild>
+                        <Button variant="outline" size="sm" asChild>
                           <Link href="/companies/unlocked">View unlocked</Link>
                         </Button>
                         <Button variant="outline" size="sm" onClick={clearAll}>
@@ -422,7 +438,7 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
                         </EmptyDescription>
                       </EmptyHeader>
                       <EmptyContent className="flex-row justify-center">
-                        <Button size="sm" asChild>
+                        <Button variant="outline" size="sm" asChild>
                           <Link href="/companies/unlocked">View unlocked</Link>
                         </Button>
                         <Button variant="outline" size="sm" onClick={clearAll}>
@@ -500,7 +516,11 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
         onOpenChange={(o) => !o && setOpen(null)}
         onUnlock={(c) => unlock([c], false)}
       />
-      <UnlockDialog ask={ask} onOpenChange={(o) => !o && setAsk(null)} />
+      <UnlockDialog
+        ask={ask}
+        onOpenChange={(o) => !o && setAsk(null)}
+        focusFallback={() => document.querySelector<HTMLElement>("#page-content input[type=search]")}
+      />
       <ExportDialog
         rows={exporting?.rows ?? null}
         selection={exporting?.selection ?? false}
@@ -510,6 +530,8 @@ function CompaniesView({ view }: { view: "all" | "unlocked" }) {
     </div>
   );
 }
+
+const sameRows = (a: Company[], b: Company[]) => a.length === b.length && a.every((c, i) => c === b[i]);
 
 type AgentChange = { before: Search; marks: Record<string, string>; notes: string[] };
 

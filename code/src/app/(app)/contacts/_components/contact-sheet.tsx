@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { type ActivityEvent, type ActivityKind, contactActivity, formatEventTime, groupByMonth, summarize } from "./contact-activity";
 import { type Contact, fmt, formatDate, useContactsStore } from "@/lib/mock/contacts";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { invalidReason } from "./contact-book";
 import { InvalidBadge } from "./email-safety";
 
@@ -61,6 +62,7 @@ export function ContactSheet({
 }) {
   const c = contact;
   const { contacts: book } = useContactsStore();
+  const focus = useFocusReturn();
   const events = useMemo(
     () => (c && !activityState ? contactActivity(c, book) : []),
     [c, activityState, book]
@@ -69,7 +71,7 @@ export function ContactSheet({
 
   return (
     <Sheet open={c !== null} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
+      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md" {...focus}>
         {c && (
           <>
             <SheetHeader className="border-b pr-12">

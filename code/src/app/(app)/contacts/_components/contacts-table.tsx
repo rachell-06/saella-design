@@ -82,7 +82,7 @@ const cellClass = (id: string, head = false) =>
   );
 
 // Same build as Find companies' table (companies-table.tsx; the Leads tables must match): fills the card and
-// scrolls under a sticky header, a footer "1 – 50 of N contacts" with up to 5 page buttons (no Rows per page).
+// scrolls under a sticky header, a footer "1 – 50 of N contacts" and TablePager (Rows per page, first / previous / next / last).
 export function ContactsTableView<TData extends RowData>({
   table,
   label,

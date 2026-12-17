@@ -57,6 +57,7 @@ import { LeadsAgentButton } from "@/components/features/leads-agent-button";
 import { slowDelay, slowModeOf } from "@/lib/mock/delay";
 import { ImportDialog } from "@/components/features/import-dialog";
 import { type BookContact, addContact, deleteContact, editContact, invalidReason, isInvalid, useContactBook } from "./contact-book";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { ContactDialog } from "./contact-dialog";
 import { type ActivityState, ContactSheet } from "./contact-sheet";
 import { CONTACT_SKELETON_ROWS, contactSkeletonCell } from "./contacts-skeleton";
@@ -132,6 +133,8 @@ export function ContactsScreen() {
     return () => window.clearTimeout(t);
   }, [openAsk, router]);
   const [toDelete, setToDelete] = useState<BookContact | null>(null);
+  // The deleted row's menu is gone.
+  const deleteFocus = useFocusReturn(() => document.querySelector<HTMLElement>("#page-content input[type=search]"));
   const [viewingId, setViewingId] = useState<string | null>(params.get("contact"));
   const activityState = (["loading", "empty", "error"] as const).find((s) => s === params.get("activity")) as ActivityState | undefined;
 
@@ -337,7 +340,7 @@ export function ContactsScreen() {
 
   return (
     // Full height like Find companies (companies-screen.tsx); only the table scrolls.
-    <div className="-mb-8 flex h-[calc(100svh-8rem)] min-h-[560px] flex-col gap-4 md:gap-6">
+    <div className="-mb-8 flex h-[calc(100svh-8rem)] min-h-[35rem] flex-col gap-4 md:gap-6">
       {/* An empty book shows the main actions in its empty state instead, so the page keeps one solid button. */}
       <PageHeader
         title={LEADS_TITLE}
@@ -487,7 +490,10 @@ export function ContactsScreen() {
             .map((c) => c.id);
           rememberUpload(ids);
         }}
-        onViewContacts={(t) => applyFilters({ ...NO_CONTACT_FILTERS, tags: t })}
+        onViewContacts={(t) => {
+          setQuery("");
+          applyFilters({ ...NO_CONTACT_FILTERS, tags: t });
+        }}
       />
       <ContactSheet
         contact={viewing}
@@ -524,7 +530,7 @@ export function ContactsScreen() {
         }}
       />
       <AlertDialog open={toDelete !== null} onOpenChange={(o) => !o && setToDelete(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent {...deleteFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {toDelete?.email}?</AlertDialogTitle>
             <AlertDialogDescription>

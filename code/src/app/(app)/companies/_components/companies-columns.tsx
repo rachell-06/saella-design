@@ -1,7 +1,7 @@
 "use client";
 
 import { SCROLL_POPOVER_LIST } from "@/lib/scroll";
-import { LockIcon } from "lucide-react";
+import { LockIcon, LockOpenIcon } from "lucide-react";
 import { type DataTableColumn } from "@/components/saella/data-table";
 import { Hint } from "@/components/saella/hint";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +44,7 @@ export function createCompaniesColumns({
   unlocked,
   onOpen,
   onUnlock,
+  markUnlocked = false,
   selectable,
 }: {
   /** Companies the workspace has unlocked: their contact shows in full. */
@@ -51,6 +52,8 @@ export function createCompaniesColumns({
   onOpen: (c: Company) => void;
   /** Unlocks this one company (1 credit). */
   onUnlock: (c: Company) => void;
+  /** An open lock on unlocked rows (Find companies, where a row just unlocked stays in the list). */
+  markUnlocked?: boolean;
   /** Checkbox column (Unlock on Find companies, Export on Unlocked). */
   selectable: boolean;
 }): DataTableColumn<Company>[] {
@@ -166,6 +169,7 @@ export function createCompaniesColumns({
             isUnlocked={unlocked.has(c.id)}
             name={c.name}
             onUnlock={() => onUnlock(c)}
+            markUnlocked={markUnlocked}
             email
           />
         ),
@@ -199,6 +203,7 @@ function ContactCell({
   isUnlocked,
   name,
   onUnlock,
+  markUnlocked,
   email,
 }: {
   value: string;
@@ -207,6 +212,8 @@ function ContactCell({
   name: string;
   /** No button when another cell of the row already has the lock. */
   onUnlock?: () => void;
+  /** Unlocked: the lock stays as an open one, so focus and a second click stay on it. */
+  markUnlocked?: boolean;
   /** An email is cut in its name, never its domain: the domain tells the company apart. */
   email?: boolean;
 }) {
@@ -214,16 +221,22 @@ function ContactCell({
   return (
     <div className="flex min-w-0 items-center gap-1">
       <ContactText value={shown} email={email} className={cn(!isUnlocked && "text-muted-foreground")} />
-      {onUnlock && !isUnlocked && (
-        <Hint label="Unlock for 1 credit">
+      {onUnlock && (!isUnlocked || markUnlocked) && (
+        <Hint label={isUnlocked ? "Unlocked" : "Unlock for 1 credit"}>
           <Button
             variant="ghost"
             size="icon-xs"
-            className="shrink-0 text-primary-soft-foreground hover:text-primary-soft-foreground"
-            aria-label={`Unlock ${name} for 1 credit`}
-            onClick={onUnlock}
+            className={cn(
+              "shrink-0",
+              isUnlocked
+                ? "cursor-default text-success-soft-foreground hover:bg-transparent hover:text-success-soft-foreground"
+                : "text-primary-soft-foreground hover:text-primary-soft-foreground"
+            )}
+            aria-label={isUnlocked ? `${name} is unlocked` : `Unlock ${name} for 1 credit`}
+            aria-disabled={isUnlocked || undefined}
+            onClick={isUnlocked ? undefined : onUnlock}
           >
-            <LockIcon />
+            {isUnlocked ? <LockOpenIcon /> : <LockIcon />}
           </Button>
         </Hint>
       )}

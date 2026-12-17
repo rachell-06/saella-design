@@ -39,7 +39,8 @@ const HEADER_ICONS: Record<string, typeof Building2Icon> = {
 
 /** Rows a page to start with (50); the footer's TablePager changes it. */
 const PAGE_SIZE = 50;
-// Fixed layout: short columns get the width their content needs; Company, Industry and Email share the rest.
+// Fixed layout: short columns get the width their content needs; Company, Industry and Email share the rest. The table
+// keeps a width they can be read at, and scrolls in its frame where the page is narrower (beside the agent's dock).
 const COL_WIDTH: Record<string, string> = {
   select: "w-10",
   name: "w-[22%]",
@@ -135,7 +136,7 @@ export function CompaniesTable({
       className={cn("group/dt flex min-h-0 flex-1 flex-col", SCROLL_TABLE_FILL)}
       data-selecting={selected > 0 || undefined}
     >
-      <Table aria-label="Companies" aria-busy={loading || undefined} className="table-fixed border-separate border-spacing-0">
+      <Table aria-label="Companies" aria-busy={loading || undefined} className="min-w-[56rem] table-fixed border-separate border-spacing-0">
         <TableHeader className="sticky top-0 z-10 bg-table-head">
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id} className="group/row border-border/60 hover:bg-transparent">
