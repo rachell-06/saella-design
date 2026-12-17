@@ -28,14 +28,18 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import { Stepper } from "@/components/saella/stepper";
 import { UnsavedDialog } from "@/components/saella/unsaved-dialog";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
-import { type LeaveTarget, useLeaveGuard } from "@/lib/leave-guard";
-import { readCreditBalance, spendCredits } from "@/lib/mock/credits";
+import { LockedTip } from "@/components/saella/locked-tip";
+import { type LeaveTarget, requestLeave, useLeaveGuard } from "@/lib/leave-guard";
+import { focusField, useFocusReturn } from "@/lib/use-focus-return";
+import { addCredits, readCreditBalance, spendCredits } from "@/lib/mock/credits";
 import { CURRENT_USER } from "@/lib/mock/constants";
 import { localIso, type SocialMedia, type SocialNetwork, type SocialPost, type SocialTarget } from "@/lib/mock/social";
 import { newId, socialActions, useSocial } from "@/lib/mock/social-store";
+import { videoForPost } from "@/lib/mock/video-store";
 import { cn } from "@/lib/utils";
 import { adapt, blockedReason } from "../../_components/adapt";
 import { mockDraft, type Tone } from "../../_components/draft";
@@ -51,6 +55,7 @@ import {
   nextFreeSlot,
   NOW_MS,
   phaseOf,
+  postHref,
   sendStatus,
   targetAt,
   timeParts,
@@ -64,6 +69,7 @@ import { postActions } from "../../_components/post-ops";
 import { reconnectLogin } from "../../_components/reconnect";
 import { brand, NETWORK_RULES, postName } from "../../_components/rules";
 import {
+  awayText,
   buildRows,
   isAiMedia,
   listNames,
@@ -72,6 +78,7 @@ import {
   pickedOf,
   STEP_KEYS,
   STEPS,
+  type AwayPage,
   type OwnPost,
   type OwnPosts,
   type PageRow,
@@ -83,13 +90,17 @@ import { CREDITS, SaellaPanel, type QuickChange } from "./saella-panel";
 import { StepPages } from "./step-pages";
 import { StepReview } from "./step-review";
 import { StepWrite, type Making, type Where } from "./step-write";
-import { type TiktokChoice } from "./tiktok-card";
+import { NEW_TIKTOK, tiktokMissing, type TiktokChoice } from "./tiktok-card";
 
 /** What's being written, kept for the tab so a reload doesn't lose it (M10). One slot: the composer open now. */
 const AUTOSAVE = "saella.post.autosave";
 type Autosave = {
   key: string;
   text: string;
+  /** Saella's pictures and samples only; `lost` names what the user added from the computer (gone with the page). */
+  media?: SocialMedia[];
+  lost?: "photo" | "photos" | "video" | "photos and videos" | null;
+  aiMade?: boolean;
   own: OwnPosts;
   accepted: Partial<Record<SocialNetwork, string>>;
   picked: number[] | null;
@@ -104,6 +115,14 @@ type Autosave = {
   timeSet?: boolean;
   brief: string;
   aiFrom: string | null;
+};
+/** Samples outlive a reload, files picked from the computer don't. */
+const keepsOn = (m: SocialMedia) => m.url.startsWith("mock:");
+const lostOf = (files: SocialMedia[]): Autosave["lost"] => {
+  const videos = files.filter((m) => m.kind === "video").length;
+  if (!files.length) return null;
+  if (!videos) return files.length > 1 ? "photos" : "photo";
+  return videos === files.length ? "video" : "photos and videos";
 };
 const clearAutosave = () => {
   try {
@@ -133,6 +152,8 @@ const AI_MS = 900;
 const MEDIA_MS = 2500;
 /** What a network takes, for Saella's picture and video. */
 const takesKind = (n: SocialNetwork, k: SocialMedia["kind"]) => (k === "video" ? NETWORK_RULES[n].video : NETWORK_RULES[n].maxImages > 0);
+/** A picture or video Saella made, in place of the last one it made there. */
+const withAi = (list: SocialMedia[], item: SocialMedia) => [...list.filter((x) => !(isAiMedia(x) && x.kind === item.kind)), item];
 /** "Instagram's own post", "Instagram and Threads their own posts". */
 const ownPostOf = (nets: SocialNetwork[]) => `${listNames(nets.map(brand))} ${nets.length > 1 ? "their own posts" : "its own post"}`;
 const DESCRIPTION = "One post, tailored for every page.";
@@ -157,10 +178,15 @@ export function ComposeScreen() {
 /** The composer over Posts (designer 2026-12-08): "New post" opens it in a large modal instead of leaving the page.
  *  `query` takes what the page would read from its URL (?collection=, ?date=, ?time=); the step lives in the modal.
  *  /social/new stays the page for links (the agent, edits, duplicates). */
-type ModalHost = { onClose: () => void; onDone: (id: number) => void };
-export function ComposeDialog({ query, onClose, onDone }: { query: string } & ModalHost) {
+type ModalHost = {
+  onClose: () => void;
+  onDone: (id: number) => void;
+  /** Where focus goes on closing when what opened it is gone (Edit in a post's sheet). */
+  focusAfter?: () => HTMLElement | null;
+};
+export function ComposeDialog({ query, ...modal }: { query: string } & ModalHost) {
   const params = useMemo(() => new URLSearchParams(query), [query]);
-  return <Composer params={params} modal={{ onClose, onDone }} />;
+  return <Composer params={params} modal={modal} />;
 }
 
 function PostLocked({ id }: { id: number }) {
@@ -234,12 +260,16 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   const editId = Number(params.get("edit")) || null;
   const dupId = Number(params.get("duplicate")) || null;
   const [source] = useState(() => posts.find((p) => p.id === (editId ?? dupId)) ?? null);
+  // ?video= starts a new post from a finished video (Create › Videos › Use in a post): the video and its post text.
+  const [fromVideo] = useState(() => (source ? null : videoForPost(params.get("video"))));
   const editing = editId !== null && source !== null;
   const duplicating = !editing && dupId !== null && source !== null;
   /** Something was typed, picked or added since the page opened; `sent`: it went out (no draft on leaving). `touched`
    *  is the same as state, for what renders from it (the leave guard). */
   const dirty = useRef(false);
   const sent = useRef(false);
+  /** The send or save under way: its button spins, and a second click does nothing. */
+  const [sending, setSending] = useState<"post" | "draft" | null>(null);
   const [touched, setTouched] = useState(false);
   const touch = () => {
     dirty.current = true;
@@ -248,7 +278,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   const future = !!source?.scheduledAt && Date.parse(source.scheduledAt) > NOW_MS;
   /** Editing a post that is already on its way (scheduled): leaving asks, it never saves by itself. */
   const liveEdit = editing && phaseOf(source!) !== "draft";
-  const modeKey = editing ? `edit:${editId}` : duplicating ? `dup:${dupId}` : "new";
+  const modeKey = editing ? `edit:${editId}` : duplicating ? `dup:${dupId}` : fromVideo ? `video:${params.get("video")}` : "new";
 
   // ── Step 1 · Pages. Every connected page starts ticked (designer 2026-12-09); an edit or a copy starts with its own.
   const usable = (id: number) => {
@@ -269,13 +299,13 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   const [title, setTitle] = useState(editing ? (source?.title ?? "") : "");
 
   // ── Step 2 · Write. One shared post; a network may have its own (locked, designer 2026-12-09), shared by its pages.
-  const [text, setText] = useState(source?.body ?? "");
-  const [media, setMedia] = useState<SocialMedia[]>(source?.media ?? []);
+  const [text, setText] = useState(source?.body ?? fromVideo?.text ?? "");
+  const [media, setMedia] = useState<SocialMedia[]>(source?.media ?? (fromVideo ? [fromVideo.media] : []));
   const [own, setOwn] = useState<OwnPosts>(() => ownFrom(source));
   /** Cuts the user kept, by network: the shortened text they saw (a new cut after more typing asks again). */
   const [accepted, setAccepted] = useState<Partial<Record<SocialNetwork, string>>>({});
   /** The media is marked as made with AI (AC-SOC-P-06): Instagram carries its AI label. */
-  const [aiMade, setAiMade] = useState(source?.aiMade ?? false);
+  const [aiMade, setAiMade] = useState(source?.aiMade ?? !!fromVideo);
   // The post carries the AI label when Saella made any of its media (always, designer 2026-12-10), or when the user
   // ticked Made with AI for media they brought.
   const ownMedia = Object.values(own).flatMap((o) => o?.media ?? []);
@@ -284,6 +314,17 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   const [tiktokDrafts, setTiktokDrafts] = useState<number[]>(() => (source?.targets ?? []).filter((t) => t.tiktokDraft).map((t) => t.accountId));
   /** Each TikTok account's choices (AC-SOC-P-11): fresh every time, nothing picked for the user. */
   const [tiktok, setTiktok] = useState<Record<number, TiktokChoice>>({});
+  // Pages this post was for that can't take it now (disconnected after it was scheduled): said on Review and in the
+  // toast, never dropped in silence. One removed with its whole login is known by its network only.
+  const away: AwayPage[] = [
+    ...accounts.filter((a) => picked.includes(a.id)).flatMap((a) => {
+      const why = blockedReason(a);
+      return why ? [{ name: `${a.name} (${brand(a.network)})`, off: why.kind === "disconnected", fix: !!why.fix }] : [];
+    }),
+    ...(source?.targets ?? [])
+      .filter((t) => picked.includes(t.accountId) && !accounts.some((a) => a.id === t.accountId))
+      .map((t) => ({ name: `A ${brand(t.network)} page`, off: true, fix: false })),
+  ];
   const pickedNets = [...new Set(chosen.map((a) => a.network))];
   const hasContent =
     text.trim().length > 0 || media.length > 0 || pickedNets.some((n) => !!own[n] && (own[n].text.trim().length > 0 || own[n].media.length > 0));
@@ -306,7 +347,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   const [forError, setForError] = useState(false);
   const [ask, setAsk] = useState<{ image: boolean; video: boolean }>({ image: false, video: false });
   /** Pictures and videos Saella is making now (a spinner tile where each will land). */
-  const [making, setMaking] = useState<Making[]>([]);
+  const [making, setMaking] = useState<(Making & { item: SocialMedia })[]>([]);
   const aiSeq = useRef(0);
   const [writing, setWriting] = useState(false);
   const [aiFrom, setAiFrom] = useState<string | null>(null);
@@ -314,6 +355,14 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   /** Not enough credits for the last ask: how many more. */
   const [short, setShort] = useState<number | null>(null);
   const [topUp, setTopUp] = useState(false);
+  /** Why Save draft, Schedule and Publish wait: what Saella is doing was paid for, so it lands in the post first. */
+  const waiting = writing
+    ? "Saella is still writing your post."
+    : changing
+      ? "Saella is still changing your post."
+      : making.length
+        ? `Saella is still making your ${making.some((m) => m.kind === "video") ? "video" : "picture"}.`
+        : undefined;
 
   // ── Step 3 · When (designer 2026-12-09): Now, or Schedule at one time for every page or a time per network (pages
   // of one network share it; PRD-12 keeps `scheduled_at` per target). "Use best times" fills each network's from its
@@ -560,38 +609,92 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   const writeCost =
     CREDITS.write + (askImage.show && !askImage.made && ask.image ? CREDITS.image : 0) + (askVideo.show && !askVideo.made && ask.video ? CREDITS.video : 0);
 
+  // Saella's work under way and what it cost. What is dropped (Undo, Start over, Discard, leaving) never lands, so no
+  // toast says it did, and its credits come back.
+  const runs = useRef(new Map<number, { cost: number; media: boolean }>());
+  const run = (cost: number, media: boolean, ms: number, land: () => void) => {
+    const id = window.setTimeout(() => {
+      runs.current.delete(id);
+      land();
+    }, ms);
+    runs.current.set(id, { cost, media });
+  };
+  /** `keepMedia`: the pictures and videos under way are in the draft already, so they stay paid. */
+  const stopRuns = (keepMedia = false) => {
+    let back = 0;
+    for (const [id, r] of runs.current) {
+      window.clearTimeout(id);
+      if (!(keepMedia && r.media)) back += r.cost;
+    }
+    runs.current.clear();
+    if (back) addCredits(back, { kind: "refund", label: "Saella's post stopped", of: "agent" });
+    setMaking([]);
+    setWriting(false);
+    setChanging(null);
+  };
+  // The whole post as it is now, for Undo after Saella writes over it or Start over clears it. Undo also drops a picture
+  // still being made: it was for the text that goes.
+  const current = useRef({ text, media, own, accepted, aiFrom, aiMade });
+  const makingNow = useRef(making);
+  useEffect(() => {
+    current.current = { text, media, own, accepted, aiFrom, aiMade };
+    makingNow.current = making;
+  });
+  const undoTo = (kept: typeof current.current) => ({
+    label: "Undo",
+    onClick: () => {
+      stopRuns();
+      setText(kept.text);
+      setMedia(kept.media);
+      setOwn(kept.own);
+      setAccepted(kept.accepted);
+      setAiFrom(kept.aiFrom);
+      setAiMade(kept.aiMade);
+    },
+  });
+
   /** Saella makes a picture or video (mock: a sample file after a pause) into these posts, in place of the last one it
    *  made there. Made with AI is ticked for it (AC-SOC-P-06). */
   const makeMedia = (kind: SocialMedia["kind"], slots: Making["slots"]) => {
     if (!slots.length) return;
-    setMaking((m) => [...m.filter((x) => x.kind !== kind), { kind, slots }]);
-    window.setTimeout(() => {
-      const url = `mock:ai-${kind}-${++aiSeq.current}`;
-      const item: SocialMedia = kind === "video" ? { kind, url, width: 1080, height: 1920, durationS: 30 } : { kind, url, width: 1080, height: 1350 };
-      const swap = (list: SocialMedia[]) => [...list.filter((x) => !(isAiMedia(x) && x.kind === kind)), item];
-      touch();
-      if (slots.includes("shared")) setMedia(swap);
-      setOwn((o) => {
-        const c = { ...o };
-        for (const n of slots) if (n !== "shared" && c[n]) c[n] = { ...c[n], media: swap(c[n].media) };
-        return c;
-      });
-      setAiMade(true);
+    const url = `mock:ai-${kind}-${++aiSeq.current}`;
+    const item: SocialMedia = kind === "video" ? { kind, url, width: 1080, height: 1920, durationS: 30 } : { kind, url, width: 1080, height: 1350 };
+    setMaking((m) => [...m.filter((x) => x.kind !== kind), { kind, slots, item }]);
+    run(CREDITS[kind], true, MEDIA_MS, () => {
+      landMedia(slots, item);
       setMaking((m) => m.filter((x) => x.kind !== kind));
       toast.success(kind === "video" ? "Saella made a video." : "Saella made a picture.");
-    }, MEDIA_MS);
+    });
+  };
+  const landMedia = (slots: Making["slots"], item: SocialMedia) => {
+    touch();
+    if (slots.includes("shared")) setMedia((m) => withAi(m, item));
+    setOwn((o) => {
+      const c = { ...o };
+      for (const n of slots) if (n !== "shared" && c[n]) c[n] = { ...c[n], media: withAi(c[n].media, item) };
+      return c;
+    });
+    setAiMade(true);
   };
 
   const write = () => {
     const words = brief.trim().split(/\s+/).filter(Boolean).length;
-    if (Array.from(brief).length > BRIEF_MAX) return setBriefError(`Keep it under ${BRIEF_MAX.toLocaleString("en-US")} characters.`);
+    if (Array.from(brief).length > BRIEF_MAX) {
+      setBriefError(`Keep it under ${BRIEF_MAX.toLocaleString("en-US")} characters.`);
+      document.getElementById("np-brief")?.focus();
+      return;
+    }
     if (words < 3) {
       setBriefError(words ? "Add a few more words: what you're selling and any offer." : "Say what it's about, or tap Suggest an idea.");
       document.getElementById("np-brief")?.focus();
       return;
     }
     setBriefError(null);
-    if (!writeFor.length) return setForError(true);
+    if (!writeFor.length) {
+      setForError(true);
+      document.querySelector<HTMLElement>("[aria-labelledby=np-for] button")?.focus();
+      return;
+    }
     const p = plan();
     const image = askImage.show && !askImage.made && ask.image ? mediaSlots("image", p) : [];
     const video = askVideo.show && !askVideo.made && ask.video ? mediaSlots("video", p) : [];
@@ -599,8 +702,9 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     // What each network locked now starts from: what it shows before Saella writes.
     const bases = Object.fromEntries(p.autoLock.map((n) => [n, fitted(n)])) as OwnPosts;
     setWriting(true);
-    window.setTimeout(() => {
+    run(writeCost, false, AI_MS, () => {
       touch();
+      const kept = current.current;
       if (p.shared) {
         setText(mockDraft(brief, tone, openNets));
         setAccepted({});
@@ -614,10 +718,10 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
       setAiFrom(brief.trim());
       setWriting(false);
       setAsk({ image: false, video: false });
-      toast.success(p.autoLock.length ? `Saella wrote ${ownPostOf(p.autoLock)}.` : "Saella wrote your post.");
+      toast.success(p.autoLock.length ? `Saella wrote ${ownPostOf(p.autoLock)}.` : "Saella wrote your post.", { action: undoTo(kept) });
       makeMedia("image", image);
       makeMedia("video", video);
-    }, AI_MS);
+    });
   };
   /** Make another picture or video, where the last one sits (same cost). */
   const another = (kind: SocialMedia["kind"]) => {
@@ -641,55 +745,56 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     if (!aiFrom || changing || !pay(CREDITS.write, "Saella changed a post")) return;
     const to = changeTo(sel);
     setChanging(c);
-    window.setTimeout(() => {
+    run(CREDITS.write, false, AI_MS, () => {
       touch();
-      if (to === "all") {
-        const before = text;
-        setText(changed(c, text, aiFrom, openNets.length ? openNets : ["facebook"]));
-        toast.success("Saella changed the shared post", { action: { label: "Undo", onClick: () => setText(before) } });
-      } else {
-        const before = own[to]?.text ?? "";
-        editOwn(to, (p) => ({ ...p, text: changed(c, before, aiFrom, [to]) }));
-        toast.success(`Saella changed the ${brand(to)} post`, { action: { label: "Undo", onClick: () => editOwn(to, (p) => ({ ...p, text: before })) } });
-      }
+      const textNow = () => (to === "all" ? current.current.text : current.current.own[to]?.text);
+      const put = (t: string) => (to === "all" ? setText(t) : editOwn(to, (p) => ({ ...p, text: t })));
+      const before = textNow() ?? "";
+      const after = changed(c, before, aiFrom, to !== "all" ? [to] : openNets.length ? openNets : ["facebook"]);
+      put(after);
+      toast.success(to === "all" ? "Saella changed the shared post" : `Saella changed the ${brand(to)} post`, {
+        action: {
+          label: "Undo",
+          // Typed since: the user's words stay.
+          onClick: () => (textNow() === after ? put(before) : void toast("Not undone, so your edits stay.")),
+        },
+      });
       setChanging(null);
-    }, AI_MS);
+    });
   };
   const startOver = () => {
-    const kept = { text, own, accepted, aiFrom };
+    const action = undoTo({ text, media, own, accepted, aiFrom, aiMade });
     touch();
+    stopRuns();
     setText("");
+    setMedia([]);
     setOwn({});
     setAccepted({});
+    setAiMade(false);
     setBrief(aiFrom ?? brief);
     setAiFrom(null);
     setRailSel("all");
-    toast("Post cleared", {
-      action: {
-        label: "Undo",
-        onClick: () => {
-          setText(kept.text);
-          setOwn(kept.own);
-          setAccepted(kept.accepted);
-          setAiFrom(kept.aiFrom);
-        },
-      },
-    });
+    toast("Post cleared", { action });
   };
 
   // Leaving with something written keeps it as a draft (marketers get interrupted). Only after a real change, so an
   // opened Edit or Duplicate that was left untouched makes nothing. A draft needs a collection too (designer
   // 2026-12-09): without one it isn't listed in Drafts; the tab's autosave keeps the words and New post brings them back.
   const latest = useRef<() => SocialPost | null>(() => null);
-  const keptOnly = useRef(false);
+  const keptOnly = useRef<"post" | "idea" | null>(null);
+  /** An idea typed for Saella and not written yet: no post to save, but not to lose either. */
+  const ideaOnly = !hasContent && !!brief.trim() && brief.trim() !== aiFrom;
   useEffect(() => {
-    keptOnly.current = hasContent && !liveEdit && col === null;
+    keptOnly.current = liveEdit ? null : ideaOnly ? "idea" : hasContent && col === null ? "post" : null;
     latest.current = () => {
       if (!hasContent || liveEdit || col === null) return null;
       const id = editing ? source!.id : newId();
       // A chosen time stays with the draft, each network's own too (a day started from the calendar as well, so the
       // draft sits on that day); the time the card opened on is no choice yet.
       const kept = when === "schedule" && timeSet;
+      // Left while Saella makes a picture: it's paid for, so it goes into the draft.
+      const withMaking = (slot: Making["slots"][number], list: SocialMedia[]) =>
+        making.reduce((l, m) => (m.slots.includes(slot) ? withAi(l, m.item) : l), list);
       const draft: SocialPost = {
         id,
         collectionId: col,
@@ -699,8 +804,8 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
         editedAt: new Date(NOW_MS).toISOString(),
         scheduledAt: null,
         body: text,
-        media,
-        aiMade: labelled || undefined,
+        media: withMaking("shared", media),
+        aiMade: labelled || making.length > 0 || undefined,
         targets: accounts
           .filter((a) => picked.includes(a.id))
           .map((a, i): SocialTarget => ({
@@ -710,7 +815,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
             status: "draft",
             tiktokDraft: (a.network === "tiktok" && tiktokDrafts.includes(a.id)) || undefined,
             bodyOverride: own[a.network]?.text ?? null,
-            mediaOverride: own[a.network]?.media ?? null,
+            mediaOverride: own[a.network] ? withMaking(a.network, own[a.network]!.media) : null,
             permalink: null,
             metrics: null,
           })),
@@ -723,16 +828,21 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   });
   useEffect(
     () => () => {
+      const draft = sent.current || !dirty.current ? null : latest.current();
+      if (draft) makingNow.current.forEach((m) => landMedia(m.slots, m.item));
+      stopRuns(!!draft);
       if (sent.current || !dirty.current) return;
-      const draft = latest.current();
       if (!draft) {
-        if (keptOnly.current) toast("Not saved to Drafts", { description: "Pick a collection first. New post kept your text." });
+        if (keptOnly.current === "post") toast("Not saved to Drafts", { description: "Pick a collection first. New post kept your text." });
+        if (keptOnly.current === "idea") toast("New post kept your idea");
         return;
       }
       socialActions.savePost(draft);
       clearAutosave();
-      toast("Saved as a draft", { description: "It's in Posts › Drafts." });
+      toast("Saved as a draft", { description: "In Posts, filter by Drafts." });
     },
+    // On leaving only; everything it reads is a ref or a setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
@@ -744,8 +854,16 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
       try {
         v = JSON.parse(sessionStorage.getItem(AUTOSAVE) ?? "null") as Autosave | null;
       } catch {}
-      if (!v || v.key !== modeKey || (!v.text?.trim() && !v.collection && !Object.keys(v.own ?? {}).length)) return;
+      if (!v || v.key !== modeKey) return;
+      const written = !!v.text?.trim() || !!v.media?.length || !!Object.keys(v.own ?? {}).length || !!v.brief?.trim();
+      if (!written && !v.collection && !v.lost) return;
       setText(v.text);
+      if (v.media) {
+        setMedia(v.media);
+        setAiMade(!!v.aiMade);
+        // The next picture gets its own name, not one already in the post.
+        aiSeq.current = v.media.length + Object.keys(v.own ?? {}).length + 100;
+      }
       setOwn(v.own ?? {});
       setAccepted(v.accepted ?? {});
       if (v.picked) setOwnPicked(v.picked);
@@ -766,7 +884,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
         setTimeSet(!!v.timeSet);
       }
       touch();
-      if (v.text?.trim() || Object.keys(v.own ?? {}).length) toast("Picked up where you left off");
+      if (written || v.lost) toast("Picked up where you left off", v.lost ? { description: `Add your ${v.lost} again.` } : undefined);
     }, 0);
     return () => window.clearTimeout(t);
     // On arrival only.
@@ -774,17 +892,20 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   }, []);
   useEffect(() => {
     if (!touched || sent.current) return;
-    // Own posts keep their words; a file picked from the computer doesn't outlive the tab, Saella's samples do.
-    const kept = Object.fromEntries(Object.entries(own).map(([n, p]) => [n, { text: p!.text, media: p!.media.filter((m) => m.url.startsWith("mock:")) }]));
-    const v: Autosave = { key: modeKey, text, own: kept, accepted, picked: ownPicked, collection, title, tiktokDrafts, when, date, time, perNet, netAt, timeSet, brief, aiFrom };
+    // A file picked from the computer doesn't outlive the page, Saella's samples do.
+    const kept = Object.fromEntries(Object.entries(own).map(([n, p]) => [n, { text: p!.text, media: p!.media.filter(keepsOn) }]));
+    // A photo copied into a network's own post is the same file, counted once.
+    const files = [...media, ...Object.values(own).flatMap((p) => p!.media)].filter((m) => !keepsOn(m));
+    const lost = lostOf([...new Map(files.map((m) => [m.url, m])).values()]);
+    const v: Autosave = { key: modeKey, text, media: media.filter(keepsOn), lost, aiMade, own: kept, accepted, picked: ownPicked, collection, title, tiktokDrafts, when, date, time, perNet, netAt, timeSet, brief, aiFrom };
     try {
       sessionStorage.setItem(AUTOSAVE, JSON.stringify(v));
     } catch {}
-  }, [touched, modeKey, text, own, accepted, ownPicked, collection, title, tiktokDrafts, when, date, time, perNet, netAt, timeSet, brief, aiFrom]);
-  const unsaved = touched && hasContent;
+  }, [touched, modeKey, text, media, aiMade, own, accepted, ownPicked, collection, title, tiktokDrafts, when, date, time, perNet, netAt, timeSet, brief, aiFrom]);
+  const unsaved = touched && (hasContent || ideaOnly);
   const unsavedRef = useRef(unsaved);
   useEffect(() => {
-    unsavedRef.current = unsaved;
+    unsavedRef.current = unsaved || !!waiting;
   });
   useEffect(() => {
     if (liveEdit) return; // the leave guard asks instead
@@ -797,7 +918,10 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
 
   // Editing a scheduled post: leaving with changes asks Save / Discard / Keep editing (PATTERNS 9.10), never silent.
   const [leaveTo, setLeaveTo] = useState<LeaveTarget | null>(null);
-  const leave = useLeaveGuard(liveEdit && touched, setLeaveTo);
+  const [closing, setClosing] = useState(false);
+  const modalFocus = useFocusReturn(modal?.focusAfter);
+  // In the modal, Back only closes it, so it asks as × does.
+  const leave = useLeaveGuard(liveEdit && (touched || !!waiting), (to) => (modal && to.kind === "back" ? setClosing(true) : setLeaveTo(to)));
 
   /** What stops a send, shown where it is; false when something is missing. Never a disabled button. */
   const ready = () => {
@@ -810,6 +934,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     if (!hasContent) {
       setWriteTried(true);
       show(1);
+      focusField("np-text");
       return false;
     }
     // Every page has a problem: nothing can go yet; show the first.
@@ -819,20 +944,29 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     }
     // A TikTok account without its picks: open it, its fields say what's missing.
     if (tiktokOpen.length) {
-      setReviewSel(tiktokOpen[0].a.id);
+      const id = tiktokOpen[0].a.id;
+      setReviewSel(id);
+      focusField(`tt-${id}-${tiktokMissing(tiktok[id] ?? NEW_TIKTOK) === "disclose" ? "brand" : "privacy"}`);
       return false;
     }
-    if (when === "schedule" && goingNets.some((n) => !isoOf(n) || pastOf(n))) return false;
+    const late = when === "schedule" ? goingNets.find((n) => !isoOf(n) || pastOf(n)) : undefined;
+    if (late) {
+      focusField(`np-at${perNet ? `-${late}` : ""}${atOf(late).date ? "" : "-date"}`);
+      return false;
+    }
     return true;
   };
 
   /** Back to Posts with the new post highlighted: the modal closes over it, the page goes there. */
-  const done = (id: number) => (modal ? modal.onDone(id) : router.push(`/social?highlight=${id}`));
+  const done = (id: number, at: string) => (modal ? modal.onDone(id) : router.push(postHref(id, at)));
 
   /** Saves the post as it will go out. A time per network: each page at its network's time (`SocialTarget.scheduledAt`),
    *  the post at the earliest (`withTimes`). */
   const send = (after?: LeaveTarget) => {
-    if (col === null) return;
+    // Out already (a double click): never twice.
+    if (col === null || sent.current) return;
+    sent.current = true;
+    setSending("post");
     const now = new Date(NOW_MS).toISOString();
     const id = editing ? source!.id : newId();
     const post = withTimes({
@@ -880,18 +1014,18 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
       allDrafts ? (when === "now" ? "Open the notification in your TikTok inbox to finish and post it." : "") : going.some((r) => r.drafts) ? "TikTok goes to drafts." : "",
       when === "now" && tiktokPosting.length ? "TikTok may take a few minutes to process." : "",
       partial ? leftOut(blocked) : "",
+      away.length ? awayText(away) : "",
     ].filter(Boolean);
-    sent.current = true;
     toast.success(headline, notes.length ? { description: notes.join(" ") } : undefined);
-    const href = `/social?highlight=${id}`;
     if (after) leave(after);
-    else if (liveEdit) leave({ kind: "href", href });
-    else done(id);
+    else if (liveEdit && !modal) leave({ kind: "href", href: postHref(id, at) });
+    else done(id, at);
   };
-  const attempt = () => ready() && send();
+  const attempt = () => !waiting && ready() && send();
 
   /** Save draft (PRD-12 AC-SOC-P-14): the whole post, kept in Drafts; nothing goes to a network. */
   const saveDraft = () => {
+    if (sent.current || waiting) return;
     if (col === null) {
       setPagesTried(true);
       setCollectionOpen(step === 0);
@@ -899,30 +1033,37 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     }
     if (!hasContent) {
       setWriteTried(true);
-      return show(1);
+      show(1);
+      return focusField("np-text");
     }
     const draft = latest.current();
     if (!draft) return;
+    sent.current = true;
+    setSending("draft");
     socialActions.savePost(draft);
     clearAutosave();
-    sent.current = true;
     toast.success("Saved as a draft");
     // Back on Posts with no Status filter put on (designer 2026-12-10): a draft with a time lights up at its day;
     // one with no time leaves the page as it is.
     if (modal) modal.onDone(draft.id);
-    else router.push(whenOf(draft) ? `/social?highlight=${draft.id}` : "/social");
+    else router.push(whenOf(draft) ? postHref(draft.id, whenOf(draft)) : "/social");
   };
 
   // In the modal, closing with words written asks first (Save draft · Discard · Keep editing), never drops them.
-  const [closing, setClosing] = useState(false);
   const requestClose = () => {
-    if (unsaved && !sent.current) setClosing(true);
+    if ((unsaved || waiting) && !sent.current) setClosing(true);
     else modal?.onClose();
   };
-  const cancel = () => (modal ? requestClose() : router.push("/social"));
+  const cancel = () => (modal ? requestClose() : requestLeave("/social") && router.push("/social"));
 
   const n = going.length;
-  const primary = when === "now" ? (allDrafts ? "Send to TikTok drafts" : `Post to ${pages(n)}`) : `Schedule ${pages(n)}`;
+  // Nothing can go as it is: the button leads to what to fix (designer 2026-12-16, was "Schedule 0 pages").
+  const stuck = n === 0 && blocked.length > 0;
+  const fixInWrite = (id: number) => {
+    setRailSel(rows.find((r) => r.a.id === id)?.n ?? "all");
+    show(1);
+  };
+  const primary = stuck ? "Fix in Write" : when === "now" ? (allDrafts ? "Send to TikTok drafts" : `Post to ${pages(n)}`) : `Schedule ${pages(n)}`;
   // The preview's time is its network's.
   const previewWhen = (r: PageRow) => {
     if (when === "now") return "Just now";
@@ -971,9 +1112,12 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   const heading = editing ? "Edit post" : duplicating ? "Duplicate post" : "New post";
   const description = duplicating ? `From “${postName(source!) || "Untitled post"}”. The original isn't changed.` : DESCRIPTION;
   const saveButton = !liveEdit && (
-    <Button variant="outline" onClick={saveDraft}>
-      Save draft
-    </Button>
+    <LockedTip reason={waiting}>
+      <Button variant="outline" disabled={sending !== null || !!waiting} aria-busy={sending === "draft" || !!waiting || undefined} onClick={saveDraft}>
+        {(sending === "draft" || waiting) && <Spinner data-icon="inline-start" />}
+        Save draft
+      </Button>
+    </LockedTip>
   );
 
   const body = (
@@ -1044,6 +1188,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
               ai={{
                 brief,
                 onBrief: (b) => {
+                  touch();
                   setBrief(b);
                   setBriefError(null);
                 },
@@ -1068,6 +1213,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
                 changeTo: changeTo(sel) === "all" ? "the shared post" : `${brand(sel as SocialNetwork)}'s own post`,
                 changing,
                 onChange: change,
+                changeCost: CREDITS.write,
                 onStartOver: startOver,
                 short,
                 onTopUp: () => setTopUp(true),
@@ -1093,10 +1239,9 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
           tried={sendTried}
           aiMade={labelled}
           previewWhen={previewWhen}
-          onFix={(id) => {
-            setRailSel(rows.find((r) => r.a.id === id)?.n ?? "all");
-            show(1);
-          }}
+          onFix={fixInWrite}
+          away={away}
+          onFixAway={() => show(0)}
           when={{
             when,
             onWhen: (w) => {
@@ -1130,7 +1275,10 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
             onBestOne: pickBest,
             minDate: TODAY_KEY,
             label: primary,
-            onSend: attempt,
+            onSend: stuck ? () => fixInWrite(blocked[0].a.id) : attempt,
+            sending: sending === "post",
+            waiting,
+            stuck,
             partial,
             consent: tiktokPosting.length ? { branded: tiktokPosting.some((r) => tiktok[r.a.id]?.disclose && tiktok[r.a.id]?.branded) } : null,
           }}
@@ -1162,6 +1310,13 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   );
 
   const askNet = asking ? brand(asking.n) : "";
+  const dropsEdits = source?.scheduledAt ? `It's scheduled for ${whenText(source.scheduledAt)}. Leaving now drops your edits.` : "Leaving now drops your edits.";
+  /** Save from a dialog: when it can't go as it is, stay and show what's missing. */
+  const readyOrShow = () => {
+    if (ready()) return true;
+    if (step !== 2 && col !== null && chosen.length && hasContent) show(2);
+    return false;
+  };
   const dialogs = (
     <>
       {/* A network's own post: asked before an edit locks it, and before going back to the shared post drops it. */}
@@ -1207,8 +1362,9 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
 
       <UnsavedDialog
         open={leaveTo !== null}
-        title="Save changes to this post?"
-        description={source?.scheduledAt ? `It's scheduled for ${whenText(source.scheduledAt)}. Leaving now drops your edits.` : "Leaving now drops your edits."}
+        title="Save your changes?"
+        description={dropsEdits}
+        saveLocked={waiting}
         onKeepEditing={() => setLeaveTo(null)}
         onDiscard={() => {
           const to = leaveTo;
@@ -1220,21 +1376,21 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
         onSave={() => {
           const to = leaveTo;
           setLeaveTo(null);
-          // Can't go as it is: stay and show what's missing.
-          if (!ready()) {
-            if (step !== 2 && col !== null && chosen.length && hasContent) show(2);
-            return;
-          }
-          if (to) send(to);
+          if (to && readyOrShow()) send(to);
         }}
       />
 
       {modal && (
         <UnsavedDialog
           open={closing}
-          title="Keep this post?"
-          description="It hasn't been posted or saved yet."
-          saveLabel="Save draft"
+          {...(liveEdit
+            ? { title: "Save your changes?", description: dropsEdits }
+            : waiting
+              ? { title: "Keep this post?", description: waiting, saveLabel: "Save draft" }
+              : ideaOnly
+                ? { title: "Keep your idea?", description: "Saella hasn't written the post yet.", saveLabel: "Keep for later" }
+                : { title: "Keep this post?", description: "It hasn't been posted or saved yet.", saveLabel: "Save draft" })}
+          saveLocked={waiting}
           onKeepEditing={() => setClosing(false)}
           onDiscard={() => {
             setClosing(false);
@@ -1244,7 +1400,10 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
           }}
           onSave={() => {
             setClosing(false);
-            saveDraft();
+            if (liveEdit) {
+              if (readyOrShow()) send();
+            } else if (ideaOnly) modal.onClose();
+            else saveDraft();
           }}
         />
       )}
@@ -1257,7 +1416,10 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
       // when something is written.
       <Dialog open onOpenChange={(o) => !o && requestClose()}>
         {/* A set height on Write, so its columns fill down to the footer and scroll inside (designer 2026-12-10). */}
-        <DialogContent className={cn("flex max-h-[min(100dvh-2rem,60rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-7xl", step === 1 && "h-[min(100dvh-2rem,60rem)]")}>
+        <DialogContent
+          {...modalFocus}
+          className={cn("flex max-h-[min(100dvh-2rem,60rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-7xl", step === 1 && "h-[min(100dvh-2rem,60rem)]")}
+        >
           <DialogHeader className="flex-row items-start justify-between gap-4 border-b px-6 py-4 pr-14">
             <div className="flex min-w-0 flex-col gap-1">
               <DialogTitle className="text-lg">{heading}</DialogTitle>

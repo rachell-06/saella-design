@@ -71,8 +71,10 @@ function pickOf(params: URLSearchParams, demo: InsightDemo): RangePick {
     const e = Math.min(to, LAST_DAY);
     return { per, s: Math.max(from, e - 364), e, cmp, cs: cmp === "custom" ? cfrom : null };
   }
+  // This month (no dates in the URL): a custom compare keeps its start when it comes before; otherwise the previous month.
   const r = unitRg("month", ...yi("month", LAST_DAY));
-  return { per: "month", s: r.s, e: r.e, cmp: cmp === "custom" ? "prev" : cmp, cs: null };
+  const keep = cmp === "custom" && cfrom !== null && cfrom < r.s;
+  return { per: "month", s: r.s, e: r.e, cmp: cmp === "custom" && !keep ? "prev" : cmp, cs: keep ? cfrom : null };
 }
 
 const isThisMonth = (p: RangePick) => p.per === "month" && p.e === LAST_DAY;

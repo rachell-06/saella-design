@@ -139,6 +139,10 @@ export function pageWord(t: Pick<SocialTarget, "network" | "status" | "issue" | 
   return note ? `${PAGE_STATE_WORD[state]} · ${note}` : PAGE_STATE_WORD[state];
 }
 
+/** A page whose login may not post there, with the way out in sight (designer 2026-12-16; EC-SOC-08): only an admin of
+ *  that page on the network gives it back, so there is no button. */
+export const noPermission = (n: SocialNetwork) => `No permission. Ask a ${brand(n)} page admin.`;
+
 /** Why one failed page failed, short, for the note beside a Failed post ("Instagram needs reconnecting"). */
 export function failNote(t: Pick<SocialTarget, "network" | "issue">) {
   const b = brand(t.network);

@@ -18,7 +18,7 @@ export type CalendarMode = "month" | "week";
 // Outlook's (week-grid.tsx): posts at their time, drag one that hasn't gone out to reschedule it. A click on today or a
 // later day (in Week, a half hour still ahead) writes a post for it; the past is view only.
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** A click on these inside a day keeps its own meaning (open a post, the "+"), not "new post on this day". */
 const CELL_CLICK_IGNORE = "button, a, [data-no-cell-click]";
 

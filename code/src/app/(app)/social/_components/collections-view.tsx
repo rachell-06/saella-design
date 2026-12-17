@@ -24,7 +24,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { SocialCollection, SocialNetwork, SocialPost } from "@/lib/mock/social";
 import { socialActions } from "@/lib/mock/social-store";
 import { cn } from "@/lib/utils";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { NOW_MS, phaseOf, whenOf, whenShort } from "./model";
+import { activeTab } from "./shared";
 
 /** Posts shown per collection before "Show all N posts". */
 const POST_LIMIT = 5;
@@ -367,6 +369,7 @@ function DeleteCollectionDialog({
 }) {
   const [moveTo, setMoveTo] = useState<string | undefined>(undefined);
   const [missing, setMissing] = useState(false);
+  const focus = useFocusReturn(activeTab);
   const stuck = count > 0 && others.length === 0;
   const posts = `${count} ${count === 1 ? "post" : "posts"}`;
   return (
@@ -380,7 +383,7 @@ function DeleteCollectionDialog({
         }
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent {...focus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{stuck ? `Can't delete “${collection.name}” yet` : `Delete collection “${collection.name}”?`}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -401,7 +404,7 @@ function DeleteCollectionDialog({
                 setMissing(false);
               }}
             >
-              <SelectTrigger id="soc-move-to" className="w-full" aria-invalid={missing || undefined}>
+              <SelectTrigger id="soc-move-to" className="w-full" aria-invalid={missing || undefined} aria-describedby={missing ? "soc-move-to-error" : undefined}>
                 <SelectValue placeholder="Select a collection" />
               </SelectTrigger>
               <SelectContent>
@@ -412,7 +415,7 @@ function DeleteCollectionDialog({
                 ))}
               </SelectContent>
             </Select>
-            {missing && <FieldError>Pick where the posts go.</FieldError>}
+            {missing && <FieldError id="soc-move-to-error">Pick where the posts go.</FieldError>}
           </Field>
         )}
         <AlertDialogFooter>
@@ -429,7 +432,9 @@ function DeleteCollectionDialog({
                 // Never a dead button: no pick says so under the field, the dialog stays.
                 if (count && !moveTo) {
                   e.preventDefault();
-                  return setMissing(true);
+                  setMissing(true);
+                  document.getElementById("soc-move-to")?.focus();
+                  return;
                 }
                 const target = others.find((c) => String(c.id) === moveTo);
                 socialActions.removeCollection(collection.id, target?.id);
@@ -463,7 +468,12 @@ function NameCollectionDialog({
 }) {
   const [name, setName] = useState(current ?? "");
   const [error, setError] = useState<string | null>(null);
+  const focus = useFocusReturn(activeTab);
   const fieldId = current === undefined ? "soc-new-collection" : "soc-rename-collection";
+  const fail = (text: string) => {
+    setError(text);
+    document.getElementById(fieldId)?.focus();
+  };
   const close = (o: boolean) => {
     onOpenChange(o);
     if (!o) {
@@ -473,14 +483,14 @@ function NameCollectionDialog({
   };
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent {...focus} className="sm:max-w-sm">
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             const n = name.trim();
-            if (!n) return setError("Name the collection.");
-            if (names.some((x) => x.toLowerCase() === n.toLowerCase())) return setError("You already have a collection with this name.");
+            if (!n) return fail("Name the collection.");
+            if (names.some((x) => x.toLowerCase() === n.toLowerCase())) return fail("You already have a collection with this name.");
             onSave(n);
             close(false);
           }}
@@ -497,16 +507,16 @@ function NameCollectionDialog({
             <FieldLabel htmlFor={fieldId}>Name</FieldLabel>
             <Input
               id={fieldId}
-              autoFocus
               value={name}
               placeholder="e.g. Spring sale"
               aria-invalid={error ? true : undefined}
+              aria-describedby={error ? `${fieldId}-error` : undefined}
               onChange={(e) => {
                 setName(e.target.value);
                 setError(null);
               }}
             />
-            {error && <FieldError>{error}</FieldError>}
+            {error && <FieldError id={`${fieldId}-error`}>{error}</FieldError>}
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => close(false)}>

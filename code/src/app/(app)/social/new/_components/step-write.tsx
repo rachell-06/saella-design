@@ -119,7 +119,8 @@ export function StepWrite({
 
           <div
             className={cn(
-              "flex min-h-72 flex-1 flex-col overflow-hidden rounded-lg border border-input bg-background",
+              // Grows with its photos, never less than its content: the column scrolls, the bar at its foot stays whole.
+              "flex min-h-72 flex-[1_0_auto] flex-col overflow-hidden rounded-lg border border-input bg-background",
               error && !hasContent && "border-destructive dark:border-destructive/50"
             )}
           >

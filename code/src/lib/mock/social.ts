@@ -197,7 +197,7 @@ export const socialCollections: SocialCollection[] = [
   { id: 1, name: "Autumn glaze collection" },
   { id: 2, name: "Café partner program" },
   { id: 3, name: "Holiday gift sets" },
-  // Older collections: only Insights has their posts (lib/mock/social-insights.ts).
+  // No posts yet, in Posts or in Insights (lib/mock/social-insights.ts).
   { id: 4, name: "Weekend wheel classes" },
   { id: 5, name: "Behind the studio" },
 ];

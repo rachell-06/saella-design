@@ -5,6 +5,7 @@ import { Hint } from "@/components/saella/hint";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import type { SocialAccount, SocialTarget } from "@/lib/mock/social";
 import { cn } from "@/lib/utils";
+import { pageOff } from "./adapt";
 import { NetworkIcon } from "./network-icon";
 import { AccountAvatar } from "./shared";
 import { brand, type PageState, pageState, pageWord } from "./rules";
@@ -24,6 +25,9 @@ const MARK: Record<PageState, { Icon: typeof CheckIcon; className: string }> = {
   failed: { Icon: XIcon, className: "bg-destructive text-destructive-foreground" },
 };
 
+/** A page's word on its mark; one disconnected before its post went says so instead of Scheduled. */
+const wordOf = (t: Parameters<typeof pageWord>[0], due?: boolean, off?: boolean) => (off ? "Disconnected" : pageWord(t, due));
+
 /**
  * `still`: inside a button (a calendar post), so no tooltip or focus of its own; the button's label says the status.
  * Below 20px the corner badge shrinks with the mark.
@@ -37,6 +41,7 @@ export function PageMark({
   still,
   due,
   avatar,
+  off,
 }: {
   target: Pick<SocialTarget, "network" | "status" | "issue" | "tiktokDraft">;
   account?: SocialAccount;
@@ -45,12 +50,14 @@ export function PageMark({
   /** The post's time has come (`isDue`): a page still waiting is Sending, not Scheduled. */
   due?: boolean;
   avatar?: boolean;
+  /** Its account was disconnected, so the post won't go out there (`pageOff`). */
+  off?: boolean;
 }) {
-  const state = pageState(target, due);
+  const state = off ? "failed" : pageState(target, due);
   const mark = state ? MARK[state] : undefined;
   // The word with its note: "Published · In TikTok drafts", "Published · Removed by Instagram". Draft
   // shows on the post only, never on a page (Design PRD 2026-12-08).
-  const word = pageWord(target, due);
+  const word = wordOf(target, due, off);
   const name = account?.name ?? brand(target.network);
   const small = size < 20;
   const body = (
@@ -110,11 +117,12 @@ export function PageMarks({
   due?: boolean;
 }) {
   const accountOf = (t: SocialTarget) => accounts.find((a) => a.id === t.accountId);
+  const offOf = (t: SocialTarget) => pageOff(t, accountOf(t));
   if (still)
     return (
       <span className={cn("flex flex-wrap items-center gap-2", className)}>
         {targets.map((t) => (
-          <PageMark key={t.id} target={t} account={accountOf(t)} size={size} still due={due} />
+          <PageMark key={t.id} target={t} account={accountOf(t)} size={size} still due={due} off={offOf(t)} />
         ))}
       </span>
     );
@@ -129,12 +137,17 @@ export function PageMarks({
           <HoverCard key={n} openDelay={150} closeDelay={100}>
             <HoverCardTrigger asChild>
               {/* Focusable so keyboard users get the same list; the sr-only line reads each page and its state. */}
-              <span tabIndex={0} className="flex items-center gap-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span tabIndex={0} className="relative flex items-center gap-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {list.map((t) => (
-                  <PageMark key={t.id} target={t} account={accountOf(t)} size={size} still due={due} />
+                  <PageMark key={t.id} target={t} account={accountOf(t)} size={size} still due={due} off={offOf(t)} />
                 ))}
                 <span className="sr-only">
-                  {list.map((t) => `${accountOf(t)?.name ?? brand(n)}, ${brand(n)}${pageWord(t, due) ? `: ${pageWord(t, due)}` : ""}`).join(". ")}
+                  {list
+                    .map((t) => {
+                      const word = wordOf(t, due, offOf(t));
+                      return `${accountOf(t)?.name ?? brand(n)}, ${brand(n)}${word ? `: ${word}` : ""}`;
+                    })
+                    .join(". ")}
                 </span>
               </span>
             </HoverCardTrigger>
@@ -145,10 +158,10 @@ export function PageMarks({
               </p>
               {list.map((t) => {
                 const a = accountOf(t);
-                const word = pageWord(t, due);
+                const word = wordOf(t, due, offOf(t));
                 return (
                   <div key={t.id} className="flex min-w-0 items-center gap-2.5">
-                    <PageMark target={t} account={a} size={28} still due={due} avatar />
+                    <PageMark target={t} account={a} size={28} still due={due} off={offOf(t)} avatar />
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate text-sm font-medium">{a?.name ?? brand(n)}</span>
                       {word && <span className="truncate text-xs text-muted-foreground">{word}</span>}

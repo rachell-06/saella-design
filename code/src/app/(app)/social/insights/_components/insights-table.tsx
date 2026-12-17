@@ -30,7 +30,6 @@ import {
   fr,
   int,
   interactionsOf,
-  kindOf,
   pct0,
   pct1,
   postAge,
@@ -124,7 +123,7 @@ export function InsightsTable({
   return (
     <section
       aria-label="Table"
-      className="flex flex-col gap-0 overflow-hidden rounded-card border bg-card [&_.group\/dt]:rounded-none [&_.group\/dt]:border-x-0 [&_.group\/dt]:border-b-0 [&_[data-slot=table-container]]:max-h-none [&_td]:px-2 [&_td:first-child]:pl-4 [&_th]:px-2 [&_th:first-child]:pl-4"
+      className="flex flex-col gap-0 overflow-hidden rounded-card border bg-card [&_.group\/dt]:rounded-none [&_.group\/dt]:border-x-0 [&_.group\/dt]:border-b-0 [&_[data-slot=table-container]]:max-h-none [&_td]:px-1.5 [&_td:first-child]:pl-4 [&_th]:px-1.5 [&_th:first-child]:pl-4"
     >
       <Tabs value={current} onValueChange={(v) => onTab(v as TableTab)} className="gap-0">
         <div className="flex flex-wrap items-center gap-3 px-4 pt-2">
@@ -186,8 +185,19 @@ export function InsightsTable({
   );
 }
 
-/** No number yet (no posts in the range, DESIGN.md §2): a grey dash, never a blank next to a 0. */
-const DASH = <span className="text-subtle-foreground">–</span>;
+/** No number yet (no posts in the range): the cell stays empty, never "–" or 0 (DESIGN.md §2 "Tables"). */
+const DASH = null;
+
+/** A number with its change on a second, smaller line (Compare on). */
+function Stacked({ value, under }: { value: React.ReactNode; under: React.ReactNode }) {
+  if (!under) return <>{value}</>;
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      <span>{value}</span>
+      <span className="text-xs">{under}</span>
+    </div>
+  );
+}
 
 /** Grey, with the reason on hover, in place of a change. */
 const verdict = (c: Cmp) => (c.v.k === "ok" ? null : <GreyNote text={c.v.text} tip={c.v.tip} className="inline-block max-w-28 leading-tight whitespace-normal" />);
@@ -213,17 +223,13 @@ function pageCols(net: InsightNetwork, S: Span, first: string, onPage: (p: Page)
               <Button variant="ghost" className="h-auto max-w-44 justify-start border-0 p-0 font-medium hover:bg-transparent" onClick={() => onPage(p)}>
                 <span className="truncate">{p.account.name}</span>
               </Button>
-              <span className="truncate text-sm text-muted-foreground">
-                {kindOf(p)}
-                {off ? (
-                  <>
-                    {" · "}
-                    <span className="text-destructive-soft-foreground">Disconnected</span>
-                  </>
-                ) : (
-                  !p.stats && !p.profile && " · No stats"
-                )}
-              </span>
+              {/* Only what's wrong: the tab already says Pages / Accounts of this network (QA 2026-12-15, the kind made the
+                  column wide enough to scroll the table). */}
+              {off ? (
+                <span className="truncate text-sm text-destructive-soft-foreground">Disconnected</span>
+              ) : (
+                !p.stats && !p.profile && <span className="truncate text-sm text-muted-foreground">No stats</span>
+              )}
             </div>
             {fix && (
               <span className="ml-auto">
@@ -262,24 +268,20 @@ function pageCols(net: InsightNetwork, S: Span, first: string, onPage: (p: Page)
       meta: NUM,
       accessorFn: (r) => r.cur.views ?? undefined,
       sortUndefined: "last",
-      cell: ({ row }) => (!row.original.p.stats ? np(row.original) : row.original.cur.views === null ? DASH : int(row.original.cur.views)),
-    },
-  ];
-  if (S.on)
-    cols.push({
-      id: "dviews",
-      header: "Change",
-      meta: NUM,
-      accessorFn: (r) => (r.c?.v.k === "ok" && r.c.b!.views ? ((r.c.a!.views ?? 0) - r.c.b!.views) / r.c.b!.views : undefined),
-      sortUndefined: "last",
       cell: ({ row }) => {
         const r = row.original;
-        if (!r.c || r.cur.views === null) return r.c?.v.k === "stop" ? verdict(r.c) : null;
-        if (r.c.v.k !== "ok") return verdict(r.c);
-        const x = chg(r.c.a!.views, r.c.b!.views);
-        return x ? <ChangeText chg={x} tip={`${cr}: ${int(r.c.b!.views ?? 0)}`} /> : null;
+        if (!r.p.stats) return np(r);
+        // Compare on: the change sits under the number, as on the KPI cards (QA 2026-12-15: a "Change" column of its
+        // own made 12 columns, wider than 1440).
+        const under = !S.on || !r.c ? null : r.c.v.k !== "ok" ? verdict(r.c) : (() => {
+          const x = chg(r.c.a!.views, r.c.b!.views);
+          return x ? <ChangeText chg={x} tip={`${cr}: ${int(r.c.b!.views ?? 0)}`} /> : null;
+        })();
+        if (r.cur.views === null) return r.c?.v.k === "stop" ? under : DASH;
+        return <Stacked value={int(r.cur.views)} under={under} />;
       },
-    });
+    },
+  ];
   for (const [k, label] of stats.rows)
     cols.push({
       id: `m-${k}`,
@@ -302,25 +304,23 @@ function pageCols(net: InsightNetwork, S: Span, first: string, onPage: (p: Page)
     cell: ({ row }) => {
       const r = row.original;
       if (!r.p.stats) return np(r);
-      if (r.rate === null) return DASH;
-      return <GreyNote text={pct1(r.rate)} tip={r.few ? FEW : `${int(r.cur.inter ?? 0)} of ${int(r.cur.views ?? 0)} views`} className={cn(!r.few && "text-foreground")} />;
+      // Compare on: what it was, under the rate (as Views above).
+      const under = !S.on || !r.c
+        ? null
+        : r.c.v.k !== "ok"
+          ? verdict(r.c)
+          : r.few || r.crate === null || r.rate === null
+            ? null
+            : <GreyNote text={`was ${pct1(r.crate)}`} tip={cr} />;
+      if (r.rate === null) return r.c?.v.k === "stop" ? under : DASH;
+      return (
+        <Stacked
+          value={<GreyNote text={pct1(r.rate)} tip={r.few ? FEW : `${int(r.cur.inter ?? 0)} of ${int(r.cur.views ?? 0)} views`} className={cn(!r.few && "text-foreground")} />}
+          under={under}
+        />
+      );
     },
   });
-  if (S.on)
-    cols.push({
-      id: "drate",
-      header: "Change",
-      meta: NUM,
-      accessorFn: (r) => (r.c?.v.k === "ok" && !r.few && r.rate !== null && r.crate !== null ? r.rate - r.crate : undefined),
-      sortUndefined: "last",
-      cell: ({ row }) => {
-        const r = row.original;
-        if (!r.c || r.rate === null) return r.c?.v.k === "stop" ? verdict(r.c) : null;
-        if (r.c.v.k !== "ok") return verdict(r.c);
-        if (r.few || r.crate === null) return <GreyNote text={FEW} className="inline-block max-w-28 leading-tight whitespace-normal" />;
-        return <GreyNote text={`was ${pct1(r.crate)}`} tip={cr} className="text-foreground" />;
-      },
-    });
   cols.push(
     {
       id: "replied",

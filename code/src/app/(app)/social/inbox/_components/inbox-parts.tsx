@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRightIcon, CheckIcon, SendIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
@@ -24,6 +24,12 @@ export function NetAvatar({ name, network, kind, size = "sm" }: { name: string; 
   );
 }
 
+/** Replies begun and not sent, by comment or message id, for this visit: opening another conversation and coming back
+ *  finds the words where they were. */
+type ReplyDraft = { text: string; bySaella: boolean; before: string | null };
+const replyDrafts = new Map<string, ReplyDraft>();
+export const hasReplyDraft = (key: string) => !!replyDrafts.get(key)?.text.trim();
+
 /**
  * The reply box shared by Comments and Messages (PRD-12 AC-SOC-I-07/10): the fixed line naming who it answers and as
  * which page (also the box's label), the box (Enter sends, Shift+Enter a new line, never while an IME composes),
@@ -33,6 +39,7 @@ export function NetAvatar({ name, network, kind, size = "sm" }: { name: string; 
  */
 export function ReplyBox({
   id,
+  draftKey,
   label,
   placeholder = "Write a reply…",
   draft,
@@ -42,6 +49,8 @@ export function ReplyBox({
   onNoReply,
 }: {
   id: string;
+  /** The comment or message being answered: its unsent words are kept under it. Render with `key` on the same. */
+  draftKey: string;
   label: React.ReactNode;
   placeholder?: string;
   /** Saella's draft for this reply; null: no "Draft with Saella" here (spam, or past 24 hours on a message). */
@@ -54,9 +63,14 @@ export function ReplyBox({
   /** Close it without a reply (a thank-you): a quiet button beside Send (designer 2026-12-08). */
   onNoReply?: () => void;
 }) {
-  const [text, setText] = useState("");
-  const [bySaella, setBySaella] = useState(false);
-  const [before, setBefore] = useState<string | null>(null);
+  const [kept] = useState(() => replyDrafts.get(draftKey));
+  const [text, setText] = useState(kept?.text ?? "");
+  const [bySaella, setBySaella] = useState(kept?.bySaella ?? false);
+  const [before, setBefore] = useState<string | null>(kept?.before ?? null);
+  useEffect(() => {
+    if (text.trim() || before) replyDrafts.set(draftKey, { text, bySaella, before });
+    else replyDrafts.delete(draftKey);
+  }, [draftKey, text, bySaella, before]);
   const [drafting, setDrafting] = useState(false);
   const [sending, setSending] = useState(false);
   const [justSent, setJustSent] = useState(false);
@@ -68,7 +82,9 @@ export function ReplyBox({
     if (draft === null) return;
     setDrafting(true);
     window.setTimeout(() => {
-      if (text.trim() && !bySaella) setBefore(text);
+      // The words as they are now: some may have been typed while Saella wrote.
+      const now = replyDrafts.get(draftKey);
+      if (now?.text.trim() && !now.bySaella) setBefore(now.text);
       setText(draft);
       setMissing(false);
       setBySaella(true);
@@ -87,6 +103,7 @@ export function ReplyBox({
     setSending(true);
     window.setTimeout(() => {
       onSend(text.trim());
+      replyDrafts.delete(draftKey);
       setText("");
       setBySaella(false);
       setBefore(null);
@@ -119,7 +136,8 @@ export function ReplyBox({
           setText(e.target.value);
           setMissing(false);
           setBefore(null);
-          if (!e.target.value.trim()) setBySaella(false);
+          // Edited, it's the user's: the next draft offers Undo instead of writing over it.
+          setBySaella(false);
         }}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;

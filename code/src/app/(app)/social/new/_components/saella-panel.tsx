@@ -68,6 +68,8 @@ export type SaellaAi = {
   /** The change being made ("Shorter", or the user's words), while Saella works. */
   changing: string | null;
   onChange: (change: string) => void;
+  /** What one change costs. */
+  changeCost: number;
   onStartOver: () => void;
   /** Not enough credits for the last ask: how many more it needs. */
   short: number | null;
@@ -76,8 +78,8 @@ export type SaellaAi = {
 
 // Saella's panel on Write (designer 2026-12-09; prompt-first 2026-12-10). One box says what the post is about, with
 // reference photos (paperclip) and "Suggest an idea" (bulb) inside it and Write on its corner. Under it, "Add a
-// picture" (made from the words and the reference photos), then the networks it writes for as icons. No tone, no video, no
-// credit counts here (designer 2026-12-10). As tall as the post card beside it. Once Saella wrote: quick changes, the
+// picture" (made from the words and the reference photos), then the networks it writes for as icons. No tone, no video
+// here (designer 2026-12-10); Write says what it costs (designer 2026-12-16). As tall as the post card beside it. Once Saella wrote: quick changes, the
 // user's own words, Start over.
 export function SaellaPanel({ ai }: { ai: SaellaAi }) {
   const [ask, setAsk] = useState("");
@@ -146,6 +148,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
             placeholder="What's it about? e.g. New Ember mugs, 15% off this week"
             className="max-h-48 min-h-24"
             aria-invalid={ai.briefError ? true : undefined}
+            aria-describedby={ai.briefError || refError ? "np-brief-error" : undefined}
             onChange={(e) => ai.onBrief(e.target.value)}
             // A pasted image becomes a reference, as in the Templates writer.
             onPaste={(e) => {
@@ -168,7 +171,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
             </Hint>
           </InputGroupAddon>
         </InputGroup>
-        {(ai.briefError || refError) && <FieldError>{ai.briefError ?? refError}</FieldError>}
+        {(ai.briefError || refError) && <FieldError id="np-brief-error">{ai.briefError ?? refError}</FieldError>}
       </Field>
 
       {/* Picture first, right under the box it is made from (designer 2026-12-10); then who it writes for. */}
@@ -202,6 +205,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
                   variant="ghost"
                   size="xs"
                   aria-pressed={x.on}
+                  aria-describedby={ai.forError ? "np-for-error" : undefined}
                   // No outline, no tick (designer 2026-12-10): on = peach fill, off = no fill, muted text, faded icon.
                   className={cn(
                     "rounded-full px-2.5",
@@ -220,7 +224,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
           </div>
         </div>
       </div>
-      {ai.forError && <FieldError>Pick at least one network.</FieldError>}
+      {ai.forError && <FieldError id="np-for-error">Pick at least one network.</FieldError>}
       {/* Write comes last, after what it's about, the networks and the picture (designer 2026-12-10, was inside the box).
           Quiet (outline) until there is something to go on; still pressable: an empty Write says what is missing. */}
       <Button
@@ -231,7 +235,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
         onClick={ai.onWrite}
       >
         {ai.writing ? <Spinner data-icon="inline-start" /> : <SparklesIcon data-icon="inline-start" />}
-        {ai.written ? "Write again" : "Write it"}
+        {ai.written ? "Write again" : "Write it"} · {ai.cost} {ai.cost === 1 ? "credit" : "credits"}
       </Button>
       {making && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -245,7 +249,10 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
         <>
           <Separator />
           <div className="flex flex-col gap-3">
-            <h3 className="text-sm font-medium">Want a change?</h3>
+            {/* The price once, for every button and the box below (designer 2026-12-16). */}
+            <h3 className="text-sm font-medium">
+              Want a change? <span className="font-normal text-muted-foreground">· {creditsWord(ai.changeCost)}</span>
+            </h3>
             <div className="flex flex-wrap gap-1.5">
               {QUICK_CHANGES.map((c) => (
                 <Button
@@ -266,7 +273,11 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
               className="flex flex-col gap-1.5"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!ask.trim()) return setEmpty(true);
+                if (!ask.trim()) {
+                  setEmpty(true);
+                  e.currentTarget.querySelector("input")?.focus();
+                  return;
+                }
                 ai.onChange(ask.trim());
                 setAsk("");
               }}
@@ -277,6 +288,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
                   value={ask}
                   placeholder="Or say it, e.g. add the price"
                   aria-invalid={empty || undefined}
+                  aria-describedby={empty ? "np-change-error" : undefined}
                   onChange={(e) => {
                     setAsk(e.target.value);
                     setEmpty(false);
@@ -288,7 +300,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
                   </InputGroupButton>
                 </InputGroupAddon>
               </InputGroup>
-              {empty && <FieldError>Say what to change.</FieldError>}
+              {empty && <FieldError id="np-change-error">Say what to change.</FieldError>}
             </form>
             <Button variant="ghost" size="xs" className="-ml-2 self-start font-normal text-muted-foreground" onClick={ai.onStartOver}>
               <RotateCcwIcon data-icon="inline-start" />

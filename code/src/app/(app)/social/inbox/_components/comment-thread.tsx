@@ -52,12 +52,14 @@ import { moderation, needsReply, privateReplyRefusal, type InboxItem, type Socia
 import { socialActions, useSocial } from "@/lib/mock/social-store";
 import { SCROLL_PANE } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
+import { UnsavedDialog } from "@/components/saella/unsaved-dialog";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { DeletePostDialog } from "../../_components/delete-post-dialog";
 import { NOW_MS, personName, TEAM, whenShort } from "../../_components/model";
 import { PostViewSheet } from "../../_components/post-view-sheet";
 import { brand, postName } from "../../_components/rules";
-import { AccountAvatar, MediaTile } from "../../_components/shared";
-import { MSG_TIME, NetAvatar, ReplyBox } from "./inbox-parts";
+import { AccountAvatar, activeTab, MediaTile } from "../../_components/shared";
+import { hasReplyDraft, MSG_TIME, NetAvatar, ReplyBox } from "./inbox-parts";
 
 /** One post's comments on one page (PRD-12 AC-SOC-I-08): the Comments tab lists posts, not single comments. */
 export type Thread = {
@@ -107,13 +109,18 @@ export function CommentThread({
   onPrivate: (messageId: string, mailbox: number) => void;
 }) {
   const { accounts, collections } = useSocial();
-  const [targetId, setTargetId] = useState<string | null>(null);
+  // Opens on the comment with a reply begun here before, else the one waiting.
+  const [targetId, setTargetId] = useState<string | null>(() => (hasReplyDraft(targetOf(t).id) ? null : (t.items.find((c) => hasReplyDraft(c.id))?.id ?? null)));
   const target = t.items.find((c) => c.id === targetId) ?? targetOf(t);
-  const [tag, setTag] = useState(false);
+  // Ticked for one person: it never follows the box to someone else.
+  const [tagFor, setTagFor] = useState<string | null>(null);
+  const tag = tagFor === target.id;
   const [deleting, setDeleting] = useState<InboxItem | null>(null);
   const [privateTo, setPrivateTo] = useState<InboxItem | null>(null);
   const [viewPost, setViewPost] = useState(false);
   const [deletingPost, setDeletingPost] = useState<SocialPost | null>(null);
+  // The deleted comment took its ⋯ with it.
+  const deleteFocus = useFocusReturn(() => document.getElementById("ib-reply") ?? activeTab());
   const page = account?.name ?? target.page;
   const link = `https://www.${t.network}.com/northwind/${t.key}`;
   const open = t.items.filter(needsReply);
@@ -124,13 +131,15 @@ export function CommentThread({
   const canTag = t.network === "facebook" && !target.noAuthorId && !target.mention;
 
   const all = (fn: (c: InboxItem) => InboxItem) => t.items.forEach((c) => socialActions.updateInbox(c.id, fn));
+  // Reopen: what was marked done; a thread answered already goes back on its last comment, as in Messages.
+  const closed = t.items.filter((c) => !c.spam && c.status !== "open").sort((a, b) => activityOf(b) - activityOf(a));
   const setDone = (done: boolean) => {
-    // Only what this click changed comes back on Undo.
-    const changed = t.items.filter((c) => c.status === (done ? "open" : "done")).map((c) => c.id);
-    const put = (to: "open" | "done") => changed.forEach((id) => socialActions.updateInbox(id, (c) => ({ ...c, status: to })));
-    put(done ? "done" : "open");
+    const marked = t.items.filter((c) => c.status === "done");
+    const changed = done ? t.items.filter((c) => c.status === "open") : marked.some((c) => !c.spam) ? marked : closed.slice(0, 1);
+    changed.forEach((c) => socialActions.updateInbox(c.id, (x) => ({ ...x, status: done ? "done" : "open" })));
     toast.success(done ? "Marked as no reply needed" : "Moved back to unanswered", {
-      action: { label: "Undo", onClick: () => put(done ? "open" : "done") },
+      // Only what this click changed comes back, as it was.
+      action: { label: "Undo", onClick: () => changed.forEach((c) => socialActions.updateInbox(c.id, (x) => ({ ...x, status: c.status }))) },
     });
   };
   const assign = (who: string) => {
@@ -146,7 +155,7 @@ export function CommentThread({
     const reply = { text: words, by: CURRENT_USER, at: new Date(NOW_MS).toISOString() };
     onSent(t.key);
     window.setTimeout(() => socialActions.updateInbox(target.id, (x) => ({ ...x, status: "replied", replies: [...(x.replies ?? []), reply] })), 0);
-    setTag(false);
+    setTagFor(null);
     setTargetId(null);
   };
   const askPrivate = (c: InboxItem) => {
@@ -201,12 +210,14 @@ export function CommentThread({
                 No reply needed
               </DropdownMenuItem>
             ) : (
-              <DropdownMenuItem onSelect={() => setDone(false)}>
-                <RotateCcwIcon />
-                Reopen
-              </DropdownMenuItem>
+              closed.length > 0 && (
+                <DropdownMenuItem onSelect={() => setDone(false)}>
+                  <RotateCcwIcon />
+                  Reopen
+                </DropdownMenuItem>
+              )
             )}
-            <DropdownMenuSeparator />
+            {(open.length > 0 || closed.length > 0) && <DropdownMenuSeparator />}
             {otherHas && (
               <DropdownMenuItem onSelect={() => assign(CURRENT_USER)}>
                 <UserIcon />
@@ -348,6 +359,7 @@ export function CommentThread({
         <ReplyBox
           key={target.id}
           id="ib-reply"
+          draftKey={target.id}
           label={
             <>
               Replying to <span className="text-foreground">{firstName(target.who)}</span> as
@@ -365,7 +377,7 @@ export function CommentThread({
           extra={
             canTag && (
               <span className="flex items-center gap-2">
-                <Checkbox id="ib-tag" checked={tag} onCheckedChange={(v) => setTag(v === true)} />
+                <Checkbox id="ib-tag" checked={tag} onCheckedChange={(v) => setTagFor(v === true ? target.id : null)} />
                 <Label htmlFor="ib-tag" className="font-normal">
                   Tag {target.who} in the reply
                 </Label>
@@ -376,7 +388,7 @@ export function CommentThread({
       </div>
 
       <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent {...deleteFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this comment?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -442,18 +454,29 @@ export function CommentThread({
 function PrivateDialog({ to, page, onClose, onSend }: { to: InboxItem | null; page: string; onClose: () => void; onSend: (c: InboxItem, text: string) => void }) {
   const [text, setText] = useState("");
   const [missing, setMissing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const focus = useFocusReturn();
+  const close = () => {
+    setAsking(false);
+    setText("");
+    setMissing(false);
+    onClose();
+  };
+  // Words written and not sent: closing asks first (PATTERNS.md §9.10).
+  const requestClose = () => (text.trim() ? setAsking(true) : close());
+  const send = () => {
+    if (!text.trim()) {
+      setMissing(true);
+      document.getElementById("private-text")?.focus();
+      return;
+    }
+    if (to) onSend(to, text.trim());
+    setAsking(false);
+    setText("");
+  };
   return (
-    <Dialog
-      open={to !== null}
-      onOpenChange={(o) => {
-        if (!o) {
-          onClose();
-          setText("");
-          setMissing(false);
-        }
-      }}
-    >
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={to !== null} onOpenChange={(o) => !o && requestClose()}>
+      <DialogContent {...focus} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Message {to?.who} privately</DialogTitle>
           <DialogDescription>
@@ -462,6 +485,7 @@ function PrivateDialog({ to, page, onClose, onSend }: { to: InboxItem | null; pa
         </DialogHeader>
         <div className="flex flex-col gap-1.5">
           <Textarea
+            id="private-text"
             aria-label="Message"
             value={text}
             placeholder="Write a message…"
@@ -480,20 +504,21 @@ function PrivateDialog({ to, page, onClose, onSend }: { to: InboxItem | null; pa
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={requestClose}>
             Cancel
           </Button>
           {/* Never silently disabled (DESIGN.md §2): empty, it says what's missing. */}
-          <Button
-            onClick={() => {
-              if (!text.trim()) return setMissing(true);
-              if (to) onSend(to, text.trim());
-              setText("");
-            }}
-          >
-            Send
-          </Button>
+          <Button onClick={send}>Send</Button>
         </DialogFooter>
+        <UnsavedDialog
+          open={asking}
+          title="Send your message?"
+          description={`${to?.who ?? "They"} won't see it until you send it.`}
+          saveLabel="Send"
+          onKeepEditing={() => setAsking(false)}
+          onDiscard={close}
+          onSave={send}
+        />
       </DialogContent>
     </Dialog>
   );

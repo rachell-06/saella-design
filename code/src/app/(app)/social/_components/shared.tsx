@@ -359,6 +359,9 @@ export function MetricList({
  * outline tag with an icon). Two words only (designer 2026-12-08): Draft, and Sending (the post's word, `postStatus`)
  * in the yellow of its page mark. Scheduled, Published and Failed read on the page marks beside it.
  */
+/** Where focus goes when what opened a dialog is gone too (a deleted post or collection): the screen's open tab. */
+export const activeTab = () => document.querySelector<HTMLElement>("main [role=tab][data-state=active]");
+
 export function PostStatusTag({ label, className }: { label: "Draft" | "Sending"; className?: string }) {
   return <StatusBadge status={label === "Draft" ? "draft" : "post-sending"} className={className} />;
 }

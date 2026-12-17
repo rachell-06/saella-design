@@ -118,8 +118,9 @@ const CAPTIONS = [
   "Glaze test results are in.",
   "Thank you for 2,000 orders.",
 ];
-/** The collection of each caption above (social.ts socialCollections ids). */
-const CAPTION_COLLECTION = [1, 1, 5, 4, 5, 2, 5, 5, 3, 5, 2, 3, 5, 1, 4, 2, 3, 3, 1, 3];
+/** The collection of each caption above (social.ts socialCollections ids): only the ones that hold posts in Posts, so a
+ *  collection that is empty there has no results here either. */
+const CAPTION_COLLECTION = [1, 1, 1, 3, 1, 2, 1, 1, 3, 3, 2, 3, 2, 1, 1, 2, 3, 3, 1, 3];
 
 export type PostKind = "video" | "photo" | "photos" | "text";
 

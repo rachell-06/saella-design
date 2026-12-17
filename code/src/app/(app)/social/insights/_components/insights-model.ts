@@ -53,6 +53,8 @@ export function frShort(a: number, b: number) {
 }
 export const int = (v: number) => Math.round(v).toLocaleString("en-US");
 export const signed = (v: number) => (v >= 0 ? `+${int(v)}` : `−${int(-v)}`);
+/** Net followers in a range: "+312", "−12", "0". */
+export const netNum = (v: number) => (v === 0 ? "0" : signed(v));
 export const pct1 = (v: number) => `${(v * 100).toFixed(1)}%`;
 export const pct0 = (v: number) => `${Math.round(v * 100)}%`;
 export const plural = (n: number, w: string) => `${int(n)} ${w}${n === 1 ? "" : "s"}`;
@@ -342,6 +344,17 @@ export function cmpOf(pages: Page[], S: Span, only?: (t: InsightTarget) => boole
   return { v: judge(a, b, S), a, b, act, left };
 }
 
+/**
+ * Followers' change: net followers this range vs the compare range. % only when both grew; a range that lost
+ * followers (or none) makes % meaningless ("▼ 57 (127%)"), so the difference alone. Up = this range did better.
+ */
+export function folChg(a: number, b: number): Chg {
+  if (a > 0 && b > 0) return chgN(a, b)!;
+  const d = a - b;
+  if (!d) return { text: "0", tone: "flat" };
+  return { text: `${d > 0 ? "▲" : "▼"} ${diffNum(d)}`, tone: d > 0 ? "up" : "down" };
+}
+
 /** A change: up green, down red, under 1% grey with one decimal (B4). Arrow + text, never colour alone. */
 export type Chg = { text: string; tone: "up" | "down" | "flat" };
 export function chg(a: number | null | undefined, b: number | null | undefined): Chg | null {
@@ -397,8 +410,9 @@ export function kpiOf(pages: Page[], S: Span, word: string) {
   else if (c) {
     const fa = follow(c.act, S.s, S.e);
     const fb = follow(c.act, S.cs, S.ce);
-    const x = fa && fb ? chgN(fa.gain, fb.gain) : null;
-    if (x && fa && fb) folPill = { chg: x, tip: part ? `New followers, ${part}: ${signed(fa.gain)} vs ${signed(fb.gain)}` : `New followers vs ${fr(S.cs, S.ce)}: ${signed(fb.gain)}` };
+    const x = fa && fb ? folChg(fa.gain, fb.gain) : null;
+    if (x && fa && fb)
+      folPill = { chg: x, tip: part ? `${part}: ${netNum(fa.gain)} vs ${netNum(fb.gain)}` : `${fr(S.cs, S.ce)}: ${fb.gain < 0 ? "lost" : "gained"} ${int(Math.abs(fb.gain))}` };
   }
   return { cur, f, c, pill, folPill, part };
 }

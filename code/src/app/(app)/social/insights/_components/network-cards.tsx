@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { NETWORK_STATS, type InsightNetwork } from "@/lib/mock/social-insights";
 import { cn } from "@/lib/utils";
 import { NetworkIcon } from "../../_components/network-icon";
-import { type Page, type Span, LINKEDIN_VIEWS, NET_NAME, chgD, chgN, cmpOf, countOf, follow, fr, int, signed, sum } from "./insights-model";
+import { type Page, type Span, LINKEDIN_VIEWS, NET_NAME, chgD, chgN, cmpOf, countOf, folChg, follow, fr, int, netNum, sum } from "./insights-model";
 import { ChangeText, ConnectButton, GreyNote, NotProvided, npWhy } from "./insights-parts";
 
 export function NetworkCards({ pages, networks, span, onNetwork }: { pages: Page[]; networks: InsightNetwork[]; span: Span; onNetwork: (n: InsightNetwork) => void }) {
@@ -45,10 +45,13 @@ function NetworkCard({ network, pages, span: S, onOpen }: { network: InsightNetw
   // The compare column: the difference per row as a number ("▼ 1,154", "▲ 12K"); the full number it was in the tip.
   // Some Pages left out (not there for both ranges, B1): the row total counts them, the change does not, so the tip names both sides.
   const part = ok && c!.left.length ? `${c!.act.length} of ${all} ${stats.unit === "Page" ? "Pages" : "accounts"}: ` : "";
-  const slot = (a: number | null | undefined, b: number | null | undefined, was: (b: number) => string = int) => {
+  // Followers compares net followers of the two ranges (folChg: % never shown here, so the difference alone).
+  const slot = (a: number | null | undefined, b: number | null | undefined, fol = false) => {
     if (!ok) return null;
-    const x = chgD(a, b);
-    return <span className="w-16 text-right text-xs">{x && b != null ? <ChangeText chg={x} tip={part ? `${part}${was(a!)} vs ${was(b)}` : `Was ${was(b)}`} /> : null}</span>;
+    const x = fol ? (a != null && b != null ? folChg(a, b) : null) : chgD(a, b);
+    const tipOf = (b: number) =>
+      fol ? (part ? `${part}${netNum(a!)} vs ${netNum(b)}` : `${fr(S.cs, S.ce)}: ${b < 0 ? "lost" : "gained"} ${int(Math.abs(b))}`) : part ? `${part}${int(a!)} vs ${int(b)}` : `Was ${int(b)}`;
+    return <span className="w-16 text-right text-xs">{x && b != null ? <ChangeText chg={fol ? { ...x, text: x.text.replace(/ \(.*\)$/, "") } : x} tip={tipOf(b)} /> : null}</span>;
   };
 
   return (
@@ -97,20 +100,16 @@ function NetworkCard({ network, pages, span: S, onOpen }: { network: InsightNetw
       </div>
 
       <dl className="flex flex-col gap-1.5 border-t pt-2.5 text-sm">
-        <Row label="Followers" extra={slot(fa?.gain, fb?.gain, (b) => `${signed(b)} new`)}>
+        {/* Net followers in the range, as every other row counts the range; the total on hover (as the KPI card). */}
+        <Row label="Followers" extra={slot(fa?.gain, fb?.gain, true)}>
           {none ? (
             <NotProvided />
           ) : f ? (
-            <>
-              {int(f.end)}
-              {!ok && (
-                <Hint label={`New followers, ${fr(S.s, S.e)}`}>
-                  <span tabIndex={0} className="ml-1.5 rounded-sm text-xs font-normal text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-                    {signed(f.gain)}
-                  </span>
-                </Hint>
-              )}
-            </>
+            <Hint label={`${int(f.end)} followers in total`}>
+              <span tabIndex={0} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+                {netNum(f.gain)}
+              </span>
+            </Hint>
           ) : (
             "–"
           )}

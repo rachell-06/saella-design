@@ -1,23 +1,20 @@
 "use client";
 
 // Top posts | Top collections (design "L1"), side by side. Columns Views · Reactions · Comments · Shares (the KPI
-// names, so every network lines up). All networks: the best post of each network, with its Channel; one network: its
+// names, so every network lines up). All networks: the best post of each network, its network in the subtitle; one network: its
 // top 5. A post row shows its best page's numbers, as its sheet does (B12). Collections: top 5 by views over the pages
-// in view, the same numbers as the collection's sheet. Rows open sheets (PATTERNS.md 9.1).
+// in view, the same numbers as the collection's sheet. Rows open sheets (PATTERNS.md 9.1). Drawn as the app's tables
+// (DataTable look: bordered box, tinted header row, row lines, hover), so the card title sits above a real table.
 
 import { FolderIcon, ImageIcon, ImagesIcon, PlayIcon, TypeIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { InsightNetwork, InsightTarget } from "@/lib/mock/social-insights";
 import { cn } from "@/lib/utils";
 import { NetworkIcon } from "../../_components/network-icon";
 import { type Page, type Span, type TopCollection, type TopPost, NET_NAME, clock, fd, fr, int, plural, topPosts } from "./insights-model";
 import { npWhy } from "./insights-parts";
-
-const GRID = "grid grid-cols-[1.25rem_2.25rem_minmax(0,1fr)_repeat(4,4rem)] items-start gap-x-2";
-// All networks: the network icon takes the thumbnail's place; its name goes in the subtitle, so the title keeps room.
-const GRID_CH = "grid grid-cols-[1.25rem_minmax(0,1fr)_repeat(4,4rem)] items-start gap-x-2";
-const HEAD = ["Views", "Reactions", "Comments", "Shares"];
 
 /** A post's thumbnail: its kind, and a video's length. */
 export function PostThumb({ t, className }: { t: Pick<InsightTarget, "kind" | "dur">; className?: string }) {
@@ -30,21 +27,74 @@ export function PostThumb({ t, className }: { t: Pick<InsightTarget, "kind" | "d
   );
 }
 
-function Numbers({ v }: { v: [number, number, number, number] }) {
+const HEAD = ["Views", "Reactions", "Comments", "Shares"];
+// Each number column just fits its header; the title column takes the rest.
+const COL_W = ["w-20", "w-23", "w-24", "w-18"];
+
+/** The table frame every list uses: the DataTable box, a fixed layout so long titles truncate. */
+function ListTable({ first, label, children }: { first: string; label: string; children: React.ReactNode }) {
   return (
-    <>
+    <div className="overflow-hidden rounded-card border">
+      <Table aria-label={label} className="table-fixed">
+        <colgroup>
+          <col />
+          {COL_W.map((w) => (
+            <col key={w} className={w} />
+          ))}
+        </colgroup>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="px-3">{first}</TableHead>
+            {HEAD.map((h) => (
+              <TableHead key={h} className="px-3">
+                {h}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>{children}</TableBody>
+      </Table>
+    </div>
+  );
+}
+
+/** A clickable row (PATTERNS.md 9.1): the whole row opens the sheet; the title is its keyboard button. */
+function ListRow({ lead, title, sub, v, label, onOpen }: { lead: React.ReactNode; title: string; sub: string; v: [number | null, number | null, number | null, number | null]; label: string; onOpen: () => void }) {
+  return (
+    <TableRow
+      className="cursor-pointer"
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("button")) return;
+        // A cell takes no focus: the title does, so closing the sheet lands back on this row.
+        e.currentTarget.querySelector("button")?.focus();
+        onOpen();
+      }}
+    >
+      <TableCell className="px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-3">
+          {lead}
+          <div className="flex min-w-0 flex-col">
+            <Button variant="ghost" className="h-auto min-w-0 justify-start border-0 p-0 font-medium hover:bg-transparent" aria-label={label} onClick={onOpen}>
+              <span className="truncate" title={title}>
+                {title}
+              </span>
+            </Button>
+            <span className="truncate text-sm text-muted-foreground tabular-nums">{sub}</span>
+          </div>
+        </div>
+      </TableCell>
       {v.map((x, i) => (
-        <span key={i} className="text-right tabular-nums">
-          {int(x)}
-        </span>
+        <TableCell key={i} className="px-3 py-2.5 tabular-nums">
+          {/* No number: the cell stays empty, never 0 (DESIGN.md §2 "Tables"). */}
+          {x === null ? null : int(x)}
+        </TableCell>
       ))}
-    </>
+    </TableRow>
   );
 }
 
 export function TopPostsCard({ pages, networks, net, span: S, onPost }: { pages: Page[]; networks: InsightNetwork[]; net: InsightNetwork | null; span: Span; onPost: (t: TopPost) => void }) {
   const all = !net;
-  const grid = all ? GRID_CH : GRID;
   const rows = all
     ? networks.map((n) => {
         const ps = pages.filter((p) => p.network === n);
@@ -56,57 +106,40 @@ export function TopPostsCard({ pages, networks, net, span: S, onPost }: { pages:
   const none = !all && pages.length > 0 && pages.every((p) => !p.stats);
 
   return (
-    <Card className="gap-2">
+    <Card className="gap-4">
       <CardHeader>
         <CardTitle className="font-heading text-base font-medium">
           <h2>Top posts</h2>
         </CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col px-2.5">
+      <CardContent>
         {none || !rows.some((r) => r.top) ? (
-          <p className="px-2 py-4 text-sm text-muted-foreground">{none ? npWhy(pages[0]) : `No posts went out in ${fr(S.s, S.e)}`}</p>
+          <p className="py-4 text-sm text-muted-foreground">{none ? npWhy(pages[0]) : `No posts went out in ${fr(S.s, S.e)}`}</p>
         ) : (
-          <>
-            <div aria-hidden className={cn(grid, "px-2 pb-1 text-xs text-muted-foreground")}>
-              <span />
-              {!all && <span />}
-              <span />
-              {HEAD.map((h) => (
-                <span key={h} className="text-right">{h}</span>
-              ))}
-            </div>
-            {rows.map(({ n, ps, top }, i) => {
-              const channel = all && (
-                <span className="flex h-5 items-center">
-                  <NetworkIcon network={n} size={16} />
-                </span>
-              );
-              if (!top)
-                return (
-                  <div key={n} className={cn(grid, "px-2 py-2")}>
-                    {channel}
-                    <span className="col-span-5 text-sm text-muted-foreground">{NET_NAME[n]} · {ps.length && ps.every((p) => !p.stats) ? "Not provided" : "No posts"}</span>
-                  </div>
-                );
-              return (
-                <Button
+          <ListTable first="Post" label="Top posts">
+            {rows.map(({ n, ps, top }) =>
+              !top ? (
+                <TableRow key={n} className="hover:bg-transparent">
+                  <TableCell colSpan={5} className="px-3 py-2.5">
+                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                      <NetworkIcon network={n} size={16} />
+                      {NET_NAME[n]} · {ps.length && ps.every((p) => !p.stats) ? "Not provided" : "No posts"}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                <ListRow
                   key={top.t.id}
-                  variant="ghost"
-                  className={cn(grid, "h-auto w-full justify-stretch px-2 py-2 text-left font-normal")}
-                  aria-label={`${top.t.text} ${int(top.views)} views`}
-                  onClick={() => onPost(top)}
-                >
-                  {all ? channel : <span className="text-center text-sm text-muted-foreground tabular-nums">{i + 1}</span>}
-                  {!all && <PostThumb t={top.t} />}
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-medium">{top.t.text}</span>
-                    <span className="text-sm text-muted-foreground tabular-nums">{all ? `${NET_NAME[n]} · ${fd(top.t.day)}` : fd(top.t.day)}</span>
-                  </span>
-                  <Numbers v={[top.views, top.likes, top.comments, top.shares]} />
-                </Button>
-              );
-            })}
-          </>
+                  lead={all ? <NetworkIcon network={n} size={16} /> : <PostThumb t={top.t} />}
+                  title={top.t.text}
+                  sub={all ? `${NET_NAME[n]} · ${fd(top.t.day)}` : fd(top.t.day)}
+                  v={[top.views, top.likes, top.comments, top.shares]}
+                  label={`${top.t.text} ${int(top.views)} views`}
+                  onOpen={() => onPost(top)}
+                />
+              )
+            )}
+          </ListTable>
         )}
       </CardContent>
     </Card>
@@ -115,39 +148,33 @@ export function TopPostsCard({ pages, networks, net, span: S, onPost }: { pages:
 
 export function TopCollectionsCard({ rows, span: S, onOpen, empty }: { rows: TopCollection[]; span: Span; onOpen: (id: number) => void; empty?: string }) {
   return (
-    <Card className="gap-2">
+    <Card className="gap-4">
       <CardHeader>
         <CardTitle className="font-heading text-base font-medium">
           <h2>Top collections</h2>
         </CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col px-2.5">
+      <CardContent>
         {!rows.length ? (
-          <p className="px-2 py-4 text-sm text-muted-foreground">{empty ?? `No posts went out in ${fr(S.s, S.e)}`}</p>
+          <p className="py-4 text-sm text-muted-foreground">{empty ?? `No posts went out in ${fr(S.s, S.e)}`}</p>
         ) : (
-          <>
-            <div aria-hidden className={cn(GRID, "px-2 pb-1 text-xs text-muted-foreground")}>
-              <span />
-              <span />
-              <span />
-              {HEAD.map((h) => (
-                <span key={h} className="text-right">{h}</span>
-              ))}
-            </div>
-            {rows.map((c, i) => (
-              <Button key={c.id} variant="ghost" className={cn(GRID, "h-auto w-full justify-stretch px-2 py-2 text-left font-normal")} onClick={() => onOpen(c.id)}>
-                <span className="text-center text-sm text-muted-foreground tabular-nums">{i + 1}</span>
-                <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-card text-muted-foreground">
-                  <FolderIcon className="size-4" />
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate font-medium">{c.name}</span>
-                  <span className="text-sm text-muted-foreground tabular-nums">{plural(c.posts, "post")}</span>
-                </span>
-                <Numbers v={[c.tot.views ?? 0, c.tot.likes ?? 0, c.tot.comments ?? 0, c.tot.shares ?? 0]} />
-              </Button>
+          <ListTable first="Collection" label="Top collections">
+            {rows.map((c) => (
+              <ListRow
+                key={c.id}
+                lead={
+                  <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-card text-muted-foreground">
+                    <FolderIcon className="size-4" />
+                  </span>
+                }
+                title={c.name}
+                sub={plural(c.posts, "post")}
+                v={[c.tot.views, c.tot.likes, c.tot.comments, c.tot.shares]}
+                label={c.name}
+                onOpen={() => onOpen(c.id)}
+              />
             ))}
-          </>
+          </ListTable>
         )}
       </CardContent>
     </Card>

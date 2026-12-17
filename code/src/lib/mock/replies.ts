@@ -3,6 +3,7 @@
 // Replied count always equals the batch's replies number shown elsewhere in the report.
 
 import type { RecipientRow, ReportBatch } from "@/lib/mock/batches";
+import { NOW } from "@/lib/mock/constants";
 
 export type ReplyIntent = "meet" | "question" | "ooo" | "not-interested" | "wrong-person";
 
@@ -35,9 +36,11 @@ export function withReplies(b: ReportBatch, rows: RecipientRow[]): ReplyRow[] {
     const r = eligible[Math.floor(j * stride)];
     const h = hash(r.id);
     const intent = INTENTS[SHARES.findIndex((s) => (h % 1000) / 1000 < s)].value;
-    // Replies land 10 minutes to about 2 days after the open.
+    // Replies land 10 minutes to about 2 days after the open, never after now.
     const opened = new Date(r.lastActivity ?? b.sentAt ?? `${b.createdOn}T02:00:00Z`).getTime();
-    const at = new Date(opened + (10 + (Math.floor(h / 1000) % 2870)) * 60_000).toISOString();
+    const after = 10 + (Math.floor(h / 1000) % 2870);
+    const left = Math.max(0, (Date.parse(NOW) - opened) / 60_000);
+    const at = new Date(opened + (after <= left ? after : Math.floor((after / 2880) * left)) * 60_000).toISOString();
     replied.set(r.id, { intent, at });
   }
   return rows.map((r) => (replied.has(r.id) ? { ...r, reply: replied.get(r.id) } : r));

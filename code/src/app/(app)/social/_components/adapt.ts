@@ -1,12 +1,8 @@
 // One content → Saella fits it to each network → one review (New post, designer 2026-12-03; also the agent's social
 // task). Mock transforms only: what the real "adapt" would do per network (length, hashtags, link, media), plus the
 // problems left after adapting, said as the fix the user makes ("add a video").
-import type { SocialAccount, SocialMedia, SocialNetwork } from "@/lib/mock/social";
-import { socialAccounts } from "@/lib/mock/social";
+import type { SocialAccount, SocialMedia, SocialNetwork, SocialPost, SocialTarget } from "@/lib/mock/social";
 import { brand, checkPost, NETWORK_RULES, textLength } from "./rules";
-
-/** Pages a post can go to: every connected account (blocked ones say why, `blockedReason`). */
-export const POST_ACCOUNTS: SocialAccount[] = socialAccounts;
 
 /** Why a page can't be picked right now, or null when it can. One name for a broken page everywhere: "Disconnected"
  *  + Connect (designer 2026-12-10: Accounts, New post, Insights). No permission (EC-SOC-08) has no fix here: a page admin gives it. */
@@ -19,6 +15,12 @@ export function blockedReason(a: SocialAccount): { text: string; fix: string | n
   if (!a.canPublish) return { text: "No permission", fix: null, kind: "permission" };
   return null;
 }
+
+/** A page still to post whose account was disconnected meanwhile (or removed with its login): it won't go out there. */
+export const pageOff = (t: Pick<SocialTarget, "status">, a: SocialAccount | undefined) => t.status === "queued" && (!a || blockedReason(a)?.kind === "disconnected");
+/** How many posts still to go out are waiting for one of these pages (asked before disconnecting them). */
+export const waitingFor = (posts: readonly SocialPost[], pageIds: number[]) =>
+  posts.filter((p) => p.targets.some((t) => t.status === "queued" && pageIds.includes(t.accountId))).length;
 
 const HASHTAGS = "#handmade #ceramics #tableware";
 const URL_RE = /\b(?:https?:\/\/)?[a-z0-9-]+\.[a-z]{2,}(?:\/[^\s,]*)?/gi;

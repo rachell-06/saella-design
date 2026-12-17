@@ -6,6 +6,7 @@ import { FieldError } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DatePicker, TimePicker } from "@/components/saella/date-picker";
 import { Hint } from "@/components/saella/hint";
@@ -13,7 +14,7 @@ import type { SocialAccount, SocialNetwork } from "@/lib/mock/social";
 import { NetworkIcon } from "../../_components/network-icon";
 import { PostPreview, type PreviewMedia } from "../../_components/post-preview";
 import { brand } from "../../_components/rules";
-import { needsPick, pagesWord, type PageRow, type PickedAt, type When } from "./compose-model";
+import { awayText, needsPick, pagesWord, type AwayPage, type PageRow, type PickedAt, type When } from "./compose-model";
 import { PageRail, pageName } from "./page-rail";
 import { NEW_TIKTOK, TiktokConsent, TiktokSettings, type TiktokChoice } from "./tiktok-card";
 
@@ -44,6 +45,11 @@ export type WhenProps = {
   minDate: string;
   label: string;
   onSend: () => void;
+  sending: boolean;
+  /** Saella is still at work on the post: the button waits, the line under it says for what. */
+  waiting?: string;
+  /** Every page has a problem: the button goes to Write instead of sending. */
+  stuck: boolean;
   /** Some pages are left out (a problem on Write): the button sends the rest. */
   partial: boolean;
   /** A TikTok account posts: TikTok's agreement line under the button; `branded` names the Branded Content Policy. */
@@ -63,6 +69,8 @@ export function StepReview({
   aiMade,
   previewWhen,
   onFix,
+  away,
+  onFixAway,
   when,
 }: {
   rows: PageRow[];
@@ -77,6 +85,9 @@ export function StepReview({
   previewWhen: (r: PageRow) => string;
   /** Back to Write on this page, to fix what blocks it. */
   onFix: (id: number) => void;
+  /** Pages the post was for that can't take it now; `onFixAway` goes to Pages, where Connect is. */
+  away: AwayPage[];
+  onFixAway: () => void;
   when: WhenProps;
 }) {
   const row = rows.find((r) => r.a.id === sel) ?? rows[0];
@@ -108,7 +119,7 @@ export function StepReview({
                   Fix in Write
                 </Button>
               </p>
-            ) : (picks.length > 0 || out.length > 0) && (
+            ) : (picks.length > 0 || out.length > 0 || away.length > 0) && (
               <div className="flex flex-col gap-1 text-sm">
                 {picks.length > 0 && (
                   <p className="flex items-center gap-2">
@@ -123,6 +134,17 @@ export function StepReview({
                     <Button variant="link" className={NOTE_LINK} onClick={() => onFix(out[0].a.id)}>
                       Fix it
                     </Button>
+                  </p>
+                )}
+                {away.length > 0 && (
+                  <p className="flex items-center gap-2">
+                    <CircleAlertIcon aria-hidden className="size-4 shrink-0 text-destructive-soft-foreground" />
+                    {awayText(away)}
+                    {away.some((p) => p.fix) && (
+                      <Button variant="link" className={NOTE_LINK} onClick={onFixAway}>
+                        Fix it
+                      </Button>
+                    )}
                   </p>
                 )}
               </div>
@@ -201,12 +223,17 @@ function WhenCard({
   minDate,
   label,
   onSend,
+  sending,
+  waiting,
+  stuck,
   partial,
   consent,
 }: WhenProps) {
+  // "Fix in Write" only leads back there, so it never waits.
+  const held = !!waiting && !stuck;
   const button = (
-    <Button size="lg" className="w-full" onClick={onSend}>
-      {when === "now" ? <SendIcon data-icon="inline-start" /> : <CalendarClockIcon data-icon="inline-start" />}
+    <Button size="lg" className="w-full" disabled={sending || held} aria-busy={sending || held || undefined} onClick={onSend}>
+      {sending || held ? <Spinner data-icon="inline-start" /> : stuck ? <PencilIcon data-icon="inline-start" /> : when === "now" ? <SendIcon data-icon="inline-start" /> : <CalendarClockIcon data-icon="inline-start" />}
       {label}
     </Button>
   );
@@ -262,7 +289,7 @@ function WhenCard({
               {!perNet && (
                 <div className="flex flex-col gap-2 pl-6">
                   <Picker id="np-at" label="" at={shared} min={minDate} invalid={!!sharedError} onChange={onShared} />
-                  {sharedError && <FieldError>{sharedError}</FieldError>}
+                  {sharedError && <FieldError id="np-at-error">{sharedError}</FieldError>}
                   {nets.map((t) => clashLine(t, true))}
                 </div>
               )}
@@ -285,7 +312,7 @@ function WhenCard({
                         <span className="text-muted-foreground">{pagesWord(t.pages)}</span>
                       </span>
                       <Picker id={`np-at-${t.n}`} label={`${brand(t.n)} `} at={t.at} min={minDate} invalid={!!t.error} onChange={(at) => onNet(t.n, at)} />
-                      {t.error && <FieldError>{t.error}</FieldError>}
+                      {t.error && <FieldError id={`np-at-${t.n}-error`}>{t.error}</FieldError>}
                       {clashLine(t, false)}
                     </li>
                   ))}
@@ -297,20 +324,27 @@ function WhenCard({
       </Tabs>
       <Separator className="my-1" />
       {partial ? <Hint label="Pages with a problem are left out">{button}</Hint> : button}
+      {waiting && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {waiting}
+        </p>
+      )}
       {consent && <TiktokConsent branded={consent.branded} />}
     </aside>
   );
 }
 
-/** A day and a time side by side; `label` names the network for screen readers ("Instagram date"). */
+/** A day and a time side by side; `label` names the network for screen readers ("Instagram date"). Its error line has
+ *  the id `<id>-error`. */
 function Picker({ id, label, at, min, invalid, onChange }: { id: string; label: string; at: PickedAt; min: string; invalid: boolean; onChange: (at: PickedAt) => void }) {
+  const error = invalid ? `${id}-error` : undefined;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2">
-      <DatePicker aria-label={`${label}Date`} value={at.date} min={min} invalid={invalid} onChange={(date) => onChange({ ...at, date })} />
+    <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
+      <DatePicker id={`${id}-date`} aria-describedby={error} aria-label={`${label}Date`} value={at.date} min={min} invalid={invalid} onChange={(date) => onChange({ ...at, date })} className="gap-1 px-2" />
       <Label htmlFor={id} className="sr-only">
         {label}Time
       </Label>
-      <TimePicker id={id} value={at.time} invalid={invalid} onChange={(time) => onChange({ ...at, time })} />
+      <TimePicker id={id} aria-describedby={error} value={at.time} invalid={invalid} onChange={(time) => onChange({ ...at, time })} className="gap-1 pl-2" />
     </div>
   );
 }

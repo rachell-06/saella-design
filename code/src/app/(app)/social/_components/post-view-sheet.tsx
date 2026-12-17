@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BanIcon, Clock3Icon, CopyIcon, EllipsisIcon, ExternalLinkIcon, PencilIcon, RotateCwIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,12 +20,14 @@ import { INBOX_NETWORKS, threadKey, type InboxItem, type SocialAccount, type Soc
 import { commentsOf, likersOf } from "@/lib/mock/social-people";
 import { useSocial } from "@/lib/mock/social-store";
 import { SCROLL_SHEET_BODY } from "@/lib/scroll";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { cn } from "@/lib/utils";
 import { dayKey, dayLabel, NOW_MS, phaseOf, postStatus, targetAt, timeOf, timeParts, whenOf, whenShort, whenText } from "./model";
-import { adapt } from "./adapt";
+import { adapt, pageOff } from "./adapt";
+import { PublishNowDialog } from "./publish-now-dialog";
 import { PageMark } from "./page-marks";
 import { ago, PostPreview } from "./post-preview";
-import { cancelPost, postActions, publishNow, retryableOf, retryFailed } from "./post-ops";
+import { cancelPost, postActions, retryableOf, retryFailed } from "./post-ops";
 import { PreviewSwitcher, type SwitchItem } from "./preview-switcher";
 import { brand, isDue, issueText, kindLabel, NET_LABEL, postName } from "./rules";
 import { accountProblem, reconnectLogin } from "./reconnect";
@@ -45,6 +47,7 @@ export function PostViewSheet({
   modal = false,
   canConnect = true,
   onCompose,
+  onScheduled,
 }: {
   post: SocialPost | null;
   accounts: readonly SocialAccount[];
@@ -60,16 +63,19 @@ export function PostViewSheet({
   canConnect?: boolean;
   /** Posts opens Edit and Duplicate in its composer modal (designer 2026-12-10); elsewhere they go to /social/new. */
   onCompose?: (query: string) => void;
+  /** "Schedule again" saved a new time. */
+  onScheduled?: (postId: number, at: string) => void;
 }) {
   // The post shown last: on close the prop is already null, but focus still goes back to its row.
   const last = useRef<number | null>(null);
+  const focus = useFocusReturn();
   useEffect(() => {
     if (post) last.current = post.id;
   }, [post]);
   if (modal)
     return (
       <Dialog open={post !== null} onOpenChange={(o) => !o && onClose()}>
-        <DialogContent className="flex max-h-[min(90vh,52rem)] w-full flex-col gap-0 p-0 sm:max-w-4xl">
+        <DialogContent {...focus} className="flex max-h-[min(90vh,52rem)] w-full flex-col gap-0 p-0 sm:max-w-4xl">
           {post && <Body key={post.id} post={post} accounts={accounts} collections={collections} onDelete={() => onDelete(post)} canConnect={canConnect} inInbox />}
         </DialogContent>
       </Dialog>
@@ -85,7 +91,7 @@ export function PostViewSheet({
           to.focus();
         }}
       >
-        {post && <Body key={post.id} post={post} accounts={accounts} collections={collections} onDelete={() => onDelete(post)} canConnect={canConnect} onCompose={onCompose} />}
+        {post && <Body key={post.id} post={post} accounts={accounts} collections={collections} onDelete={() => onDelete(post)} canConnect={canConnect} onCompose={onCompose} onScheduled={onScheduled} />}
       </SheetContent>
     </Sheet>
   );
@@ -99,6 +105,7 @@ function Body({
   canConnect,
   inInbox = false,
   onCompose,
+  onScheduled,
 }: {
   post: SocialPost;
   accounts: readonly SocialAccount[];
@@ -108,8 +115,10 @@ function Body({
   /** Opened from the Inbox: the previews' comments don't point back to it. */
   inInbox?: boolean;
   onCompose?: (query: string) => void;
+  onScheduled?: (postId: number, at: string) => void;
 }) {
   const { inbox } = useSocial();
+  const [publishing, setPublishing] = useState(false);
   const st = postStatus(post);
   const at = whenOf(post);
   const multi = timeParts(post).length > 1;
@@ -187,7 +196,7 @@ function Body({
           </Hint>
           <DropdownMenuContent align="start" side="top">
             {can.publishNow && (
-              <DropdownMenuItem onSelect={() => publishNow(post)}>
+              <DropdownMenuItem onSelect={() => setPublishing(true)}>
                 <SendIcon />
                 Publish now
               </DropdownMenuItem>
@@ -232,7 +241,7 @@ function Body({
               </Link>
             </Button>
           ))}
-        {can.scheduleAgain && <ScheduleAgainButton post={post} primary />}
+        {can.scheduleAgain && <ScheduleAgainButton post={post} primary onScheduled={(at) => onScheduled?.(post.id, at)} />}
         {/* One failed page: its own Retry in the rail is enough (designer 2026-12-08: Retry shown twice). */}
         {failed.length > 1 && (
           <Button size="sm" onClick={() => retryFailed(post)}>
@@ -241,6 +250,7 @@ function Body({
           </Button>
         )}
       </SheetFooter>
+      <PublishNowDialog post={publishing ? post : null} onClose={() => setPublishing(false)} />
     </>
   );
 }
@@ -280,7 +290,11 @@ function items(
     const fixed = t.status === "failed" && t.issue === "reconnect" && a && !accountProblem(a);
     const broken = t.status === "failed" && t.issue === "reconnect" && !!a && !!accountProblem(a);
     // A member can't reconnect: the reason says who can (as Posts' alert does), no button.
-    const why = fixed
+    const off = pageOff(t, a);
+    const why = off
+      ? // Disconnected while the post waited: it won't go out here unless the page comes back first.
+        `Disconnected. ${!a ? "It won't go out here." : canConnect ? "Connect it to post here." : "Ask a workspace admin."}`
+      : fixed
       ? `${brand(t.network)} is connected again. Retry to send it.`
       : broken
         ? // One button for a page that failed on a lost login (designer 2026-12-09): Reconnect, then Saella sends it again.
@@ -304,7 +318,7 @@ function items(
       stats: live ? <PageStats network={t.network} metrics={t.metrics} /> : undefined,
       // The page's mark leads the row (its avatar + its state; the network is named on the group above, designer
       // 2026-12-10), nothing on the right: more room for the name and Retry (designer 2026-12-08).
-      mark: <PageMark target={t} account={a} size={32} due={due} avatar />,
+      mark: <PageMark target={t} account={a} size={32} due={due} off={off} avatar />,
       // Retry this page only, from its row (with 2+ failed, the footer's Retry sends them all).
       action:
         t.status === "failed" && t.issue !== "tiktok_drafts" && !broken ? (
@@ -330,7 +344,7 @@ function items(
               <span
                 className={cn(
                   "text-sm",
-                  t.status === "failed"
+                  t.status === "failed" || off
                     ? "text-destructive-soft-foreground"
                     : t.issue || t.status === "removed"
                       ? "text-warning-soft-foreground"
@@ -339,6 +353,11 @@ function items(
               >
                 {why}
               </span>
+            )}
+            {off && canConnect && a && (
+              <Button variant="outline" size="sm" onClick={() => reconnectLogin(a)}>
+                Connect
+              </Button>
             )}
             {/* The one fix for a lost login, beside its reason: it reconnects and sends the page again (no Retry beside it). */}
             {broken && canConnect && a && (

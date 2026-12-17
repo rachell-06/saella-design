@@ -16,7 +16,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { SUPPORTED_NETWORKS, type SocialNetwork, type SocialPost } from "@/lib/mock/social";
 import { socialActions, socialNow, useSocial } from "@/lib/mock/social-store";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { brand, LIVE_DELETE } from "./rules";
+import { activeTab } from "./shared";
 
 const list = (b: string[]) => (b.length < 2 ? (b[0] ?? "") : `${b.slice(0, -1).join(", ")} and ${b.at(-1)}`);
 const names = (nets: SocialNetwork[]) => list(nets.map(brand));
@@ -28,9 +30,10 @@ const names = (nets: SocialNetwork[]) => list(nets.map(brand));
  * Asks first: taking a post down can't be undone.
  */
 export function DeletePostDialog({ post, onClose, onDeleted }: { post: SocialPost | null; onClose: () => void; onDeleted?: () => void }) {
+  const focus = useFocusReturn(activeTab);
   return (
     <AlertDialog open={post !== null} onOpenChange={(o) => !o && onClose()}>
-      <AlertDialogContent>{post && <Body key={post.id} post={post} onClose={onClose} onDeleted={onDeleted} />}</AlertDialogContent>
+      <AlertDialogContent {...focus}>{post && <Body key={post.id} post={post} onClose={onClose} onDeleted={onDeleted} />}</AlertDialogContent>
     </AlertDialog>
   );
 }

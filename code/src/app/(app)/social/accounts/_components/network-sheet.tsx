@@ -16,15 +16,17 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { Hint } from "@/components/saella/hint";
 import { UnsavedDialog } from "@/components/saella/unsaved-dialog";
+import { focusField, useFocusReturn } from "@/lib/use-focus-return";
 import { cn } from "@/lib/utils";
 import { TIKTOK_AUDITED, type NetworkInfo, type QueueSlots, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
-import { socialActions } from "@/lib/mock/social-store";
-import { brand, kindLabel, NET_LABEL, NET_WHAT } from "../../_components/rules";
+import { socialActions, useSocial } from "@/lib/mock/social-store";
+import { waitingFor } from "../../_components/adapt";
+import { brand, kindLabel, NET_LABEL, NET_WHAT, noPermission } from "../../_components/rules";
 import { NetworkIcon } from "../../_components/network-icon";
 import { AccountAvatar } from "../../_components/shared";
 import { QueueSettings } from "./queue-settings";
@@ -75,11 +77,13 @@ export function NetworkSheet({
   const dirty = useRef(false);
   const saveRef = useRef<() => boolean>(() => true);
   const [asking, setAsking] = useState(false);
+  // The page or network that opened the sheet may be gone by then (Disconnect login).
+  const focus = useFocusReturn(() => document.querySelector<HTMLElement>("#page-content section button, #page-content button"));
   const requestClose = () => (dirty.current ? setAsking(true) : onClose());
   return (
     <>
       <Sheet open={network !== null} onOpenChange={(o) => !o && requestClose()}>
-        <SheetContent className="w-full gap-0 data-[side=right]:sm:max-w-lg">
+        <SheetContent {...focus} className="w-full gap-0 data-[side=right]:sm:max-w-lg">
           {network && (
             <Body
               key={network}
@@ -161,6 +165,12 @@ function Body({
   const [draft, setDraft] = useState(prompt);
   const [slotDrafts, setSlotDrafts] = useState<Record<number, QueueSlots>>({});
   const [confirm, setConfirm] = useState<{ a: SocialAccount; whole: boolean } | null>(null);
+  const askFocus = useFocusReturn(() => document.querySelector<HTMLElement>("[role=dialog] button"));
+  const { posts } = useSocial();
+  // Posts still to go out that count on what is being disconnected: said before, not found out later.
+  const waiting = confirm
+    ? waitingFor(posts, confirm.whole ? accounts.filter((a) => a.loginId === confirm.a.loginId).map((a) => a.id) : [confirm.a.id])
+    : 0;
   const many = info?.fanout === "many";
   const unavailable = !info?.route || Boolean(info?.error);
   const logins = [...new Set(accounts.map((a) => a.loginId))].map((id) => accounts.filter((a) => a.loginId === id));
@@ -182,7 +192,7 @@ function Body({
   const dirty = changed || slotsChanged.length > 0;
   const save = () => {
     if (over) {
-      toast.error(`Keep the writing style under ${MAX_PROMPT.toLocaleString("en-US")} characters`);
+      focusField("nc-prompt");
       return false;
     }
     for (const [id, s] of slotsChanged) socialActions.updateAccount(Number(id), (a) => ({ ...a, slots: s }));
@@ -305,11 +315,7 @@ function Body({
                           <span className="truncate text-sm text-destructive-soft-foreground">Disconnected</span>
                         ) : !a.canPublish ? (
                           // Lost the right to post (EC-SOC-08).
-                          <Hint label="Ask for Content Admin on this page">
-                            <span tabIndex={0} className="w-fit truncate text-sm text-warning-soft-foreground">
-                              No permission
-                            </span>
-                          </Hint>
+                          <span className="text-sm text-warning-soft-foreground">{noPermission(network)}</span>
                         ) : a.noDrafts ? (
                           // Connected before TikTok drafts: one reconnect turns them on (EC-SOC-25).
                           <span className="flex items-center gap-1 text-sm text-muted-foreground">
@@ -393,15 +399,19 @@ function Body({
               id="nc-prompt"
               value={draft}
               aria-invalid={over || undefined}
+              aria-describedby={over ? "nc-prompt-error" : undefined}
               placeholder={`Saella's usual ${brand(network)} style. Or your own, e.g. friendly, 1–2 emoji, 3 hashtags`}
               className="min-h-20"
               onChange={(e) => setDraft(e.target.value)}
             />
           </Field>
           {len > MAX_PROMPT * 0.8 && (
-            <span className={cn("text-right text-xs tabular-nums", over ? "text-destructive-soft-foreground" : "text-muted-foreground")}>
-              {len.toLocaleString("en-US")} / {MAX_PROMPT.toLocaleString("en-US")}
-            </span>
+            <div className="flex items-center justify-between gap-3">
+              {over && <FieldError id="nc-prompt-error">Keep it under {MAX_PROMPT.toLocaleString("en-US")} characters.</FieldError>}
+              <span className={cn("ml-auto text-xs tabular-nums", over ? "text-destructive-soft-foreground" : "text-muted-foreground")}>
+                {len.toLocaleString("en-US")} / {MAX_PROMPT.toLocaleString("en-US")}
+              </span>
+            </div>
           )}
         </section>
       </div>
@@ -414,7 +424,7 @@ function Body({
       </SheetFooter>
 
       <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && setConfirm(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent {...askFocus}>
           <AlertDialogHeader>
             {/* Named so it can't be mistaken (L1): several pages share one name, so the title carries the network and
                 the handle; the text says what goes, one account or every page of the login. */}
@@ -423,6 +433,7 @@ function Body({
               {confirm?.whole
                 ? `${pagesOfLogin(confirm.a.loginId)} Posts already published stay on ${brand(network)}.`
                 : `Saella stops posting to this account. Posts already published stay on ${brand(network)}.`}
+              {waiting > 0 && ` ${waiting} scheduled ${waiting === 1 ? "post" : "posts"} won't go out here.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

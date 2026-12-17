@@ -75,6 +75,8 @@ import {
   dayLabel,
   inFilter,
   laterPart,
+  listRange,
+  MAX_WINDOW_DAYS,
   NOW_MS,
   partKey,
   phaseOf,
@@ -88,12 +90,13 @@ import {
   type PostFilter,
 } from "./model";
 import { PageMarks } from "./page-marks";
-import { cancelPost, postActions, publishNow, retryFailed } from "./post-ops";
+import { cancelPost, postActions, retryFailed } from "./post-ops";
+import { PublishNowDialog } from "./publish-now-dialog";
 import { PostViewSheet } from "./post-view-sheet";
 import { ScheduleView, type CalendarMode } from "./schedule-view";
 import { brand, isDue, postName } from "./rules";
 import { ScheduleAgainButton } from "./schedule-again";
-import { MediaTile, type MediaType, mediaTypeOf, PostStatusTag } from "./shared";
+import { activeTab, MediaTile, type MediaType, mediaTypeOf, PostStatusTag } from "./shared";
 
 /** The Type filter's options (designer 2026-12-08). */
 const MEDIA_TYPES: { value: MediaType; label: string }[] = [
@@ -107,7 +110,6 @@ const WINDOW_PRESETS = [
   { value: "next30", label: "Next 30 days" },
   { value: "last30", label: "Last 30 days" },
 ];
-const MAX_WINDOW_DAYS = 30;
 /** List loads this many posts at a time as the user scrolls (no pager, designer 2026-12-09). */
 const LIST_PAGE = 15;
 /** The short wait the loader shows before the next posts come in. */
@@ -349,6 +351,7 @@ export function PostsScreen() {
   }, [highlight]);
 
   const [deleting, setDeleting] = useState<SocialPost | null>(null);
+  const [publishing, setPublishing] = useState<number | null>(null);
   // The search box of Status › Drafts and of the Collections tab. Search and sort are filters, so they live in the URL
   // (?q=, ?sort=; PATTERNS.md §9.1) and belong to where they were typed: switching tabs or leaving Drafts drops them.
   // The box keeps its own text and writes the URL after a short pause. A new search or page size reads from page 1.
@@ -491,6 +494,9 @@ export function PostsScreen() {
   // New post opens the composer in a large modal over Posts (designer 2026-12-08); `composing` holds what it starts
   // with (a collection, a day and time picked on Schedule), as /social/new would read them from its URL.
   const [composing, setComposing] = useState<string | null>(null);
+  // The post whose sheet opened the composer: focus goes to its row after, the sheet's own button is gone.
+  const composedFrom = useRef<number | null>(null);
+  const rowOf = (id: number) => document.querySelector<HTMLElement>(`#soc-post-${id} button, [data-cal-post="${id}"]`);
   // Collections: the New collection dialog, and the one just made (its card opens).
   const [naming, setNaming] = useState(false);
   const [madeCollection, setMadeCollection] = useState<number | null>(null);
@@ -529,13 +535,17 @@ export function PostsScreen() {
         tab: null,
         q: null,
         sort: null,
-        range: null,
-        from: null,
-        to: null,
+        // Scheduled past List's 30 days: its dates move so the new post is there to see.
+        ...(listRange(p && !loose ? whenOf(p) : null) ?? { range: null, from: null, to: null }),
         ...(keep ? {} : { net: null, acc: null, collection: null, type: null }),
       },
       view !== "list"
     );
+  };
+  /** Scheduled again past List's 30 days: its dates move so the post stays in sight. */
+  const showTime = (id: number, at: string) => {
+    const range = view === "list" && listRange(at);
+    if (range) setParams({ highlight: String(id), ...range });
   };
   // The agent's social task starts in the dock beside Posts, no page jump (designer 2026-12-08); Saella asks what to
   // post first, nothing runs on its own (designer 2026-12-09).
@@ -721,7 +731,7 @@ export function PostsScreen() {
         )}
         {/* One action in sight, the one the row calls for; the rest in ⋯. */}
         <div className="flex w-48 shrink-0 items-center justify-end gap-1.5 @max-4xl/posts:w-auto">
-          {can.scheduleAgain && <ScheduleAgainButton post={p} />}
+          {can.scheduleAgain && <ScheduleAgainButton post={p} onScheduled={(at) => showTime(p.id, at)} />}
           {can.retry && (
             <Button variant="outline" size="sm" onClick={() => retryFailed(p)}>
               <RotateCwIcon data-icon="inline-start" />
@@ -753,7 +763,7 @@ export function PostsScreen() {
                 Duplicate
               </DropdownMenuItem>
               {can.publishNow && (
-                <DropdownMenuItem onSelect={() => publishNow(p)}>
+                <DropdownMenuItem onSelect={() => setPublishing(p.id)}>
                   <SendIcon />
                   Publish now
                 </DropdownMenuItem>
@@ -1165,7 +1175,14 @@ export function PostsScreen() {
         </TabsContent>
       </Tabs>
 
-      {composing !== null && <ComposeDialog query={composing} onClose={() => setComposing(null)} onDone={composed} />}
+      {composing !== null && (
+        <ComposeDialog
+          query={composing}
+          onClose={() => setComposing(null)}
+          onDone={composed}
+          focusAfter={() => (composedFrom.current === null ? null : rowOf(composedFrom.current)) ?? activeTab()}
+        />
+      )}
 
       <PostViewSheet
         post={posts.find((p) => p.id === viewing) ?? null}
@@ -1173,14 +1190,17 @@ export function PostsScreen() {
         collections={collections}
         onClose={closePost}
         onDelete={setDeleting}
+        onScheduled={showTime}
         canConnect={preview !== "member"}
         onCompose={(q) => {
+          composedFrom.current = viewing;
           closePost();
           setComposing(q);
         }}
         // Closing hands focus back to the post's row (L3), not to the page body.
-        focusAfter={(id) => document.querySelector<HTMLElement>(`#soc-post-${id} button, [data-cal-post="${id}"]`)}
+        focusAfter={(id) => rowOf(id) ?? activeTab()}
       />
+      <PublishNowDialog post={posts.find((p) => p.id === publishing) ?? null} onClose={() => setPublishing(null)} />
       <DeletePostDialog
         post={deleting}
         onClose={() => setDeleting(null)}

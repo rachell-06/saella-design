@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { NETWORK_INFO, SUPPORTED_NETWORKS, TIKTOK_AUDITED, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
 import { socialActions, useSocial } from "@/lib/mock/social-store";
 import { WORKSPACE as WS } from "@/lib/mock/workspace";
-import { brand, kindLabel, NET_LABEL, NET_WHAT } from "../../_components/rules";
+import { brand, kindLabel, NET_LABEL, NET_WHAT, noPermission } from "../../_components/rules";
 import { NetworkIcon } from "../../_components/network-icon";
 import { ReconnectAlert } from "../../_components/reconnect-alert";
 import { ConnectDialog } from "./connect-dialog";
@@ -29,15 +29,17 @@ const DEMO = "Demo mode: nothing is sent to the real network";
 
 // Two states, as in the network sheet (designer 2026-12-10): a page switched off and a page that lost access both read
 // "Disconnected", with the same plug; the sheet's tooltip says why. Real-time updates off still posts: Live here, Inbox
-// warns.
-type Flow = "live" | "paused";
+// warns. A page the user may no longer post on (EC-SOC-08) is its own state, "No permission": not counted as Live
+// (QA 2026-12-15), drawn with the still line, no plug (a page admin fixes it, not a sign-in).
+type Flow = "live" | "paused" | "blocked";
 const faulty = (a: SocialAccount) => a.status === "lost" || a.login.status !== "active";
 function flowOf(a: SocialAccount): Flow {
-  return a.status === "active" && !faulty(a) ? "live" : "paused";
+  if (a.status !== "active" || faulty(a)) return "paused";
+  return a.canPublish ? "live" : "blocked";
 }
 /** A connector carries the best state below it: live if anything is live, else disconnected. */
-const best = (flows: Flow[]): Flow => (flows.includes("live") ? "live" : "paused");
-const FLOW_LABEL: Record<Flow, string> = { live: "Live", paused: "Disconnected" };
+const best = (flows: Flow[]): Flow => (flows.includes("live") ? "live" : flows.includes("paused") ? "paused" : "blocked");
+const FLOW_LABEL: Record<Flow, string> = { live: "Live", paused: "Disconnected", blocked: "No permission" };
 // Connector strokes, neutral only (designer 2026-12-03): the lines only the shape. Live: darker grey dots (round caps on
 // a 0.1 dash) running on a faint grey rail; disconnected: a still, light grey line. The dots run with SMIL <animate>,
 // left out under reduced motion.
@@ -45,6 +47,7 @@ const RAIL = "fill-none stroke-border stroke-2";
 const FLOW_CLASS: Record<Flow, string> = {
   live: "fill-none stroke-subtle-foreground stroke-3 [stroke-dasharray:0.1_9] [stroke-linecap:round]",
   paused: "fill-none stroke-border stroke-2",
+  blocked: "fill-none stroke-border stroke-2",
 };
 const reducedQuery = "(prefers-reduced-motion: reduce)";
 const subscribeReduced = (cb: () => void) => {
@@ -253,7 +256,7 @@ export function AccountMapScreen() {
               that needs the user scrolls the map to that page. */}
           <div className="flex items-center border-b px-4 py-2.5">
             <ul aria-label="Pages by state" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground tabular-nums">
-              {(["live", "paused"] as const).map((f) => {
+              {(["live", "blocked", "paused"] as const).map((f) => {
                 const pages = accounts.filter((a) => flowOf(a) === f);
                 if (!pages.length) return null;
                 const sample = (
@@ -309,7 +312,7 @@ export function AccountMapScreen() {
                 </span>
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-sm font-medium">{WORKSPACE}</span>
-                  <span className="flex items-center gap-1.5 text-xs text-subtle-foreground tabular-nums">
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
                     <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", live ? "bg-success" : "bg-subtle-foreground")} />
                     {live} of {accounts.length} pages live
                   </span>
@@ -330,7 +333,7 @@ export function AccountMapScreen() {
                           <span className="truncate text-sm font-medium">{NET_LABEL[n]}</span>
                           {/* Tags as quiet words (no coloured chips), only when there is something to say. */}
                           {(demo || prompt || onlyMe) && (
-                            <span className="flex items-center gap-1.5 text-xs text-subtle-foreground">
+                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                               {onlyMe && (
                                 <Hint label="Until TikTok approves Saella">
                                   <span tabIndex={0} className="inline-flex items-center gap-1">
@@ -416,7 +419,7 @@ export function AccountMapScreen() {
                                           <span className="truncate text-sm text-destructive-soft-foreground">{label}</span>
                                         ) : !a.canPublish ? (
                                           // Lost the right to post here (EC-SOC-08): said in place of the handle, like a broken page.
-                                          <span className="truncate text-sm text-warning-soft-foreground">No permission</span>
+                                          <span className="text-sm text-warning-soft-foreground">{noPermission(n)}</span>
                                         ) : (
                                           <span className="truncate text-sm text-subtle-foreground">{a.handle ? `@${a.handle}` : kindLabel(a.network, a.kind)}</span>
                                         )}

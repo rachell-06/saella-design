@@ -5,7 +5,6 @@
 // a post shows its page's numbers (Top posts show the best page, B12); a collection the Top collections row; a page
 // its Pages row. A post opened from a collection or a page has Back.
 
-import { useRef } from "react";
 import Link from "next/link";
 import { ChevronLeftIcon, Clock3Icon, ExternalLinkIcon, FolderIcon, InfoIcon, PlugIcon } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
@@ -46,11 +45,12 @@ import {
   median,
   metricAt,
   metricOf,
+  metricLabel,
   netLabel,
   plural,
   postAge,
   scaleOf,
-  signed,
+  netNum,
   snap,
   sum,
   topPosts,
@@ -62,7 +62,9 @@ import {
 import { IconTile, NETWORK_COLOR, NotProvided, PageAvatar, PillBadge, isOff, npWhy } from "./insights-parts";
 import { LinesBlock, MetricMenu } from "./over-time";
 import { PostThumb } from "./top-lists";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { reconnectLogin } from "../../_components/reconnect";
+import { activeTab } from "../../_components/shared";
 
 export type SheetState =
   | { type: "post"; id: string; back?: SheetState }
@@ -94,19 +96,14 @@ export function InsightsSheet({
   onState: (s: SheetState) => void;
 }) {
   const label = state?.type === "col" ? "Collection results" : state?.type === "page" ? "Page results" : "Post results";
-  // Closed with Esc: focus goes back to the row (its ring shows, for keyboards). Closed with the mouse: no ring left on
-  // the row that opened it.
-  const byKey = useRef(false);
+  // The sheet has no trigger of its own: however it closes, focus goes back to the row or card that opened it.
+  const focus = useFocusReturn(activeTab);
   return (
     <Sheet open={!!state} onOpenChange={(o) => !o && onState(null)}>
       <SheetContent
         className="w-full gap-0 data-[side=right]:sm:max-w-4xl"
         aria-label={label}
-        onOpenAutoFocus={() => (byKey.current = false)}
-        onEscapeKeyDown={() => (byKey.current = true)}
-        onCloseAutoFocus={(e) => {
-          if (!byKey.current) e.preventDefault();
-        }}
+        {...focus}
       >
         {state?.type === "post" && <PostBody key={state.id} state={state} data={data} all={all} net={net} onState={onState} />}
         {state?.type === "col" && <CollectionBody key={state.id} state={state} pages={pages} net={net} span={span} collections={collections} onState={onState} />}
@@ -117,7 +114,7 @@ export function InsightsSheet({
 }
 
 /** A card like the KPI cards, a step smaller. */
-function StatCard({ metric, label, value, pill, tip, sub }: { metric: KpiMetric; label: string; value: string | null; pill?: Pill | null; tip?: string; sub?: string | null }) {
+function StatCard({ metric, label, value, pill, tip, sub, valueTip }: { metric: KpiMetric; label: string; value: string | null; pill?: Pill | null; tip?: string; sub?: string | null; valueTip?: string }) {
   return (
     <Card size="sm" className="gap-1 px-3">
       <span className="mb-1.5">
@@ -135,7 +132,14 @@ function StatCard({ metric, label, value, pill, tip, sub }: { metric: KpiMetric;
         {value === null ? (
           <NotProvided className="text-base" />
         ) : (
-          <span className={cn("text-2xl leading-tight font-medium tracking-tight tabular-nums", value === "–" && "text-subtle-foreground")}>{value}</span>
+          <Hint label={value === "–" ? undefined : valueTip}>
+            <span
+              tabIndex={valueTip && value !== "–" ? 0 : undefined}
+              className={cn("rounded-sm text-2xl leading-tight font-medium tracking-tight tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50", value === "–" && "text-subtle-foreground")}
+            >
+              {value}
+            </span>
+          </Hint>
         )}
         {pill && value !== null && value !== "–" && <PillBadge pill={pill} />}
       </div>
@@ -445,7 +449,8 @@ function CollectionBody({
                 <StatCard
                   key={m.key}
                   metric={m.key}
-                  label={network ? netLabel(network, m.key) : m.label}
+                  // The KPI names on every tab ("Reactions", not Instagram's "Likes"), as the Top posts below (QA 2026-12-15).
+                  label={m.label}
                   tip={m.key === "views" && network === "linkedin" ? LINKEDIN_VIEWS : undefined}
                   value={metricOf(tab.tot, m.key) === null ? "–" : int(metricOf(tab.tot, m.key)!)}
                 />
@@ -453,7 +458,7 @@ function CollectionBody({
             </div>
             <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-medium">{network ? netLabel(network, metric) : POST_METRICS.find((m) => m.key === metric)!.label} over time</h3>
+                <h3 className="text-sm font-medium">{POST_METRICS.find((m) => m.key === metric)!.label} over time</h3>
                 <span className="ml-auto">
                   <MetricMenu value={metric} options={POST_METRICS} onChange={(k) => onState({ ...state, metric: k })} />
                 </span>
@@ -474,10 +479,10 @@ function PageBody({ state, all, span: S, onState }: { state: Extract<SheetState,
   const K = kpiOf([p], S, "pages");
   const off = isOff(p);
   const metric = state.metric ?? "views";
-  const options = (["views", "likes", "comments", "shares", "followers"] as KpiMetric[]).map((k) => ({ key: k, label: netLabel(p.network, k) }));
+  const options = (["views", "likes", "comments", "shares", "followers"] as KpiMetric[]).map((k) => ({ key: k, label: metricLabel(k) }));
   const top = topPosts([p], S).slice(0, 3);
   const value = (k: KpiMetric) => {
-    if (k === "followers") return K.f ? int(K.f.end) : "–";
+    if (k === "followers") return K.f ? netNum(K.f.gain) : "–";
     const v = K.cur[k];
     return v === null ? "–" : int(v);
   };
@@ -514,17 +519,17 @@ function PageBody({ state, all, span: S, onState }: { state: Extract<SheetState,
                 <StatCard
                   key={k}
                   metric={k}
-                  label={netLabel(p.network, k)}
+                  label={metricLabel(k)}
                   tip={k === "views" && p.network === "linkedin" ? LINKEDIN_VIEWS : undefined}
                   value={value(k)}
                   pill={k === "followers" ? K.folPill : K.pill(k)}
-                  sub={k === "followers" && K.f && !S.on ? `${signed(K.f.gain)} ${K.f.gain >= 0 ? "new" : "net"}` : null}
+                  valueTip={k === "followers" && K.f ? `${int(K.f.end)} followers in total` : undefined}
                 />
               ))}
             </div>
             <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-medium">{netLabel(p.network, metric)} over time</h3>
+                <h3 className="text-sm font-medium">{metricLabel(metric)} over time</h3>
                 <span className="ml-auto">
                   <MetricMenu value={metric} options={options} onChange={(k) => onState({ ...state, metric: k })} />
                 </span>

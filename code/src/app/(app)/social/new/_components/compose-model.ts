@@ -145,3 +145,13 @@ export function ownFrom(p: { body: string; media: SocialMedia[]; targets: Social
 export function needsPick(r: PageRow, choices: Readonly<Record<number, TiktokChoice>>) {
   return r.n === "tiktok" && !r.drafts && !r.problems.length && tiktokMissing(choices[r.a.id] ?? NEW_TIKTOK) !== null;
 }
+
+/** A page the post was for that can't take it now: `off` disconnected (else no permission), `fix` Connect brings it back. */
+export type AwayPage = { name: string; off: boolean; fix: boolean };
+/** "Northwind Clay (Instagram) is left out: it's disconnected." */
+export const awayText = (away: AwayPage[]) => {
+  const why = away.every((p) => p.off) ? "disconnected" : away.some((p) => p.off) ? null : "no permission";
+  const one = away.length === 1;
+  const tail = !why ? "" : why === "disconnected" ? `: ${one ? "it's" : "they're"} disconnected` : ": no permission to post";
+  return `${one ? `${away[0].name} is` : `${away.length} pages are`} left out${tail}.`;
+};

@@ -32,9 +32,9 @@ export const inThisWeek = (iso: string) => {
 
 /** A real day key ("2026-10-29"), or null for anything else in a URL. */
 export const asDayKey = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) ? s : null);
-/** The Sunday that starts the week of a day: weeks start on Sunday, as in the app's date pickers (react-day-picker). */
-export const weekStartOf = (key: string) => addDays(key, -(weekday(key) % 7));
-/** The weeks that show a month on the calendar, each 7 day keys from Sunday. */
+/** The Monday that starts the week of a day: weeks start on Monday on every calendar and picker (designer 2026-12-16). */
+export const weekStartOf = (key: string) => addDays(key, 1 - weekday(key));
+/** The weeks that show a month on the calendar, each 7 day keys from Monday. */
 export function monthWeeks(month: string) {
   const first = `${month}-01`;
   const weeks: string[][] = [];
@@ -275,6 +275,16 @@ export function freeSlotOn(day: string, accounts: SocialAccount[], posts: readon
   const iso = nextFreeSlot(accounts, posts, from, skipPost);
   return iso && dayKey(iso) === day ? iso : null;
 }
+
+/** List shows at most this many days at once (designer 2026-12-08). */
+export const MAX_WINDOW_DAYS = 30;
+/** List's dates for a post past its next 30 days, so the post just scheduled is there to see; null when it already is. */
+export function listRange(at: string | null): { range: string; from: string; to: string } | null {
+  const day = at ? dayKey(at) : null;
+  return day && day > addDays(TODAY_KEY, MAX_WINDOW_DAYS - 1) ? { range: "custom", from: addDays(day, 1 - MAX_WINDOW_DAYS), to: day } : null;
+}
+/** Posts with this post lit up on List. */
+export const postHref = (id: number, at: string | null) => `/social?${new URLSearchParams({ highlight: String(id), ...listRange(at) })}`;
 
 /** A teammate's name from their email, for "Minh Pham" under a post (lib/mock/workspace.ts members). */
 export const personName = (email: string) => members.find((m) => m.email === email)?.name ?? email.split("@")[0];

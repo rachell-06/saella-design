@@ -200,6 +200,7 @@ export function MessageView({
           <ReplyBox
             key={m.id}
             id="ib-reply"
+            draftKey={m.id}
             label={
               <>
                 Replying to <span className="text-foreground">{firstName(m.who)}</span> as

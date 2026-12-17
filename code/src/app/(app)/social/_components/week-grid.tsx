@@ -87,7 +87,7 @@ export function WeekGrid({
   onOpenPost,
   onNewPost,
 }: {
-  /** The 7 day keys of the week, Sunday first. */
+  /** The 7 day keys of the week, Monday first. */
   days: string[];
   /** The posts after every filter, one piece per time (`timeParts`); those without a time are left out here. */
   posts: SocialPost[];
@@ -270,7 +270,8 @@ export function WeekGrid({
             </span>
             {/* Same two tags as List (designer 2026-12-08): Draft, and Sending while any page is still going out, a
                 failed page beside it too (designer 2026-12-10); the outcome reads on each page's mark. */}
-            {status.tag && <PostStatusTag label={status.tag} className="max-w-full self-start truncate" />}
+            {/* Three posts in one hour leave no room for the word ("endi"): the mark above still says it. */}
+            {status.tag && <PostStatusTag label={status.tag} className="hidden max-w-full self-start truncate @min-[5.5rem]:flex" />}
           </>
         ) : (
           <span className="flex w-full min-w-0 items-center gap-1.5">

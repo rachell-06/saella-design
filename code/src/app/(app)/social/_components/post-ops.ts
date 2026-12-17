@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import type { SocialAccount, SocialPost, SocialTarget } from "@/lib/mock/social";
 import { socialActions, socialNow } from "@/lib/mock/social-store";
 import { clashAt, failedOf, NOW_MS, phaseOf, publishingNow, startedOf, targetAt, whenText, withTimes } from "./model";
+import { pageOff } from "./adapt";
 import { accountProblem, reconnectLogin } from "./reconnect";
 import { brand } from "./rules";
 
@@ -84,14 +85,21 @@ export function retryFailed(p: SocialPost, only?: number) {
     });
 }
 
-/** A scheduled post goes out now instead of at its time. */
+/** A scheduled post goes out now instead of at its time. A page disconnected meanwhile can't take it: it fails there. */
 export function publishNow(p: SocialPost) {
+  const { accounts } = socialNow();
   socialActions.updatePost(p.id, (q) => ({
     ...q,
     scheduledAt: nowIso(),
     sentNow: true,
     // Every page goes now: none keeps its own later time.
-    targets: q.targets.map((t) => (t.status === "queued" ? { ...t, status: "publishing", scheduledAt: undefined } : t)),
+    targets: q.targets.map((t) =>
+      t.status !== "queued"
+        ? t
+        : pageOff(t, accounts.find((a) => a.id === t.accountId))
+          ? { ...t, status: "failed", issue: "reconnect", scheduledAt: undefined }
+          : { ...t, status: "publishing", scheduledAt: undefined }
+    ),
   }));
   toast.success("Publishing now");
 }

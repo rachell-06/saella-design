@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { FieldError } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import type { AccountKind, SocialNetwork } from "@/lib/mock/social";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { cn } from "@/lib/utils";
 import { brand, NET_WHAT } from "../../_components/rules";
 import { AccountAvatar } from "../../_components/shared";
@@ -28,6 +29,7 @@ const FOUND: Partial<Record<SocialNetwork, Candidate[]>> = {
     { name: "Northwind Glaze Lab", handle: "northwind.glazelab" },
     { name: "Linh Tran", handle: "linh.makes", blocked: "Switch to a Business or Creator account — no Facebook Page is needed" },
   ],
+  threads: [{ name: "Northwind Glaze Lab", handle: "northwind.glazelab" }],
   tiktok: [{ name: "Northwind Glaze Lab", handle: "northwind.glazelab" }],
 };
 
@@ -36,10 +38,11 @@ const NEEDS: Partial<Record<SocialNetwork, string>> = {
   facebook: "Pick the Pages Saella can post to.",
   linkedin: "You need Content Admin on each page.",
   instagram: "Business or Creator accounts only.",
+  threads: "Pick the profiles Saella can post to.",
   tiktok: "Posts stay private (Only me) until TikTok approves Saella.",
 };
 
-const KIND: Partial<Record<SocialNetwork, AccountKind>> = { facebook: "page", linkedin: "linkedin_org", instagram: "ig_business", tiktok: "tiktok_user" };
+const KIND: Partial<Record<SocialNetwork, AccountKind>> = { facebook: "page", linkedin: "linkedin_org", instagram: "ig_business", threads: "threads_profile", tiktok: "tiktok_user" };
 
 // After the network's sign-in (mock): every Page or account that login can manage, the person ticks the ones to add
 // (designer 2026-12-08, Design PRD AC-SOC-C-01). Ones Saella can't use show why, unticked and greyed.
@@ -55,9 +58,10 @@ export function ConnectDialog({
   onClose: () => void;
   onAdd: (picked: Candidate[], kind: AccountKind) => void;
 }) {
+  const focus = useFocusReturn();
   return (
     <Dialog open={network !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent {...focus} className="sm:max-w-md">
         {network && <Body key={network} network={network} existing={existing} onClose={onClose} onAdd={onAdd} />}
       </DialogContent>
     </Dialog>
@@ -78,10 +82,15 @@ function Body({
   const found = (FOUND[network] ?? []).filter((c) => !existing.includes(c.name));
   const [ticked, setTicked] = useState<string[]>(() => found.filter((c) => !c.blocked).map((c) => c.name));
   const [tried, setTried] = useState(false);
-  const what = NET_WHAT[network] === "account" ? "accounts" : NET_WHAT[network];
+  const what = NET_WHAT[network].endsWith("s") ? NET_WHAT[network] : `${NET_WHAT[network]}s`;
+  const idOf = (name: string) => `cd-${name.replace(/\W+/g, "-")}`;
+  const missing = tried && !ticked.length && found.length > 0;
   const add = () => {
     setTried(true);
-    if (!ticked.length) return;
+    if (!ticked.length) {
+      document.getElementById(idOf(found.find((c) => !c.blocked)?.name ?? ""))?.focus();
+      return;
+    }
     onAdd(
       found.filter((c) => ticked.includes(c.name)),
       KIND[network] ?? "page"
@@ -98,13 +107,15 @@ function Body({
       {found.length ? (
         <ul className="flex flex-col divide-y rounded-lg border">
           {found.map((c) => {
-            const id = `cd-${c.name.replace(/\W+/g, "-")}`;
+            const id = idOf(c.name);
             return (
               <li key={c.name} className="flex items-center gap-3 px-3 py-2.5">
                 <Checkbox
                   id={id}
                   checked={!c.blocked && ticked.includes(c.name)}
                   disabled={!!c.blocked}
+                  aria-invalid={(missing && !c.blocked) || undefined}
+                  aria-describedby={missing && !c.blocked ? "cd-error" : undefined}
                   onCheckedChange={(v) => setTicked((t) => (v === true ? [...t, c.name] : t.filter((x) => x !== c.name)))}
                 />
                 <Label htmlFor={id} className={cn("flex min-w-0 flex-1 items-center gap-2.5 font-normal", c.blocked && "opacity-60")}>
@@ -122,7 +133,7 @@ function Body({
       ) : (
         <p className="text-sm text-muted-foreground">Everything this login manages is already in Saella.</p>
       )}
-      {tried && !ticked.length && found.length > 0 && <FieldError>Pick at least one.</FieldError>}
+      {missing && <FieldError id="cd-error">Pick at least one.</FieldError>}
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           Cancel

@@ -88,6 +88,7 @@ export function TiktokSettings({
   const creator = tiktokCreators[account.id];
   const id = `tt-${account.id}`;
   const missing = showErrors && !drafts ? tiktokMissing(choice) : null;
+  const brandError = missing === "disclose" ? { "aria-invalid": true, "aria-describedby": `${id}-error` } : {};
   const set = (patch: Partial<TiktokChoice>) => onChange({ ...choice, ...patch });
   const box = (key: "comment" | "duet" | "stitch", name: string, off?: boolean) => (
     <Hint key={key} label={off ? "Turned off in TikTok" : undefined}>
@@ -136,7 +137,7 @@ export function TiktokSettings({
           <Field data-invalid={missing === "privacy" || undefined}>
             <FieldLabel htmlFor={`${id}-privacy`}>Who can see this video</FieldLabel>
             <Select value={choice.privacy ?? ""} onValueChange={(v) => set({ privacy: v })}>
-              <SelectTrigger id={`${id}-privacy`} className="w-full" aria-invalid={missing === "privacy" || undefined}>
+              <SelectTrigger id={`${id}-privacy`} className="w-full" aria-invalid={missing === "privacy" || undefined} aria-describedby={missing === "privacy" ? `${id}-error` : undefined}>
                 <SelectValue placeholder="Pick one" />
               </SelectTrigger>
               <SelectContent>
@@ -148,7 +149,7 @@ export function TiktokSettings({
               </SelectContent>
             </Select>
             {missing === "privacy" ? (
-              <FieldError>Pick who can see this video.</FieldError>
+              <FieldError id={`${id}-error`}>Pick who can see this video.</FieldError>
             ) : (
               !TIKTOK_AUDITED && <p className="text-sm text-muted-foreground">Only me for now, until TikTok approves Saella.</p>
             )}
@@ -183,7 +184,7 @@ export function TiktokSettings({
             {choice.disclose && (
               <div role="group" aria-label="Whose brand" className="flex flex-col gap-3">
                 <span className="flex items-start gap-2">
-                  <Checkbox id={`${id}-brand`} className="mt-0.5" checked={choice.yourBrand} onCheckedChange={(v) => set({ yourBrand: v === true })} />
+                  <Checkbox id={`${id}-brand`} {...brandError} className="mt-0.5" checked={choice.yourBrand} onCheckedChange={(v) => set({ yourBrand: v === true })} />
                   <span className="flex flex-col gap-0.5">
                     <Label htmlFor={`${id}-brand`} className="font-normal">
                       Your brand
@@ -195,6 +196,7 @@ export function TiktokSettings({
                   <span className="flex w-fit items-start gap-2">
                     <Checkbox
                       id={`${id}-branded`}
+                      {...brandError}
                       className="mt-0.5"
                       checked={choice.branded}
                       disabled={choice.privacy === PRIVATE}
@@ -208,7 +210,7 @@ export function TiktokSettings({
                     </span>
                   </span>
                 </Hint>
-                {missing === "disclose" && <FieldError>Pick at least one.</FieldError>}
+                {missing === "disclose" && <FieldError id={`${id}-error`}>Pick at least one.</FieldError>}
               </div>
             )}
           </div>

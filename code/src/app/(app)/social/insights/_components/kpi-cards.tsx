@@ -9,7 +9,8 @@
 import { InfoIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import type { InsightNetwork } from "@/lib/mock/social-insights";
-import { type KpiMetric, type Page, type Span, KPI_METRICS, NET_NAME, int, kpiOf, signed } from "./insights-model";
+import { Hint } from "@/components/saella/hint";
+import { type KpiMetric, type Page, type Span, KPI_METRICS, NET_NAME, int, kpiOf, netNum } from "./insights-model";
 import { IconTile, NotProvided, PillBadge } from "./insights-parts";
 
 export function KpiCards({ pages, span: S, word, left }: { pages: Page[]; span: Span; word: string; left: InsightNetwork[] }) {
@@ -17,12 +18,12 @@ export function KpiCards({ pages, span: S, word, left }: { pages: Page[]; span: 
   const none = !K.cur.stats;
   const value = (k: KpiMetric) => {
     if (none) return null;
-    if (k === "followers") return K.f ? int(K.f.end) : "–";
+    if (k === "followers") return K.f ? netNum(K.f.gain) : "–";
     const v = K.cur[k];
     return v === null ? "–" : int(v);
   };
-  // Without Compare, Followers says how many came in this range; a loss shows as "−N" (A8).
-  const fresh = K.f && !S.on ? (K.f.gain >= 0 ? `${signed(K.f.gain)} new` : `${signed(K.f.gain)} net`) : null;
+  // Followers is the net change in the range ("+312", "−12"), as the other cards count the range; the total is on hover.
+  const total = K.f ? `${int(K.f.end)} followers in total` : undefined;
 
   return (
     <section aria-label="Totals" className="flex flex-col gap-2">
@@ -41,10 +42,16 @@ export function KpiCards({ pages, span: S, word, left }: { pages: Page[]; span: 
                 {v === null ? (
                   <NotProvided className="text-base" />
                 ) : (
-                  <span className={`text-3xl leading-none font-medium tracking-tight tabular-nums ${v === "–" ? "text-subtle-foreground" : ""}`}>{v}</span>
+                  <Hint label={key === "followers" && v !== "–" ? total : undefined}>
+                    <span
+                      tabIndex={key === "followers" && v !== "–" ? 0 : undefined}
+                      className={`rounded-sm text-3xl leading-none font-medium tracking-tight tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${v === "–" ? "text-subtle-foreground" : ""}`}
+                    >
+                      {v}
+                    </span>
+                  </Hint>
                 )}
                 {pill && v !== null && v !== "–" && <PillBadge pill={pill} />}
-                {key === "followers" && fresh && <span className="text-sm text-muted-foreground tabular-nums">{fresh}</span>}
               </div>
             </Card>
           );

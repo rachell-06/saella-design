@@ -110,7 +110,8 @@ function Row({
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className={cn("min-w-0 flex-1 truncate text-sm", open && "font-semibold", muted && "text-muted-foreground")}>{title}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{ago}</span>
+          {/* A narrow list gives the whole line to the name: the time moves down, first on the grey line. */}
+          <span className={cn("shrink-0 text-xs text-muted-foreground", foot && "@max-4xl:hidden")}>{ago}</span>
         </span>
         <span className="flex min-w-0 items-center gap-2">
           <span className={cn("min-w-0 flex-1 truncate text-sm", open ? "text-foreground" : "text-muted-foreground")}>{text}</span>
@@ -122,7 +123,10 @@ function Row({
         </span>
         {(foot || marks) && (
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="min-w-0 flex-1 truncate">{foot}</span>
+            <span className="min-w-0 flex-1 truncate">
+              {foot && <span className="hidden @max-4xl:inline">{ago} · </span>}
+              {foot}
+            </span>
             {marks}
           </span>
         )}
@@ -220,15 +224,20 @@ export function InboxScreen() {
   const shownMessages = [...messages, ...answeredMessages];
 
   const [picked, setPicked] = useState<{ t: string | null; m: string | null }>({ t: null, m: null });
-  const tSel = params.get("t") ?? picked.t;
-  const mSel = params.get("m") ?? picked.m;
-  const thread = shownThreads.find((t) => t.key === tSel) ?? allThreads.find((t) => t.key === tSel) ?? shownThreads[0] ?? null;
-  const message = shownMessages.find((m) => m.id === mSel) ?? inbox.find((m) => m.id === mSel && m.kind === "Message") ?? shownMessages[0] ?? null;
+  const tParam = params.get("t");
+  const mParam = params.get("m");
+  const tSel = tParam ?? picked.t;
+  const mSel = mParam ?? picked.m;
+  // Only a link (?t= / ?m=) opens one the list doesn't show. A pick made here counts while it is in the list: another
+  // mailbox or filter never keeps the old conversation open with its reply box.
+  const thread = shownThreads.find((t) => t.key === tSel) ?? allThreads.find((t) => t.key === tParam) ?? shownThreads[0] ?? null;
+  const message = shownMessages.find((m) => m.id === mSel) ?? inbox.find((m) => m.id === mParam && m.kind === "Message") ?? shownMessages[0] ?? null;
   const nextThread = shownThreads.find((t) => threadOpen(t) && t.key !== thread?.key);
   const nextMessage = shownMessages.find((m) => needsReply(m) && m.id !== message?.id);
 
   // The same counts as the sidebar badge (waitingCounts).
   const { comments: openThreads, messages: openMessages } = waitingCounts(inbox);
+  const waitingIn = (mailboxId: number) => waitingCounts(inbox.filter((m) => m.accountId === mailboxId)).messages;
 
   const connected = SUPPORTED_NETWORKS.filter((n) => accounts.some((a) => a.network === n));
   const pages = accounts.filter((a) => INBOX_NETWORKS.includes(a.network) && (!net || a.network === net));
@@ -292,17 +301,20 @@ export function InboxScreen() {
         }
       />
 
-      <section aria-label="Inbox" className={cn("grid grid-cols-[22rem_minmax(0,1fr)] overflow-hidden rounded-card border bg-card", SCROLL_TWO_PANE)}>
+      {/* @container: with the agent docked beside it the list gives way first (designer 2026-12-16), so the conversation
+          keeps its room. */}
+      <div className="@container">
+      <section aria-label="Inbox" className={cn("grid grid-cols-[clamp(15rem,34cqw,22rem)_minmax(0,1fr)] overflow-hidden rounded-card border bg-card", SCROLL_TWO_PANE)}>
         <div className="flex min-h-0 flex-col border-r">
-          <div className="flex flex-col gap-2 border-b p-3">
-            <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-col gap-2 border-b p-3 @max-4xl:p-2">
+            <div className="flex items-center justify-between gap-2 @max-4xl:gap-1">
               <Tabs value={box} onValueChange={(v) => setParams({ box: v === "comments" ? null : v, t: null, m: null, type: null, vis: null, net: null, page: null })}>
-                <TabsList aria-label="Inbox">
-                  <TabsTrigger value="comments">
+                <TabsList aria-label="Inbox" className="@max-4xl:gap-0 @max-4xl:px-0">
+                  <TabsTrigger value="comments" className="@max-4xl:gap-1 @max-4xl:px-1">
                     Comments
                     <span className="font-normal text-muted-foreground tabular-nums">{openThreads}</span>
                   </TabsTrigger>
-                  <TabsTrigger value="messages">
+                  <TabsTrigger value="messages" className="@max-4xl:gap-1 @max-4xl:px-1">
                     Messages
                     <span className="font-normal text-muted-foreground tabular-nums">{openMessages}</span>
                   </TabsTrigger>
@@ -383,9 +395,16 @@ export function InboxScreen() {
                           {mailboxes
                             .filter((x) => x.group === g)
                             .map((x) => (
-                              <SelectItem key={x.id} value={String(x.id)} className="pl-4" aria-label={`${x.label} · ${brand(x.network)}`}>
+                              <SelectItem
+                                key={x.id}
+                                value={String(x.id)}
+                                className="pl-4 *:[span]:last:flex-1"
+                                aria-label={`${x.label} · ${brand(x.network)}${waitingIn(x.id) ? `, ${waitingIn(x.id)} waiting` : ""}`}
+                              >
                                 <NetworkIcon network={x.network} size={16} />
                                 {brand(x.network)}
+                                {/* Its own share of the tab's number (designer 2026-12-16). */}
+                                {waitingIn(x.id) > 0 && <span className="ml-auto text-muted-foreground tabular-nums">{waitingIn(x.id)}</span>}
                               </SelectItem>
                             ))}
                         </SelectGroup>
@@ -553,6 +572,7 @@ export function InboxScreen() {
           <div className="flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Select a conversation to read and reply.</div>
         )}
       </section>
+      </div>
     </>
   );
 }
