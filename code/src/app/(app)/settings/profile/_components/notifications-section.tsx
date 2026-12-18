@@ -24,7 +24,8 @@ import { SettingsSection } from "@/components/saella/settings-section";
 //   AC-NTF-F-04). Users can't turn those off, so the table is read-only: it tells people what to expect.
 // - Events, recipients and channels follow what the live app dispatches (notifyAdmins, template-notify,
 //   campaign-expiry, membership, domain-recheck, auto-pause). Owners get template activity by email too; sending pauses
-//   and domain changes go to the admin. There is no "batch finished" notification. Admin transfer and send-as are
+//   and domain changes go to the admin. The live app has no "batch finished" notification; ours
+//   tells whoever started the agent's send, in the app only (designer 2026-12-17, decisions.md). Admin transfer and send-as are
 //   in-app only (PRD AC-NTF-M-06 says email). The marketing opt-out is stored (notification_prefs) but the live app
 //   has no screen for it yet; the default is on.
 // - The page keeps the one choice (Tips) and one line on what to expect; the event-by-event list (read-only) sits
@@ -51,6 +52,7 @@ const ROWS: { group: string; rows: Row[] }[] = [
       { event: "Your template is edited, shared, copied, sent or rescheduled", who: "Owner", inApp: true, email: true },
       { event: "A template is shared with you, or your access ends", who: "You", inApp: true, email: true },
       { event: "A campaign ends", who: "People on its templates", inApp: true, email: true },
+      { event: "The agent finishes sending a batch", who: "Who started it", inApp: true, email: false },
       { event: "Sending is paused for the workspace", who: "Admin", inApp: true, email: true },
       // The bell entry that opens the template's Automation card; live app credits.schedule_paused goes to whoever set the
       // schedule up.

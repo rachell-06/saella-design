@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { SquarePenIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import type { SentFile } from "@/components/features/agent-chat/data";
 import { Hint } from "@/components/saella/hint";
@@ -26,7 +26,7 @@ import { COLUMN, DOCK_COLUMN, FLOAT_COMPOSER, ThreadView, useComposeInChat } fro
 // the compact start (the question, the composer, the suggestion lines) and Send starts the run right here. With a run
 // it shows the same thread as /agent, still running, so the user keeps talking while looking at the real page.
 // Header, after Gemini's side panel (designer 2026-12-01): the chat's title, a dropdown of every chat (ChatSwitcher; a
-// past one opens here), then ⋮ (HistoryMenu: Expand chat, Open in Agent page, Agent instructions), New task (a new
+// past one opens here), then Expand/Show the page, ⋮ (HistoryMenu: Open in Agent page, Agent instructions), New task (a new
 // chat on the start here; the job before goes on in Recents) and × (hides the dock, the run goes on). Expand (designer 2026-11-30) widens the dock over the page's area, right here: no move to
 // /agent, the URL and the page underneath stay; the thread and the start take the /agent page's column. Same parts as the page, narrower: the cards drop columns below 28rem
 // (container queries in result-cards.tsx); a question's options are rows in the thread, the composer sits at the bottom.
@@ -68,15 +68,30 @@ export function AgentDock({
     <aside
       aria-label="Agent"
       // Same ground as the /agent chat, white as Grok's (designer 2026-12-02), whether docked or expanded.
-      className={cn("flex flex-col bg-background", expanded ? "min-w-0 flex-1" : "w-[26rem] shrink-0 border-l")}
+      className={cn("group/dock relative flex flex-col bg-background", expanded ? "min-w-0 flex-1" : "w-[26rem] shrink-0 border-l")}
     >
+      {/* Expand: a small tab on the dock's left edge, halfway down, as Futern's (designer 2026-12-18; was in the header
+          by ⋮ ✎ ×). ‹ widens the agent over the page, › gives the page back; the URL and the page stay. It shows only
+          while the pointer is over the dock (or it has keyboard focus), with no tooltip. */}
+      <Button
+        variant="outline"
+        size="icon-sm"
+        aria-label={expanded ? "Show the page" : "Expand chat"}
+        onClick={() => onExpandedChange?.(!expanded)}
+        // It hangs inside the dock off its left border, never over the page: half of it over the page sat on the page's
+        // scrollbar, which grew grey under the pointer. No hover change of its own.
+        // Centred with top, not a translate: the button's press nudge (a translate) would replace it and jump it away mid-click.
+        className="absolute top-[calc(50%-1rem)] left-0 z-20 h-8 w-5 rounded-l-none border-l-0 bg-card text-subtle-foreground opacity-0 transition-opacity group-hover/dock:opacity-100 hover:bg-card hover:text-subtle-foreground focus-visible:opacity-100 dark:hover:bg-card [&_svg]:size-3.5"
+      >
+        {expanded ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+      </Button>
       <header className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-2">
         {/* The title opens every chat (ChatSwitcher, designer 2026-12-01). */}
         <h2 className="flex min-w-0 flex-1">
           <ChatSwitcher run={run} fallback="Agent" onAllChats={toAgentPage} />
         </h2>
-        {/* Gemini's ⋮: Expand, the way to /agent, Agent instructions. */}
-        <HistoryMenu run={run} expanded={expanded} onExpandedChange={onExpandedChange} onAgentPage={toAgentPage} />
+        {/* Gemini's ⋮: the way to /agent, Agent instructions. */}
+        <HistoryMenu run={run} onAgentPage={toAgentPage} />
         {/* Always there, as Gemini's ✎ (designer 2026-12-01). */}
         <Hint label="New task">
           <Button variant="ghost" size="icon-sm" aria-label="New task" onClick={run.newTask}>
@@ -103,7 +118,8 @@ export function AgentDock({
               onSend={run.handleText}
               stoppable={running(run.s)}
               onStop={run.stop}
-              placeholder={composerHint(run.s)}
+              // The dock is narrow: the hint without its example, so it fits one line.
+              placeholder={composerHint(run.s).split(", e.g.")[0]}
             />
           }
         />

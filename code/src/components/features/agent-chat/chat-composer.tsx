@@ -12,16 +12,6 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group";
 import { Hint } from "@/components/saella/hint";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { SentFile } from "./data";
 import { FileAttachment, kindOf } from "./file-attachment";
@@ -120,9 +110,6 @@ export function ChatComposer({
   const taId = useId();
   const menuId = useId();
   const getTa = () => document.getElementById(taId) as HTMLTextAreaElement | null;
-  // + : a short menu like Claude's and ChatGPT's (designer 2026-11-30): Attach a file, then one row per kind to mention
-  // (Lists, Campaigns, Templates), each opening its items to the side. The `@` menu in the text is separate.
-  const [plusOpen, setPlusOpen] = useState(false);
   const [caret, setCaret] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState<number | null>(null);
@@ -139,15 +126,13 @@ export function ChatComposer({
     const next = flat[(flat.indexOf(active) + d + flat.length) % flat.length];
     setHl({ key: menuKey, value: next.value });
   };
-  // `fromPlus`: picked in the + menu, it goes in at the caret (a space before it if the word there isn't done); from
-  // the `@` / `/` menu it replaces the token being typed.
-  const pick = (item: PromptMenuItem, fromPlus = false) => {
-    const at = fromPlus ? (caret ?? text.length) : token?.start;
-    if (at === undefined || (!fromPlus && caret === null)) return;
+  // Picked in the `@` / `/` menu: it replaces the token being typed.
+  const pick = (item: PromptMenuItem) => {
+    const at = token?.start;
+    if (at === undefined || caret === null) return;
     const before = text.slice(0, at);
-    const after = text.slice(fromPlus ? at : caret!);
-    const lead = fromPlus && before && !/\s$/.test(before) ? " " : "";
-    const insert = lead + (after.startsWith(" ") ? item.insert.trimEnd() : item.insert);
+    const after = text.slice(caret);
+    const insert = after.startsWith(" ") ? item.insert.trimEnd() : item.insert;
     const pos = at + insert.length;
     setText(before + insert + after);
     setCaret(pos);
@@ -223,46 +208,18 @@ export function ChatComposer({
     setDoc(undefined);
   };
 
+  // + opens the file picker straight away (designer 2026-12-18; before: a menu with Attach a file, Lists, Campaigns,
+  // Templates). Lists, campaigns and templates are mentioned with `@` in the text.
   const attachButton = menus ? (
-    <DropdownMenu open={plusOpen} onOpenChange={setPlusOpen}>
-      <DropdownMenuTrigger asChild>
-        <InputGroupButton
-          size="icon-sm"
-          aria-label="Add a file or something to mention"
-          disabled={busy || Boolean(disabled)}
-          className={cn("text-subtle-foreground hover:text-foreground", plusOpen && "bg-muted text-foreground")}
-        >
-          <PlusIcon className={cn("transition-transform duration-200 ease-emphasized motion-reduce:transition-none", plusOpen && "rotate-45")} />
-        </InputGroupButton>
-      </DropdownMenuTrigger>
-      {/* Back to the text after a pick (pick() puts the caret after the mention), not to the + button. */}
-      <DropdownMenuContent align="start" className="w-56" onCloseAutoFocus={(e) => e.preventDefault()}>
-        <DropdownMenuItem onSelect={() => fileRef.current?.click()}>
-          <PaperclipIcon />
-          Attach a file
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {menus.mentions.map((g) => {
-          const Icon = g.items[0]?.icon;
-          return (
-            <DropdownMenuSub key={g.heading}>
-              <DropdownMenuSubTrigger disabled={!g.items.length}>
-                {Icon && <Icon />}
-                {g.heading}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="max-h-72 w-60 overflow-y-auto">
-                {g.items.map((i) => (
-                  <DropdownMenuItem key={i.value} onSelect={() => pick(i, true)}>
-                    {i.icon && <i.icon />}
-                    <span className="truncate">{i.label}</span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <InputGroupButton
+      size="icon-sm"
+      aria-label="Attach file (image, PDF, Word, Excel or CSV, up to 5 MB)"
+      onClick={() => fileRef.current?.click()}
+      disabled={busy || Boolean(disabled)}
+      className="text-subtle-foreground hover:text-foreground"
+    >
+      <PlusIcon />
+    </InputGroupButton>
   ) : (
     <InputGroupButton
       size="icon-sm"

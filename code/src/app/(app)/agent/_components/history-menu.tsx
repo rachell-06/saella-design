@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { EllipsisVerticalIcon, Maximize2Icon, Minimize2Icon, ScrollTextIcon, SquareArrowOutUpRightIcon } from "lucide-react";
+import { EllipsisVerticalIcon, ScrollTextIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { AGENT_INSTRUCTIONS_HREF } from "@/lib/mock/agent-run";
@@ -28,18 +27,14 @@ const ITEM = "h-9 gap-3 px-2.5 [&_svg]:text-muted-foreground";
 const SURFACE = "rounded-card p-1.5";
 
 /**
- * The dock's menu under ⋮ (designer 2026-12-01, after Gemini's side panel): Expand chat, Open in Agent page, Agent
- * instructions. The chats moved to the title's dropdown (ChatSwitcher).
+ * The dock's menu under ⋮ (designer 2026-12-01, after Gemini's side panel): Open in Agent page, Agent instructions.
+ * The chats moved to the title's dropdown (ChatSwitcher); Expand is its own button in the header (2026-12-17).
  */
 export function HistoryMenu({
   run,
-  expanded,
-  onExpandedChange,
   onAgentPage,
 }: {
   run: AgentRun;
-  expanded: boolean;
-  onExpandedChange?: (expanded: boolean) => void;
   /** /agent with the open chat (a past one stays read-only there). */
   onAgentPage: () => void;
 }) {
@@ -55,11 +50,6 @@ export function HistoryMenu({
       </Hint>
       {/* Close to the dock's width (26rem) and inside it, like Gemini: under ⋮, its right edge near ×'s. */}
       <DropdownMenuContent align="end" alignOffset={-40} collisionPadding={8} className={cn("w-88 max-w-[calc(100vw-2rem)]", SURFACE)}>
-        <DropdownMenuItem className={ITEM} onSelect={() => onExpandedChange?.(!expanded)}>
-          {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
-          {expanded ? "Collapse chat" : "Expand chat"}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator className="-mx-1.5 my-1.5" />
         <DropdownMenuItem className={ITEM} onSelect={onAgentPage}>
           <SquareArrowOutUpRightIcon aria-hidden />
           <span className="min-w-0 flex-1 truncate">{title ? `Open in Agent page: ${title}` : "Open in Agent page"}</span>

@@ -14,7 +14,7 @@
 // - Decided cards fold into a compact one-line box (gate-card DecidedBox).
 // - Tooltips ≤ 10 words (lint saella/short-hint).
 import { useEffect, useState } from "react";
-import { CheckIcon, ChevronRightIcon, CircleAlertIcon, EyeIcon, FileTextIcon, ListIcon, MapIcon, PlayIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, EyeIcon, FileTextIcon, ListIcon, MapIcon, PlayIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { Hint } from "@/components/saella/hint";
 import { Button } from "@/components/ui/button";
 import { openAgentDetail } from "@/lib/mock/agent-status";
@@ -78,20 +78,28 @@ export function LiveHeader({ children, onResume }: { children: React.ReactNode; 
   );
 }
 
-/** A finished log folded to one muted line ("Worked for 14s ›") with a hairline under it; a click opens the steps. */
-export function FoldedLog({ label, children }: { label: string; children: React.ReactNode }) {
+/** A finished log folded to one muted line ("Worked for 14s ›") with a hairline under it; a click opens the steps.
+ *  `action`: the line is a result worth seeing (a send that went out): ink, a green check, and its link beside it. */
+export function FoldedLog({ label, action, children }: { label: string; action?: React.ReactNode; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex flex-col gap-1 border-b border-border/70 pb-2">
-      <Button
-        variant="ghost"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="-mx-1.5 h-auto min-w-0 gap-1 self-start rounded-md px-1.5 py-1 text-sm font-normal text-subtle-foreground tabular-nums hover:bg-foreground/5 hover:text-foreground dark:hover:bg-foreground/5"
-      >
-        <span className="truncate">{label}</span>
-        <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
-      </Button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Button
+          variant="ghost"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className={cn(
+            "-mx-1.5 h-auto min-w-0 gap-1 self-start rounded-md px-1.5 py-1 text-sm font-normal text-subtle-foreground tabular-nums hover:bg-foreground/5 hover:text-foreground dark:hover:bg-foreground/5",
+            action && "font-medium text-foreground"
+          )}
+        >
+          {action && <CircleCheckIcon aria-hidden className="mr-0.5 size-4 shrink-0 text-success" />}
+          <span className="truncate">{label}</span>
+          <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 text-subtle-foreground transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
+        </Button>
+        {action}
+      </div>
       {open && <div className="animate-in fade-in duration-200 motion-reduce:animate-none">{children}</div>}
     </div>
   );

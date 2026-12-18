@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { LinkIcon, type LucideIcon } from "lucide-react";
+import { ArrowUpLeftIcon, LinkIcon, type LucideIcon } from "lucide-react";
 import { ChatComposer } from "@/components/features/agent-chat/chat-composer";
 import type { SentFile } from "@/components/features/agent-chat/data";
 import { SaellaHover } from "@/components/saella/saella-character";
 import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { Button } from "@/components/ui/button";
 import { AGENT_USER } from "@/lib/mock/agent-run";
+import { cn } from "@/lib/utils";
 import { PillCue } from "./choice-card";
 import { type PageRef, pageOf, pageQuestions } from "./page-answers";
 import { useOpenAgentTask } from "./open-task";
@@ -31,9 +32,10 @@ import { useComposeInChat } from "./thread-view";
 const QUESTION = "What should Saella do for you?";
 const PLACEHOLDER = "Tell Saella what to do";
 
-/** One suggestion per feature, then a start from the user's website. */
+/** One suggestion per feature, then a start from the user's website. Leads clean-up is left out (designer 2026-12-18):
+ *  it stays the page task beside Leads, and still runs when typed. */
 const EXAMPLES: { label: string; fill: string; icon?: LucideIcon }[] = [
-  ...TASK_SUGGESTIONS.map((t) => ({ label: t.label, fill: t.fill, icon: KIND_ICON[t.kind] })),
+  ...TASK_SUGGESTIONS.filter((t) => t.kind !== "leads").map((t) => ({ label: t.label, fill: t.fill, icon: KIND_ICON[t.kind] })),
   { label: "Paste my website", fill: "Read my website: https://", icon: LinkIcon },
 ];
 
@@ -96,12 +98,16 @@ export function StartView({
       onStop={() => {}}
       placeholder={PLACEHOLDER}
       textareaRef={composerRef}
-      inline
+      // The dock: one row, text and buttons on one centre line. The home (designer 2026-12-18, after Futern): a box,
+      // text on top, + at the bottom left, mic and send at the bottom right.
+      inline={compact}
       menus={AGENT_MENUS}
-      // Taller row: the text gets py-4 and the buttons py-2.5, so the placeholder and the buttons share one centre line.
       // The card around it draws the border, shadow and focus ring.
-      className="py-4"
-      surfaceClassName="rounded-none border-0! bg-transparent px-2 shadow-none ring-0! [&>[data-slot=input-group-addon]]:py-2.5"
+      className={compact ? "py-4" : "min-h-18 px-3 pt-4 text-base md:text-base"}
+      surfaceClassName={cn(
+        "rounded-none border-0! bg-transparent shadow-none ring-0!",
+        compact ? "px-2 [&>[data-slot=input-group-addon]]:py-2.5" : "px-1",
+      )}
     />
   );
   const examples = (
@@ -164,20 +170,37 @@ export function StartView({
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_55%_45%_at_50%_38%,color-mix(in_oklch,var(--primary)_18%,transparent),transparent_72%)] dark:bg-[radial-gradient(ellipse_55%_45%_at_50%_38%,color-mix(in_oklch,var(--primary)_10%,transparent),transparent_72%)]"
       />
-      <div className="relative mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 pt-[10vh] pb-24">
+      <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 pt-[10vh] pb-24">
         {/* Saella on her envelope over the question, standing still: blinks, waves now and then, eyes on the composer
             while the user types, a cheer when an example is picked or she is clicked (saella-character.tsx). */}
         <div className="-mb-4 flex justify-center">
           <SaellaHover arrived looking={text.length > 0} cheerKey={picks} className="-mt-5.5 h-49.5" />
         </div>
-        <h1 className="text-center text-[2rem] leading-tight font-semibold text-balance tracking-title">{QUESTION}</h1>
-        <div className="flex flex-col gap-4">
-          <div className="overflow-hidden rounded-[1.75rem] border bg-card shadow-card transition-[border-color] has-[textarea:focus-visible]:border-foreground/25">
+        <h1 className="text-center text-[2rem] leading-tight font-medium text-balance tracking-title">{QUESTION}</h1>
+        <div className="flex flex-col gap-8">
+          {/* The line stays the light hairline while typing, as Futern (designer 2026-12-18): the caret shows the focus. */}
+          <div className="overflow-hidden rounded-3xl border bg-card shadow-card">
             {composer}
           </div>
-          <ul aria-label="Examples" className="flex flex-wrap justify-center gap-2">
-            {examples}
-          </ul>
+          {/* The examples as one straight list under the composer, its width, a hairline between rows (designer
+              2026-12-18, after Futern): icon, sentence, and ↖ at the right, which puts it in the box above. */}
+          <div>
+            <ul aria-label="Examples" className="flex flex-col">
+              {EXAMPLES.map((e) => (
+                <li key={e.label} className="border-b last:border-b-0">
+                  <Button
+                    variant="ghost"
+                    className="group/ex my-0.5 h-10 w-full justify-start gap-2.5 px-3 text-sm font-normal text-muted-foreground hover:bg-transparent hover:text-foreground dark:hover:bg-transparent"
+                    onClick={() => pick(e.fill)}
+                  >
+                    {e.icon && <e.icon aria-hidden className="size-4 text-subtle-foreground/60 group-hover/ex:text-foreground" />}
+                    <span className="min-w-0 flex-1 truncate text-left">{e.label}</span>
+                    <ArrowUpLeftIcon aria-hidden className="size-4 text-subtle-foreground/60 group-hover/ex:text-foreground" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       </div>
     </div>

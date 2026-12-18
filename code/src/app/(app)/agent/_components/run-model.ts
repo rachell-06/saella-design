@@ -72,6 +72,9 @@ export type PlanEdit = { stars: boolean; first: number; city: string | null };
 /** An update of step 4: muted info, a message that needs the user (one button), or a done line. */
 export type UpdateTone = "info" | "action" | "success";
 
+/** What a finished send of email 1 reached: `to` of `of`, named as the plan names them (`who`). */
+export type SentCount = { batch: number; to: number; of: number; who: string };
+
 export type Entry =
   /** `files`: what they attached, shown above the words (no words: a file sent on its own). */
   | { id: number; t: "user"; text: string; files?: SentFile[]; at?: number }
@@ -81,7 +84,8 @@ export type Entry =
   // `rich`: a free-form answer (a page answer), drawn with bold, headings and bullets (rich-text.tsx).
   | { id: number; t: "say"; text: string; rich?: boolean; undo?: Edit; undone?: boolean; points?: Points; at?: number }
   /** `result` is set once the work is done: the one line that stays. `at` / `doneAt` time the folded "Searched for 7s". */
-  | { id: number; t: "work"; key: WorkKey; result?: string; at?: number; doneAt?: number }
+  // `sent`: a send that finished, how many of how many went out (fewer: the daily limit, the rest go out tomorrow).
+  | { id: number; t: "work"; key: WorkKey; result?: string; sent?: SentCount; at?: number; doneAt?: number }
   /** The Plan card of step 2: `ok` once approved, `changed` when a newer plan replaced it; `edit` keeps the plan as it
    *  was decided, so its collapsed box reads the same after a later change. */
   | { id: number; t: "plan"; outcome?: "ok" | "changed"; edit?: PlanEdit; cost?: number; at?: number }
@@ -610,11 +614,15 @@ export const askNext = (s: RunState, ask: Ask): RunState => ({ ...s, ask });
 export const startWork = (s: RunState, key: WorkKey): RunState => push({ ...s, work: key, step: null, stopped: false }, { t: "work", key });
 
 /** The work is done: its line keeps one result, "✓ Searched the registry · Found 254 hotels, 214 with email". */
-function finishWork(s: RunState, result: string): RunState {
+function finishWork(s: RunState, result: string, sent?: SentCount): RunState {
   const i = s.feed.findLastIndex((e) => e.t === "work");
   const doneAt = Date.now();
-  return { ...s, work: null, feed: s.feed.map((e, j) => (j === i && e.t === "work" ? { ...e, result, doneAt } : e)) };
+  return { ...s, work: null, feed: s.feed.map((e, j) => (j === i && e.t === "work" ? { ...e, result, sent, doneAt } : e)) };
 }
+
+/** A finished send in a few words, the same in the chat, the toast and the bell. "Sent", never "Delivered": some may
+ *  still bounce. */
+export const sentTitle = (x: SentCount) => `Sent to ${x.to < x.of ? `${n(x.to)} of ` : ""}${n(x.of)} ${x.who}`;
 
 /** The verb of the folded work log (Apollo's "Hustled for 6 seconds", in plain words): "Searched for 7s". */
 export const WORK_VERB: Record<WorkKey, string> = { find: "Searched", write: "Wrote", send: "Worked" };
@@ -815,7 +823,7 @@ export function tick(s: RunState): RunState {
       ? `Sent email 1 to ${n(size - left)} of ${n(size)} · ${n(left)} queued for tomorrow`
       : `Sent email 1 to ${n(size)} ${target(s)}`;
     // Sent: the goal tracker shows, and the agent's updates come in (step 4).
-    return finishWork({ ...next, deferred: left, sizes: [...s.sizes, size], step: "report", beat: 0 }, result);
+    return finishWork({ ...next, deferred: left, sizes: [...s.sizes, size], step: "report", beat: 0 }, result, { batch: s.batch, to: size - left, of: size, who: target(s) });
   }
   return s;
 }

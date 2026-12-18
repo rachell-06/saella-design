@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { CheckIcon, type LucideIcon, PenLineIcon, SearchIcon, SendIcon, Undo2Icon, UnplugIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { type Entry, type RunState, UNDO_MS, WORK_VERB, type WorkKey, batchSize, liveLabel, n, sentBefore, target, workPhases, workTime, workTools } from "./run-model";
+import { PageLink } from "./leads-cards";
+import { type Entry, type RunState, UNDO_MS, WORK_VERB, type WorkKey, batchSize, liveLabel, n, sentBefore, sentTitle, target, workPhases, workTime, workTools } from "./run-model";
+import { reportHref } from "./run-records";
 import { FoldedLog, LiveHeader, ProgressLine, SPIN, StepList, useElapsed } from "./thread-parts";
 
 // The agent's work in the thread, as Grok Bot shows its thinking (designer 2026-12-02): while it runs, a muted header
@@ -19,7 +21,7 @@ type Work = Extract<Entry, { t: "work" }>;
 const WORK_ICON: Record<WorkKey, LucideIcon> = { find: SearchIcon, write: PenLineIcon, send: SendIcon };
 
 const workIsLive = (e: Work, s: RunState) => !e.result && s.work === e.key;
-const doneLabel = (e: Work) => (e.key === "send" ? "Sent email 1" : `${WORK_VERB[e.key]} for ${workTime((e.doneAt ?? e.at ?? 0) - (e.at ?? 0))}`);
+const doneLabel = (e: Work) => (e.sent ? sentTitle(e.sent) : `${WORK_VERB[e.key]} for ${workTime((e.doneAt ?? e.at ?? 0) - (e.at ?? 0))}`);
 /** A turn's pieces of work in one: "Searched for 8s" for one, "Worked for 12s" from the first start to the last end. */
 const groupLabel = (es: Work[]) => {
   if (es.length === 1) return doneLabel(es[0]);
@@ -87,7 +89,8 @@ function PendingSend({ s, onUndo }: { s: RunState; onUndo: () => void }) {
 /**
  * The agent's work in a turn (`es`: back to back, the last one maybe running). Running: the header and every step so
  * far (Stop is the composer's; Continue beside the header once stopped). Paused on an error (the mailbox demo), the
- * header says what broke, in the error tone. Done: the folded line; a click opens the steps under it.
+ * header says what broke, in the error tone. Done: the folded line; a click opens the steps under it. A send that went
+ * out says so, with the way to its report (designer 2026-12-17: "Sent email 1" in grey was easy to miss).
  */
 export function WorkLog({ es, s, onResume, onUndo }: { es: Work[]; s: RunState; onResume: () => void; onUndo: () => void }) {
   const shown = es.filter((x) => x.result || workIsLive(x, s));
@@ -127,7 +130,12 @@ export function WorkLog({ es, s, onResume, onUndo }: { es: Work[]; s: RunState; 
       </div>
     );
 
-  return <FoldedLog label={groupLabel(shown)}>{steps}</FoldedLog>;
+  const report = shown.length === 1 && e.sent && reportHref(s, e.sent.batch);
+  return (
+    <FoldedLog label={groupLabel(shown)} action={report ? <PageLink href={report} className="text-sm">View report</PageLink> : undefined}>
+      {steps}
+    </FoldedLog>
+  );
 }
 
 /**

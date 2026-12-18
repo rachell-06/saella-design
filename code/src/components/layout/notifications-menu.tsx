@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { BellIcon, Building2Icon, CoinsIcon, GlobeIcon, MailIcon, MessageSquareWarningIcon, PlugIcon, Share2Icon, UserPlusIcon } from "lucide-react";
 import { reconnectLogin } from "@/app/(app)/social/_components/reconnect";
+import { readNotice, useNotices } from "@/lib/mock/notice-store";
 import { useSocial } from "@/lib/mock/social-store";
 import { type AppNotification, notifications as seed } from "@/lib/mock/workspace";
 import { Badge } from "@/components/ui/badge";
@@ -51,14 +52,15 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
   const [seeded, setItems] = useState(() => [...initial].sort((a, b) => b.at.localeCompare(a.at)));
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
-  // A Facebook Page whose comments and messages stopped coming in (real-time updates off, AC-SOC-C-09): one
+  // A page whose comments and messages stopped coming in (real-time updates off, AC-SOC-C-09; any network with an
+  // Inbox since 2026-12-17): one
   // notification per Page, with Connect right here (designer 2026-12-10, was a banner on Inbox). Only the case the user
   // can fix (a permission left out); a fault on Saella's side is not shown. Sent to workspace admins only (backend):
   // the people who reply in Inbox can't fix it. Gone once the Page is connected again.
   const { accounts } = useSocial();
   const [readSocial, setReadSocial] = useState<string[]>([]);
   const social: AppNotification[] = accounts
-    .filter((a) => a.network === "facebook" && a.status === "active" && a.realtime === false)
+    .filter((a) => a.status === "active" && a.realtime === false)
     .map((a) => ({
       id: `rt-${a.id}`,
       kind: "social",
@@ -68,7 +70,9 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
       read: readSocial.includes(`rt-${a.id}`),
       action: { label: "Connect", onSelect: () => reconnectLogin(a) },
     }));
-  const items = [...social, ...seeded];
+  // What came in this session (a batch the agent finished sending) is the newest.
+  const incoming = useNotices();
+  const items = [...incoming, ...social, ...seeded];
   const unread = items.filter((n) => !n.read).length;
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const shown = filter === "unread" ? items.filter((n) => !n.read) : items;
@@ -79,10 +83,12 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
   ].filter((g) => g.items.length > 0);
 
   const markRead = (id: string) => {
-    if (id.startsWith("rt-")) setReadSocial((r) => [...r, id]);
+    if (incoming.some((n) => n.id === id)) readNotice(id);
+    else if (id.startsWith("rt-")) setReadSocial((r) => [...r, id]);
     else setItems((list) => list.map((n) => (n.id === id ? { ...n, read: true } : n)));
   };
   const markAll = () => {
+    readNotice();
     setReadSocial(social.map((n) => n.id));
     setItems((list) => list.map((n) => ({ ...n, read: true })));
     // The button turns off with nothing left to read: keep the focus in the panel.

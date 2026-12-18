@@ -1,5 +1,5 @@
 import { type ListRow, SENDER, leadEmail } from "@/lib/mock/agent-run";
-import { type BatchMetrics, addCreatedBatch, isCreatedBatch, updateCreatedBatch } from "@/lib/mock/batches";
+import { type BatchMetrics, type ReportBatch, addCreatedBatch, isCreatedBatch, updateCreatedBatch } from "@/lib/mock/batches";
 import { campaignActions } from "@/lib/mock/campaign-store";
 import type { Campaign } from "@/lib/mock/campaigns";
 import { type Company, companies, countryLabel } from "@/lib/mock/companies";
@@ -80,8 +80,22 @@ function contents(s: RunState, subjectB: boolean): EditedContent[] {
   });
 }
 
+/** Why the rest of a batch hasn't gone out, and what moves it on: the report's words. */
+const HELD_WHY: Record<NonNullable<ReportBatch["held"]>, (left: number) => string> = {
+  limit: (left) => `The other ${n(left)} go out tomorrow: daily limit.`,
+  stopped: (left) => `${n(left)} haven't gone out. Continue in the agent chat.`,
+  mailbox: (left) => `Reconnect it in the agent chat to send the other ${n(left)}.`,
+};
+
 type Made = { campaign: string; templates: string[] };
 const made = new Map<number, Made>();
+/** The id of a send's report: the campaign's, then "b1", "b2" for email 1's batches, "e2", "e3" for the follow-ups. */
+const batchId = (m: Made, key: string) => `${m.campaign}-${key}`;
+/** The report of batch `b` of email 1; undefined before anything went out. */
+export function reportHref(s: RunState, b: number) {
+  const m = made.get(s.startedAt);
+  return m && `/batches/${batchId(m, `b${b}`)}/report`;
+}
 
 function makeCampaign(s: RunState): Made {
   const country = countryOf(areaOf(s));
@@ -106,11 +120,12 @@ export function syncOutreach(s: RunState) {
   let m = made.get(s.startedAt);
   if (!m) made.set(s.startedAt, (m = makeCampaign(s)));
 
-  const put = (key: string, email: number, size: number, rows: ListRow[], x: Pick<BatchMetrics, "delivered" | "opens" | "clicks" | "bounces" | "replies"> & { sent: number }, held?: string) => {
-    const id = `${m.campaign}-${key}`;
+  const put = (key: string, email: number, size: number, rows: ListRow[], x: Pick<BatchMetrics, "delivered" | "opens" | "clicks" | "bounces" | "replies"> & { sent: number }, held?: ReportBatch["held"]) => {
+    const id = batchId(m, key);
     const now = {
       status: held ? ("paused" as const) : ("sent" as const),
-      reason: held,
+      held,
+      reason: held && HELD_WHY[held](size - x.sent),
       recipients: size,
       sent: x.sent,
       metrics: { delivered: x.delivered, opens: x.opens, clicks: x.clicks, bounces: x.bounces, replies: x.replies, unsubs: 0, complaints: 0, botOpens: 0, botClicks: 0, totalOpens: x.opens, totalClicks: x.clicks, forwarded: 0 },
@@ -136,7 +151,7 @@ export function syncOutreach(s: RunState) {
     if (going && b === s.batch && !s.stopped && !s.halt) continue;
     const x = batchStats(s, b);
     const rows = batchRows(s, b);
-    const held = x.sent < rows.length ? (s.halt ? "The mailbox was disconnected." : s.stopped ? "You stopped it in the agent chat." : `The other ${n(rows.length - x.sent)} go out tomorrow: daily limit.`) : undefined;
+    const held = x.sent < rows.length ? (s.halt ? "mailbox" : s.stopped ? "stopped" : "limit") : undefined;
     put(`b${b}`, 1, rows.length, rows, { sent: x.sent, delivered: x.delivered, opens: x.opened, clicks: x.clicked, bounces: x.bounced, replies: x.replied }, held);
   }
   // A follow-up that went out: no opens yet, they come in later.

@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { Fragment, createContext, useContext } from "react";
 import { useGuideDriver } from "./guide";
+import { SendNotice } from "./send-notice";
 import { type AgentRun, RunClock, useAgentRunState } from "./use-agent-run";
 
 // The /agent runs live in the app shell, not in the page (Apollo's AI Assistant): "Open in …" goes to the real page and
@@ -18,7 +19,10 @@ export function AgentRunProvider({ children }: { children: React.ReactNode }) {
   return (
     <AgentRunContext.Provider value={run}>
       {run.clocks.list.map((c) => (
-        <RunClock key={c.id} {...c} setRun={run.clocks.setRun} />
+        <Fragment key={c.id}>
+          <RunClock {...c} setRun={run.clocks.setRun} />
+          <SendNotice {...c} shown={c.id === run.open && !run.viewing} />
+        </Fragment>
       ))}
       {children}
     </AgentRunContext.Provider>

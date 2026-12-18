@@ -2,11 +2,11 @@
 
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GuideHint } from "@/components/saella/guide-hint";
-import { usePathname, useRouter } from "next/navigation";
-import { XIcon } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { AgentDock } from "@/app/(app)/agent/_components/agent-dock";
 import { AgentRunProvider } from "@/app/(app)/agent/_components/agent-run-provider";
 import { AgentResultModal } from "@/app/(app)/agent/_components/result-modal";
+import { BatchSendWorker } from "@/app/(app)/batches/_components/send-worker";
 import { FloatingLauncher } from "@/components/layout/floating-launcher";
 import { VideoJobs } from "@/components/features/video-jobs";
 import {
@@ -17,9 +17,6 @@ import { HelpMenu } from "@/components/layout/help-menu";
 import { NotificationsMenu } from "@/components/layout/notifications-menu";
 import { SearchCommand } from "@/components/layout/search-command";
 import { TopbarCredits } from "@/components/layout/sidebar-credits";
-import { Hint } from "@/components/saella/hint";
-import { Button } from "@/components/ui/button";
-import { requestLeave } from "@/lib/leave-guard";
 import { cn } from "@/lib/utils";
 import {
   ResizablePanel,
@@ -27,7 +24,7 @@ import {
 } from "@/components/ui/resizable";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TopbarCrumbs, TopbarCrumbsProvider } from "@/components/layout/topbar-crumbs";
-import { askAgentInDock, closeAgentDock, openAgentDock, useAgentDock } from "@/lib/mock/agent-status";
+import { askAgentInDock, openAgentDock, useAgentDock } from "@/lib/mock/agent-status";
 
 // Frame for every product screen (Studio Admin's dashboard layout, inset variant): the sidebar sits on the page
 // background and the content is a bordered, rounded panel beside it; no shadow (DESIGN.md: no drop shadows on
@@ -61,17 +58,6 @@ export function AppShell({
   const [expandedOn, setExpandedOn] = useState<string | null>(null);
   const dockExpanded = dockShown && expandedOn === pathname;
   const launcherRef = useRef<HTMLButtonElement>(null);
-  const router = useRouter();
-  // × on the page beside the dock (designer 2026-11-28): the page was opened from the agent, so closing it goes back to
-  // the agent, centred on /agent (the dock's Expand does the same).
-  const backToAgent = () => {
-    if (!requestLeave("/agent")) return;
-    closeAgentDock();
-    router.push("/agent");
-  };
-  // Not on Social › Inbox (designer 2026-12-08): there it sat beside the header's Refresh / Let Saella reply; the dock
-  // has its own ×.
-  const pageClose = dockShown && pathname !== "/social/inbox";
 
   useEffect(() => {
     if (defaultAgentOpen) openAgentDock();
@@ -169,7 +155,7 @@ export function AppShell({
                   key={pathname}
                   // /agent fades only: the intro flight measures where the character sits, so nothing moves under it.
                   data-enter={onAgentPage ? "fade" : ""}
-                  className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6 md:pt-4", !onAgentPage && "max-w-screen-2xl", pageClose && "md:pr-14")}
+                  className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6 md:pt-4", !onAgentPage && "max-w-screen-2xl")}
                 >
                   {/* The way back (← previous page, or the parents) sits at the top of the page, above its title (designer
                       2026-11-30), not in the top bar: there it pushed the search around. */}
@@ -181,22 +167,6 @@ export function AppShell({
                   </Suspense>
                 </div>
               </div>
-              {/* While the agent is docked, the page in the middle is a temporary view: × in its corner closes it and
-                  brings the agent back to the centre. Stays put while the page scrolls. */}
-              {pageClose && (
-                <Hint label="Close page · back to the agent">
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    // Clear of the page's scrollbar (right-6) and level with the page title's top (top-6, the page padding).
-                    className="absolute top-6 right-6 z-10 rounded-full bg-card text-muted-foreground hover:text-foreground"
-                    aria-label="Close page and go back to the agent"
-                    onClick={backToAgent}
-                  >
-                    <XIcon />
-                  </Button>
-                </Hint>
-              )}
               </div>
               {/* The floating "Ask the agent" bubble, bottom right (designer 2026-11-30, back again): same agent and dock
                   as the top bar's button. Fades out (data-open) while the dock shows; not on /agent, which is the agent. */}
@@ -220,6 +190,8 @@ export function AppShell({
       <AgentResultModal />
       {/* Clips or a video finished while the seller is elsewhere (Create › Videos). */}
       <VideoJobs />
+      {/* Batches sent by hand go out while the user works elsewhere; a toast when one is done. */}
+      <BatchSendWorker />
       </TopbarCrumbsProvider>
     </AgentRunProvider>
   );

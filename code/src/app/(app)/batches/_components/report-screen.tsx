@@ -77,7 +77,7 @@ import {
   memberById,
   recipientRows,
   senderById,
-  updateCreatedBatch,
+  subscribeBatches,
 } from "@/lib/mock/batches";
 import { exportToast } from "./export";
 import { ClicksTab, DeliverabilityTab, RecipientsTab } from "./report-tabs";
@@ -115,30 +115,19 @@ export function ReportScreen({ id }: { id: string }) {
     return b;
   });
 
-  // A batch created in this session "sends" in the background: the worker drips recipients out.
+  // A batch created in this session "sends" in the background: the app-wide worker drips recipients out
+  // (send-worker.tsx, so it goes on while the user is elsewhere). The report follows the store while it is open.
   const live = batch?.status === "sending" && isCreatedBatch(batch.id);
   useEffect(() => {
     if (!live) return;
-    const timer = window.setInterval(() => {
-      setBatch((b) => {
-        if (!b || b.status !== "sending" || !b.metrics) return b;
-        const sent = Math.min(b.recipients, b.sent + Math.max(1, Math.ceil(b.recipients / 30)));
-        const bounces = Math.round(sent * 0.012);
-        const delivered = sent - bounces;
-        const opens = Math.round(delivered * 0.22);
-        const clicks = Math.round(delivered * 0.03);
-        const next: ReportBatch = {
-          ...b,
-          sent,
-          status: sent >= b.recipients ? "sent" : "sending",
-          metrics: { ...b.metrics, delivered, bounces, opens, clicks, totalOpens: Math.round(opens * 1.3), totalClicks: Math.round(clicks * 1.2), botOpens: Math.round(opens * 0.2), botClicks: Math.round(clicks * 0.3) },
-        };
-        updateCreatedBatch(b.id, next);
-        return next;
-      });
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [live]);
+    const off = subscribeBatches(() => {
+      const b = getBatch(id);
+      if (b) setBatch(b);
+    });
+    return () => {
+      off();
+    };
+  }, [live, id]);
 
   function setTab(v: string) {
     const next = new URLSearchParams(params.toString());
@@ -242,8 +231,8 @@ export function ReportScreen({ id }: { id: string }) {
         }
       >
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          {/* Only the workspace auto-pause stops a batch (BR-RULE-EC-18/19), so a paused batch says so. */}
-          <StatusBadge status={batch.status} label={batch.status === "paused" ? "Auto-paused" : undefined} />
+          {/* "Auto-paused" is the workspace's pause (BR-RULE-EC-18/19); a batch held on its own (`held`) is "Paused". */}
+          <StatusBadge status={batch.status} label={batch.status === "paused" && !batch.held ? "Auto-paused" : undefined} />
         </div>
       </PageHeader>
 
@@ -344,6 +333,12 @@ function Meta({ label, value, href, children }: { label: string; value: string; 
   );
 }
 
+const HELD_TITLE: Record<NonNullable<ReportBatch["held"]>, (b: ReportBatch) => string> = {
+  limit: (b) => `${n(b.sent)} of ${n(b.recipients)} sent today`,
+  stopped: () => "You stopped this send",
+  mailbox: () => "Your mailbox was disconnected",
+};
+
 // Progress while sending; the reason when it stopped.
 function StatusPanel({ batch }: { batch: ReportBatch }) {
   if (batch.status === "sending") {
@@ -362,6 +357,23 @@ function StatusPanel({ batch }: { batch: ReportBatch }) {
         </div>
         <Progress value={pct} aria-label={`${pct}% sent`} className="h-1.5 *:data-[slot=progress-indicator]:bg-brand" />
       </div>
+    );
+  }
+  // Held on its own (an agent's send): why, and the chat that moves it on. Nothing to do past the daily limit.
+  if (batch.status === "paused" && batch.held) {
+    return (
+      <Alert variant="warning">
+        <CirclePauseIcon />
+        <AlertTitle>{HELD_TITLE[batch.held](batch)}</AlertTitle>
+        <AlertDescription>{batch.reason}</AlertDescription>
+        {batch.held !== "limit" && (
+          <AlertAction>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/agent">Open the agent</Link>
+            </Button>
+          </AlertAction>
+        )}
+      </Alert>
     );
   }
   // Auto-paused: the unsent emails are held, not failed, and go out once Saella lifts the pause (PRD Master v1.2.9

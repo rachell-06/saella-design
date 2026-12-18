@@ -53,8 +53,9 @@ export const DOCK_COLUMN = "w-full px-4";
  *  with `inline`. */
 // rounded-[1.5rem]: a full pill at one line, like Gemini (designer 2026-11-27); the one radius outside the DS scale.
 export const FLOAT_COMPOSER =
-  // Gemini spacing: a taller pill (min 56px), roomier sides, 16px text, controls centred on one line.
-  "min-h-14 px-2 [&_textarea]:py-4 [&_textarea]:text-base [&_[data-slot=input-group-addon]]:self-center rounded-[1.5rem] border-border/70 bg-card/80 shadow-card backdrop-blur-md [&_button]:rounded-full";
+  // Gemini spacing: a taller pill (min 56px), roomier sides, controls centred on one line. Text 15px like the bubbles;
+  // the hint stays on one line (cut with …) so a long example doesn't fill the narrow dock.
+  "min-h-14 px-2 [&_textarea]:py-4 [&_textarea]:text-[15px] [&_textarea]:placeholder:truncate [&_[data-slot=input-group-addon]]:self-center rounded-[1.5rem] border-border/70 bg-card/80 shadow-card backdrop-blur-md [&_button]:rounded-full";
 
 // The conversation is the page, in the five steps of the outreach flow (PATTERNS 9.19, storyboard 2026-12-02): what the
 // user sells and to whom, the agent's Plan, one review of email 1 before sending, its updates against the goal, the

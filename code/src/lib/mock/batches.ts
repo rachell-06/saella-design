@@ -81,6 +81,9 @@ export type BatchMetrics = {
 };
 
 export type ReportBatch = Batch & {
+  /** Paused for this batch alone, not by the workspace auto-pause: today's send limit, Stop in the agent chat, or a
+   *  disconnected mailbox. `reason` says it in full. */
+  held?: "limit" | "stopped" | "mailbox";
   /** Optional label; without it the batch is called by its code, e.g. #1026-0900 (live app). */
   name?: string;
   /** Who pressed Send (BR-RULE-EC-44: the report shows operator and send-as). */
