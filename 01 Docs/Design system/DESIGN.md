@@ -93,7 +93,7 @@ Decisions that have been approved. Do not change them unless the change is recor
 
   Warning: `warning-soft-foreground` text; danger: `destructive-soft-foreground` text; both with an icon and a tooltip stating the threshold. Open, Click, Reply, Unsub **have no threshold, so they are never colored**.
 - Under 20 sends: grey number, no marking, tooltip "too few to judge".
-- Wherever a `Progress` bar remains, its length always equals the exact number. The only exception: the estimated loading bar (`PATTERNS.md` 9.17), which always shows "~" before the %.
+- Wherever a `Progress` bar remains, its length always equals the exact number. Loading shows no bar and no % (`PATTERNS.md` 9.17, designer 2026-12-18).
 - All times show in the workspace time zone, default GMT+7; times tied to an action always state the time zone (`PATTERNS.md` 9.8).
 
 **Content**
@@ -141,6 +141,7 @@ Named by **role**, not by color: changing a value does not mean changing code.
 | `status-{draft,scheduled,sending,sent,paused,failed}` | Batch status badges (§4.2) |
 | `chart-1..6` | Charts (§4.3) |
 | `sidebar*`, `sidebar-hover` | Sidebar |
+| `heat-good` · `heat-best` | Heatmap Best time (New post, designer 2026-12-17): Good teal nhạt, Best = `chart-2` teal; Quiet = `muted`. Không dùng cam: ô Best cam trông như nút chính. Ô không chữ, luôn kèm chú thích |
 | `cream`, `peach`, `deep` | Light accent background (currently unused; formerly the sign-in page panel) / text highlight / dialog overlay |
 | `rounded-lg`, `rounded-md`, `rounded-sm`, `rounded-card`, `rounded-full` | Corner radius (§6) |
 | `shadow-card` / `shadow-float` | Elevation (§6) |
@@ -354,8 +355,8 @@ Applies to every component in `ui/`, including newly added ones:
 | `SettingsSection`, `SettingsRow` | Settings pages: a titled block over a bordered card of rows, label + description left, control right (`PATTERNS.md` 9.22) |
 | `ChipRemove` | The × button in a chip or `Badge` to remove it (filter value, tag, attachment) |
 | `RouteProgress` | 2px `brand` bar at the top edge during page transitions; the sidebar item just clicked lights up immediately (`data-nav-pending`). Mounted once in `app/layout.tsx` (`PATTERNS.md` 9.17) |
-| `SectionLoader`, `useSectionLoad` | A self-loading data block: correctly shaped skeleton → status + % bar after 1s → Alert + Retry after 15s or on error; returning within the session shows the previous version (`PATTERNS.md` 9.17) |
-| `LoadingStatus`, `UpdatedIndicator` | Status line during long waits (`aria-live`), "running" tone like the Sending status: `primary-subtle` background, `brand`/25 border, `primary-soft-foreground` text, `brand` spinner; "Updating… · Updated 2 min ago" while refreshing an old version |
+| `SectionLoader`, `useSectionLoad`, `SectionLoadNote` | A self-loading data block: the block's real frame with the numbers missing ("—" that pulses) → grey note "Loading · ~4s" in the top-right corner after 1s → Alert + Retry after 15s or on error; returning within the session shows the previous version (`PATTERNS.md` 9.17) |
+| `LoadingStatus`, `UpdatedIndicator` | The loading note (`aria-live`): `text-xs` `subtle-foreground`, no icon, no spinner, no bar (designer 2026-12-18); "Updating… · Updated 2 min ago" while refreshing an old version |
 
 **Being retired (not for new screens)**
 
