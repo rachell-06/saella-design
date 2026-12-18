@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionLoadNote } from "@/components/saella/section-loader";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
@@ -89,6 +90,7 @@ export function BoardSkeleton({
   footer = false,
   pie = false,
   chartHeight,
+  note = false,
 }: {
   title: string;
   subtitle?: string;
@@ -104,6 +106,8 @@ export function BoardSkeleton({
   pie?: boolean;
   /** A chart above the table, in px. With no columns the card is the chart alone (Template view ranked chart). */
   chartHeight?: number;
+  /** The first board of a SectionLoader with note="placed": "Loading · ~8s" sits in its header, before the controls. */
+  note?: boolean;
 }) {
   const table = (
       <Table aria-hidden className={cn("table-fixed", frame)} style={{ minWidth: `${minRem(columns)}rem` }}>
@@ -156,10 +160,15 @@ export function BoardSkeleton({
   return (
     <section aria-label={title} className={cn(card, columns.length === 0 ? "pb-4" : footer || controls ? "" : "pb-1")}>
       <CardHead id={`${title}-loading`} title={title} subtitle={subtitle}>
-        {controls && (
-          <div className="flex items-center gap-2">
-            <Skeleton className="h-7 w-24" />
-            <Skeleton className="h-7 w-32" />
+        {(note || controls) && (
+          <div className="flex items-center gap-3">
+            {note && <SectionLoadNote />}
+            {controls && (
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-7 w-24" />
+                <Skeleton className="h-7 w-32" />
+              </div>
+            )}
           </div>
         )}
       </CardHead>

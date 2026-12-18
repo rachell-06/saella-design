@@ -4,90 +4,66 @@ import { useEffect, useState } from "react";
 import { CircleAlertIcon, ClockIcon, RotateCwIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 // The words of a long wait (PATTERNS.md §9.17), used by SectionLoader and by pages that show the
 // "Updating…" state of a revisit.
 
-/** Estimated progress never claims done before the data is in. */
-const ESTIMATE_CAP = 95;
+const fmt = (x: number) => x.toLocaleString("en-US");
 
 /**
- * Status over a skeleton after 1s (PATTERNS.md §9.17): the step, a progress bar with its percent, and how long it
- * takes, so people know how long to wait (designer 2026-11-14).
- * - `total` set (rows arriving page by page): real progress, "1,500 / 4,675 contacts · 32%". The demo has no real
- *   pages, so it advances one page at a time over `estimateMs`; in production `done` is the rows received.
- * - otherwise an estimate from the usual duration: ~90% at the usual time, then creeping toward 95%, never 100%
- *   until the data is in; "~62% · usually ~8s", then "Taking longer than usual".
- * The live region is always mounted so screen readers announce the step when it appears (the ticking numbers
- * are not announced).
+ * The quiet note in a loading section's top-right corner after 1s (PATTERNS.md §9.17; designer 2026-12-18, was an
+ * orange box with a spinner, a bar and a percent). Small grey words, no icon: the pulsing frame already says
+ * "loading", the note says how long.
+ * - usual case: "Loading · ~4s", from the usual duration (`estimateMs`).
+ * - `total` set (rows arriving page by page): "Loading · 1,500 of 4,675". The demo has no real pages, so it advances
+ *   one page at a time over `estimateMs`; in production the count is the rows received. No percent.
+ * - past the usual duration: "Taking longer than usual".
+ * The live region is always mounted, so screen readers announce "Loading <section>" when it appears and the switch to
+ * "Taking longer than usual"; the ticking numbers sit outside it and are not announced.
  */
 export function LoadingStatus({
   show,
   estimateMs = 8000,
   total,
-  children,
+  label,
+  className,
 }: {
   show: boolean;
   estimateMs?: number;
   total?: { count: number; unit: string; page?: number };
-  children: React.ReactNode;
+  /** The section, for screen readers only: "Loading key numbers". */
+  label?: string;
+  className?: string;
 }) {
   const elapsed = useElapsed();
-  let pct: number;
-  let detail: string;
-  if (total && total.count > 0) {
+  const late = elapsed > estimateMs;
+  let detail: string | null = null;
+  if (!late && total && total.count > 0) {
     const page = total.page ?? 500;
     const pages = Math.ceil(total.count / page);
     const done = Math.min(total.count, Math.floor((elapsed / estimateMs) * pages) * page);
-    pct = Math.floor((done / total.count) * 100);
-    detail = `${done.toLocaleString("en-US")} / ${total.count.toLocaleString("en-US")} ${total.unit}`;
-  } else {
-    const r = elapsed / estimateMs;
-    pct = Math.floor(r <= 1 ? 90 * r : Math.min(ESTIMATE_CAP, 90 + 5 * (1 - Math.exp(-(r - 1)))));
-    detail = r <= 1 ? `usually ~${Math.max(1, Math.round(estimateMs / 1000))}s` : "taking longer than usual";
-  }
-  const estimated = !(total && total.count > 0);
+    detail = `${fmt(done)} of ${fmt(total.count)}`;
+  } else if (!late) detail = `~${Math.max(1, Math.round(estimateMs / 1000))}s`;
   return (
-    <div
-      className={cn(
-        // Work in progress reads in the brand "running" family, like the Sending status (tokens.css status-sending).
-        "flex w-full max-w-sm flex-col gap-2 rounded-lg border border-brand/25 bg-primary-subtle px-3 py-2.5 text-sm text-primary-soft-foreground shadow-card",
-        !show && "sr-only"
-      )}
-    >
-      <p aria-live="polite" className="flex items-center gap-2 font-medium">
-        {show && (
+    <p className={cn("text-xs whitespace-nowrap text-subtle-foreground tabular-nums", !show && "sr-only", className)}>
+      <span aria-live="polite">
+        {show && late && (
           <>
-            <Spinner
-              aria-hidden
-              role={undefined}
-              aria-label={undefined}
-              className="shrink-0 text-brand motion-reduce:animate-none"
-            />
-            <span className="min-w-0">{children}</span>
+            {label && <span className="sr-only">{label}: </span>}
+            Taking longer than usual
           </>
         )}
-      </p>
-      {show && (
-        <>
-          <Progress
-            value={pct}
-            aria-label={estimated ? "Estimated progress" : "Progress"}
-            className="h-1.5 bg-brand/15 *:data-[slot=progress-indicator]:bg-brand *:data-[slot=progress-indicator]:transition-transform *:data-[slot=progress-indicator]:duration-300 motion-reduce:*:data-[slot=progress-indicator]:transition-none"
-          />
-          <p className="flex justify-between gap-3 text-xs tabular-nums">
-            <span>{detail}</span>
-            <span className="font-medium">
-              {estimated && "~"}
-              {pct}%
-            </span>
-          </p>
-        </>
-      )}
-    </div>
+        {show && !late && (
+          <>
+            Loading
+            {label && <span className="sr-only"> {label.toLowerCase()}</span>}
+          </>
+        )}
+      </span>
+      {show && detail && ` · ${detail}`}
+    </p>
   );
 }
 
@@ -102,7 +78,7 @@ function useElapsed() {
   return elapsed;
 }
 
-/** Over 15s: the request may still finish, but say so and offer Retry. Sits over the skeleton. */
+/** Over 15s: the request may still finish, but say so and offer Retry. Sits over the frame. */
 export function SectionStalled({ label, onRetry, className }: { label: string; onRetry: () => void; className?: string }) {
   return (
     <Alert variant="warning" className={cn("max-w-lg shadow-card", className)}>

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { ArrowDownRightIcon, ArrowRightIcon, ArrowUpRightIcon, CircleAlertIcon, TriangleAlertIcon } from "lucide-react";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Hint } from "@/components/saella/hint";
@@ -58,6 +57,7 @@ export function KpiStripItem({
   muted?: boolean;
   /** A value past a threshold (e.g. bounce ≥ 5% warning, ≥ 10% danger); shown with an icon, never colour alone. */
   tone?: "warning" | "danger";
+  /** The frame while the numbers load: the real label, a pulsing "—", and `note` as passed (its numbers as "—"). */
   loading?: boolean;
   /** Makes the whole cell a link, e.g. to the people behind the number (learned from Mailchimp). */
   href?: string;
@@ -83,8 +83,9 @@ export function KpiStripItem({
       )}
       <dt className="truncate text-sm text-muted-foreground">{label}</dt>
       {loading ? (
-        <dd>
-          <Skeleton className="h-8 w-20" />
+        // The real frame while the numbers load (PATTERNS.md §9.17): a light "—" that pulses, the value's line height.
+        <dd className="text-2xl font-semibold tracking-title text-subtle-foreground/70 animate-pulse motion-reduce:animate-none">
+          —
         </dd>
       ) : (
         <dd className="flex flex-wrap items-baseline gap-x-2">
@@ -102,12 +103,9 @@ export function KpiStripItem({
           {delta && value && !muted && <Delta delta={delta} />}
         </dd>
       )}
-      {/* Same height as the note line, so the strip does not move when the numbers arrive (PATTERNS.md §9.17). */}
-      {note && loading && (
-        <dd>
-          <Skeleton className="my-0.5 h-4 w-28" />
-        </dd>
-      )}
+      {/* While loading the caller passes the note with "—" for its numbers ("—/— sent"): its words stay, and the
+          strip does not move when the numbers arrive (PATTERNS.md §9.17). */}
+      {note && loading && <dd className="min-w-0 text-sm text-muted-foreground">{note}</dd>}
       {note && !loading && (
         // Wraps rather than truncates, so a narrow strip keeps the whole note.
         <dd className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground">

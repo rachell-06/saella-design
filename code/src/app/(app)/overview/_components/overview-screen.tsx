@@ -21,8 +21,9 @@
 // paused (workspace auto-paused), bounce (two recipient domains past the bounce warning), loading, error (Saella
 // states; the live app has neither).
 // Loading (PATTERNS.md §9.17): the header and toolbar render at once; KPIs, Send volume and the boards each load on
-// their own (SectionLoader). ?slow=1 simulates a slow workspace (KPIs 1.5s, chart 4s, boards 8s); ?slow=fail makes
-// Send volume fail and the boards pass 15s on the first try, Retry then works.
+// their own (SectionLoader), each showing its real frame with the numbers missing. ?slow=1 simulates a slow
+// workspace (KPIs 1.5s, chart 4s, boards 8s); ?slow=fail makes Send volume fail and the boards pass 15s on the first
+// try, Retry then works.
 // Saella over the live app: the paused alert, Template view rates pooled over all templates.
 
 import { useMemo, useState } from "react";
@@ -47,10 +48,9 @@ import { slowDelay, slowModeOf } from "@/lib/mock/delay";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CampaignPicker, FilterPicker, type PickerItem } from "./campaign-picker";
-import { FunnelCard } from "./funnel-card";
+import { FunnelCard, FunnelFrame } from "./funnel-card";
 import {
   CampaignDetailCard,
   CampaignLeaderboard,
@@ -76,7 +76,7 @@ import {
 } from "./metrics";
 import { BOARD_COLUMNS, BoardSkeleton } from "./overview-skeletons";
 import { PeriodPicker } from "@/components/saella/period-picker";
-import { DEFAULT_SERIES, SERIES, SendTrend, SeriesPicker, type SeriesKey } from "./send-trend";
+import { DEFAULT_SERIES, SERIES, SendTrend, SendTrendFrame, SeriesPicker, type SeriesKey } from "./send-trend";
 import { NothingSentYet, useSetupHidden } from "./nothing-sent";
 import { SetupStepsDialog, type SetupStepKey } from "./setup-guide";
 import { REQUIRED_STEPS, useSetupDone } from "@/lib/mock/setup-progress";
@@ -403,7 +403,6 @@ export function OverviewScreen() {
                   <SectionLoader
                     load={kpiLoad}
                     label="Key numbers"
-                    status="Calculating delivery and open rates…"
                     skeleton={<Kpis view={view} totals={totals} templates={templateRows} senders={senderRows} campaigns={listed} loading more={more} />}
                   >
                     <Kpis view={view} totals={totals} templates={templateRows} senders={senderRows} campaigns={listed} loading={false} more={more} />
@@ -419,12 +418,9 @@ export function OverviewScreen() {
                   <SectionLoader
                     load={kpiLoad}
                     label="Funnel"
-                    status="Adding up sends…"
-                    skeleton={
-                      <ChartCard title="Funnel">
-                        <Skeleton className="h-48 w-full" />
-                      </ChartCard>
-                    }
+                    // In line with the card title.
+                    noteClassName="top-5"
+                    skeleton={<FunnelFrame />}
                   >
                     <FunnelCard totals={totals} />
                   </SectionLoader>
@@ -464,8 +460,9 @@ export function OverviewScreen() {
                     <SectionLoader
                       load={chartLoad}
                       label="Send volume"
-                      status={`Adding up sends ${span.label}…`}
-                      skeleton={<Skeleton className="h-72 w-full" />}
+                      // On the top gridline, which it hides behind it.
+                      noteClassName="top-0 right-0 bg-card pl-2"
+                      skeleton={<SendTrendFrame points={points} />}
                     >
                       <SendTrend points={points} series={series} />
                     </SectionLoader>
@@ -473,13 +470,12 @@ export function OverviewScreen() {
                   <SectionLoader
                     load={boardLoad}
                     label="Leaderboards"
-                    status="Ranking campaigns and templates…"
                     className="flex flex-col gap-4 md:gap-6"
-                    statusAt="center"
+                    note="placed"
                     skeleton={
                       <div className="flex flex-col gap-4 md:gap-6">
                         {campaign ? (
-                          <BoardSkeleton title="Templates in this campaign" columns={BOARD_COLUMNS.templatesInCampaign} rows={3} />
+                          <BoardSkeleton title="Templates in this campaign" columns={BOARD_COLUMNS.templatesInCampaign} rows={3} note />
                         ) : (
                           <>
                             <BoardSkeleton
@@ -490,6 +486,7 @@ export function OverviewScreen() {
                               ranked
                               controls
                               footer
+                              note
                             />
                           </>
                         )}
@@ -509,12 +506,12 @@ export function OverviewScreen() {
                 <SectionLoader
                   load={boardLoad}
                   label="Template boards"
-                  status="Adding up sends per template…"
                   className="flex flex-col gap-4 md:gap-6"
-                  statusAt="top"
+                  note="placed"
+                  stalledAt="top"
                   skeleton={
                     <div className="flex flex-col gap-4 md:gap-6">
-                      <BoardSkeleton title="Top 6 by click rate" columns={[]} chartHeight={228} />
+                      <BoardSkeleton title="Top 6 by click rate" columns={[]} chartHeight={228} note />
                       <BoardSkeleton
                         title="Template leaderboard"
                         columns={BOARD_COLUMNS.templateLeaderboardFull}
@@ -534,12 +531,12 @@ export function OverviewScreen() {
                 <SectionLoader
                   load={boardLoad}
                   label="Sender boards"
-                  status="Adding up sends per sender…"
                   className="flex flex-col gap-4 md:gap-6"
-                  statusAt="top"
+                  note="placed"
+                  stalledAt="top"
                   skeleton={
                     <div className="flex flex-col gap-4 md:gap-6">
-                      <BoardSkeleton title="Sender board" columns={BOARD_COLUMNS.senders} rows={senderRows.length} pie />
+                      <BoardSkeleton title="Sender board" columns={BOARD_COLUMNS.senders} rows={senderRows.length} pie note />
                       <BoardSkeleton title="Deliverability by recipient domain" columns={BOARD_COLUMNS.deliverability} rows={domains.length} />
                     </div>
                   }
@@ -558,7 +555,15 @@ export function OverviewScreen() {
   );
 }
 
-type Cell = { label: string; value?: string; note?: string; muted?: boolean; tone?: "warning" | "danger"; detail?: string };
+/** nameNote: the note is a name (best template or sender), not words around numbers. */
+type Cell = { label: string; value?: string; note?: string; nameNote?: boolean; muted?: boolean; tone?: "warning" | "danger"; detail?: string };
+
+/** KpiStripItem props; while loading, the note keeps its words with "—" for its numbers ("—/— sent"), a name is "—"
+ *  (PATTERNS.md §9.17). */
+function cellProps({ nameNote, ...c }: Cell, loading: boolean) {
+  if (!loading || !c.note) return { ...c, loading };
+  return { ...c, loading, note: nameNote ? "—" : c.note.replace(/\d[\d,.]*/g, "—") };
+}
 
 /** KPI cells per view, as the live app lists them: four on top, the rest under "See more". */
 function kpiCells(view: View, t: Totals, templates: GroupRow[], senders: GroupRow[], campaigns: Campaign[]): [Cell[], Cell[]] {
@@ -605,7 +610,7 @@ function kpiCells(view: View, t: Totals, templates: GroupRow[], senders: GroupRo
           value: pct(ratio(t.clicks, t.opens)),
           note: `${n(t.clicks)}/${n(t.opens)} opened`,
         },
-        { label: "Best open rate", value: best ? pct(ratio(best.totals.opens, best.totals.delivered)) : undefined, note: best?.name },
+        { label: "Best open rate", value: best ? pct(ratio(best.totals.opens, best.totals.delivered)) : undefined, note: best?.name, nameNote: true },
       ],
     ];
   }
@@ -626,7 +631,7 @@ function kpiCells(view: View, t: Totals, templates: GroupRow[], senders: GroupRo
     [
       { label: "Open rate", ...rateKpi("open", t.opens, t.delivered) },
       { label: "Recipients", value: n(t.recipients) },
-      { label: "Best delivery", value: best ? pct(ratio(best.totals.delivered, best.totals.sends)) : undefined, note: best?.name },
+      { label: "Best delivery", value: best ? pct(ratio(best.totals.delivered, best.totals.sends)) : undefined, note: best?.name, nameNote: true },
     ],
   ];
 }
@@ -655,7 +660,7 @@ function Kpis({
     return (
       <KpiStrip className="grid-flow-row grid-cols-2 divide-x-0 [&>*:nth-child(odd)]:border-r [&>*:not(:nth-last-child(-n+2))]:border-b">
         {(more ? [...top, ...rest] : top).map((c) => (
-          <KpiStripItem key={c.label} loading={loading} {...c} />
+          <KpiStripItem key={c.label} {...cellProps(c, loading)} />
         ))}
       </KpiStrip>
     );
@@ -664,13 +669,13 @@ function Kpis({
     <div className="flex flex-col gap-3">
       <KpiStrip>
         {top.map((c) => (
-          <KpiStripItem key={c.label} loading={loading} {...c} />
+          <KpiStripItem key={c.label} {...cellProps(c, loading)} />
         ))}
       </KpiStrip>
       {more && (
         <KpiStrip>
           {rest.map((c) => (
-            <KpiStripItem key={c.label} loading={loading} {...c} />
+            <KpiStripItem key={c.label} {...cellProps(c, loading)} />
           ))}
         </KpiStrip>
       )}

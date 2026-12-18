@@ -52,7 +52,32 @@ export function funnelStages(t: Totals): Stage[] {
   }));
 }
 
-type LabelProps = { x?: number | string; y?: number | string; width?: number | string; height?: number | string; index?: number };
+const STAGE_NAMES = ["Sent", "Delivered", "Opened", "Clicked", "Replied"];
+
+/**
+ * The Funnel while its numbers load (PATTERNS.md §9.17): the real card and stage names in the chart's margins, an
+ * empty track per stage and "—" for each count, at the chart's height. The tracks and dashes pulse.
+ */
+export function FunnelFrame() {
+  return (
+    <ChartCard title="Funnel">
+      {/* Same margins as the chart: 76px for the names, 64px for the counts (rem, so they grow with the font). */}
+      <div className="flex h-48 flex-col gap-0.5 py-1">
+        {STAGE_NAMES.map((s) => (
+          <div key={s} className="grid min-h-0 flex-1 grid-cols-[4.75rem_minmax(0,1fr)_4rem] items-center">
+            <span className="pr-2.5 text-right text-xs text-muted-foreground">{s}</span>
+            <span className="h-full animate-pulse rounded-sm bg-muted motion-reduce:animate-none" />
+            <span className="animate-pulse pl-2.5 text-xs font-medium text-subtle-foreground/70 motion-reduce:animate-none">
+              —
+            </span>
+          </div>
+        ))}
+      </div>
+    </ChartCard>
+  );
+}
+
+type LabelProps ={ x?: number | string; y?: number | string; width?: number | string; height?: number | string; index?: number };
 
 export function FunnelCard({ totals }: { totals: Totals }) {
   const data = funnelStages(totals);
