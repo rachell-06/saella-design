@@ -23,7 +23,7 @@ import { Hint } from "@/components/saella/hint";
 import { UnsavedDialog } from "@/components/saella/unsaved-dialog";
 import { focusField, useFocusReturn } from "@/lib/use-focus-return";
 import { cn } from "@/lib/utils";
-import { TIKTOK_AUDITED, type NetworkInfo, type QueueSlots, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
+import { INBOX_NETWORKS, TIKTOK_AUDITED, type NetworkInfo, type QueueSlots, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
 import { socialActions, useSocial } from "@/lib/mock/social-store";
 import { waitingFor } from "../../_components/adapt";
 import { brand, kindLabel, NET_LABEL, NET_WHAT, noPermission } from "../../_components/rules";
@@ -251,16 +251,18 @@ function Body({
             // A connection with a fault reads as Disconnected, the same Connect as a page switched off (designer
             // 2026-12-10); here Connect runs the network's sign-in again. Always in sight, a bare icon (no outline).
             const reconnect = admin && (
-              <Hint label={unavailable ? UNAVAILABLE : "Connect"}>
+              // The fix in words, not a lone plug (designer 2026-12-17).
+              <Hint label={unavailable ? UNAVAILABLE : undefined}>
                 <span className="flex">
                   <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Connect ${login.displayName ?? group[0].name}`}
+                    variant="outline"
+                    size="xs"
+                    aria-label={`Reconnect ${login.displayName ?? group[0].name}`}
                     disabled={unavailable}
                     onClick={() => onConnect(network, "reconnect", group[0].loginId)}
                   >
-                    <PlugIcon />
+                    <PlugIcon data-icon="inline-start" />
+                    Reconnect
                   </Button>
                 </span>
               </Hint>
@@ -300,6 +302,8 @@ function Body({
                   // Facebook sheet no longer lists a Page's linked Instagram under it (designer 2026-12-10): it is
                   // seen from the Instagram side.
                   const viaPage = network === "instagram" ? allAccounts.find((x) => x.network === "facebook" && x.linkedIg === a.id) : undefined;
+                  // Real-time updates: its own, or for an Instagram tied to a Page, that Page's. None without an Inbox.
+                  const rt = INBOX_NETWORKS.includes(network) ? (viaPage ? viaPage.realtime : a.realtime) : undefined;
                   return (
                     <div key={a.id} className={cn("relative", many && "not-last:after:absolute not-last:after:inset-y-0 not-last:after:left-6 not-last:after:border-l not-last:after:border-border")}>
                     <div className={cn("group/row relative flex items-center gap-3 py-2.5 pr-3", many ? "pl-11" : "pl-3")}>
@@ -329,9 +333,17 @@ function Body({
                               </>
                             )}
                           </span>
+                        ) : rt === false ? (
+                          // Live updates for comments and messages, said only when off (designer 2026-12-17: On is the
+                          // normal state, like "Disconnected" or "No permission" it shows only when something's wrong), on
+                          // every network with an Inbox (PRD-12 AC-SOC-C-09 names Facebook Pages only). Off still posts;
+                          // the bell says it too. An Instagram tied to a Page goes by that Page and names it.
+                          <Hint label={viaPage ? `Comments come in through ${viaPage.name}. Reconnect that Page.` : "Reconnect and allow every permission"}>
+                            <span tabIndex={0} className="w-fit max-w-full truncate text-sm text-warning-soft-foreground">
+                              Real-time updates: Off
+                            </span>
+                          </Hint>
                         ) : (
-                          // Real-time updates off (AC-SOC-C-09) is not said here: the page still posts; Inbox warns
-                          // where it shows (designer 2026-12-10).
                           // The Page its comments come through is in the tooltip, not a cut-off second half
                           // (designer 2026-12-10).
                           sub &&
@@ -354,24 +366,44 @@ function Body({
                       ) : (
                         admin &&
                         (a.status === "active" ? (
-                          // Always shown, in red (designer 2026-12-10, was hover-only): the page's way out is in sight.
-                          <Hint label="Disconnect">
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Disconnect ${a.name}`}
-                              className="text-destructive-soft-foreground hover:bg-destructive-soft hover:text-destructive-soft-foreground"
-                              onClick={() => setConfirm({ a, whole: false })}
-                            >
-                              <UnplugIcon />
-                            </Button>
-                          </Hint>
+                          <span className="flex shrink-0 items-center gap-1">
+                            {/* Real-time updates off: signing in again with every permission fixes it; for an Instagram
+                                tied to a Page, that Page's login. */}
+                            {rt === false && (
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                aria-label={`Reconnect ${viaPage?.name ?? a.name}`}
+                                onClick={() => (viaPage ? onConnect("facebook", "reconnect", viaPage.loginId) : onConnect(network, "reconnect", a.loginId))}
+                              >
+                                <PlugIcon data-icon="inline-start" />
+                                Reconnect
+                              </Button>
+                            )}
+                            {/* Always shown (designer 2026-12-10: the way out stays in sight), light grey so it steps back
+                                behind Connect / Reconnect, red on hover (designer 2026-12-17: red on pages that work read as
+                                an error); no box behind it on hover (designer 2026-12-17), only the colour changes. */}
+                            <Hint label="Disconnect">
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Disconnect ${a.name}`}
+                                className="text-subtle-foreground/70 hover:bg-transparent hover:text-destructive-soft-foreground aria-expanded:bg-transparent dark:hover:bg-transparent"
+                                onClick={() => setConfirm({ a, whole: false })}
+                              >
+                                <UnplugIcon />
+                              </Button>
+                            </Hint>
+                          </span>
                         ) : (
-                          <Hint label="Connect">
-                            <Button variant="ghost" size="icon-sm" aria-label={`Connect ${a.name}`} onClick={() => onSetStatus(a.id, "active")}>
-                              <PlugIcon />
+                          // Lined up with Reconnect above it: the Disconnect column stays empty here.
+                          <span className="flex shrink-0 items-center gap-1">
+                            <Button variant="outline" size="xs" aria-label={`Connect ${a.name}`} onClick={() => onSetStatus(a.id, "active")}>
+                              <PlugIcon data-icon="inline-start" />
+                              Connect
                             </Button>
-                          </Hint>
+                            <span aria-hidden className="size-7" />
+                          </span>
                         ))
                       )}
                     </div>

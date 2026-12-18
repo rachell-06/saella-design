@@ -2,7 +2,7 @@
 // BR-RULE-SOC-03), days and times in workspace time (GMT+7, PATTERNS.md §9.8), and the next free posting slot.
 import type { Status } from "@/components/saella/status-badge";
 import { NOW } from "@/lib/mock/constants";
-import { localIso, type SocialAccount, type SocialNetwork, type SocialPost, type SocialTarget } from "@/lib/mock/social";
+import { localIso, type SocialAccount, type SocialPost, type SocialTarget } from "@/lib/mock/social";
 import { members } from "@/lib/mock/workspace";
 import { formatTime, WORKSPACE_TZ_LABEL } from "@/lib/time";
 import { failNote, isDue, pageMoving, pageState } from "./rules";
@@ -249,23 +249,18 @@ export const clashAt = (accounts: SocialAccount[], posts: readonly SocialPost[],
   return accounts.filter((a) => taken.has(`${a.id}@${Date.parse(at)}`));
 };
 
-/** A good hour per network for pages without posting times (mock of common advice). */
-const USUAL_TIME: Partial<Record<SocialNetwork, string>> = { facebook: "09:00", instagram: "19:00", threads: "11:00", linkedin: "09:00", tiktok: "18:00" };
-
 /**
  * A network's best time on New post › "Use best times" (designer 2026-12-09): the next posting time of its pages
- * (Accounts › Posting times) free on all of them. Pages without posting times take the network's usual good hour, the
- * first day it's free (`guessed`, said in the toast).
+ * (Accounts › Posting times) free on all of them. Pages without posting times take the first of `fallback` free on all
+ * of them (`guessed`, said in the toast): the network's Best then Good hours from public studies (best-times.ts
+ * `studyTimes`, designer 2026-12-17).
  */
-export function bestTime(n: SocialNetwork, accounts: SocialAccount[], posts: readonly SocialPost[], skipPost?: number): { at: string; guessed: boolean } | null {
+export function bestTime(accounts: SocialAccount[], posts: readonly SocialPost[], fallback: readonly string[], skipPost?: number): { at: string; guessed: boolean } | null {
   const slot = nextFreeSlot(accounts, posts, NOW_MS, skipPost);
   if (slot) return { at: slot, guessed: false };
   const taken = takenTimes(accounts, posts, skipPost);
-  for (let i = 0; i < 28; i++) {
-    const iso = localIso(addDays(TODAY_KEY, i), USUAL_TIME[n] ?? "09:00");
-    if (Date.parse(iso) > NOW_MS && !accounts.some((a) => taken.has(`${a.id}@${Date.parse(iso)}`))) return { at: iso, guessed: true };
-  }
-  return null;
+  const at = fallback.find((iso) => Date.parse(iso) > NOW_MS && !accounts.some((a) => taken.has(`${a.id}@${Date.parse(iso)}`)));
+  return at ? { at, guessed: true } : null;
 }
 
 /** The first free slot of the pages on one day (a day picked on the calendar), only after now; null when that day has

@@ -6,13 +6,12 @@
 // its Pages row. A post opened from a collection or a page has Back.
 
 import Link from "next/link";
-import { ChevronLeftIcon, Clock3Icon, ExternalLinkIcon, FolderIcon, InfoIcon, PlugIcon } from "lucide-react";
+import { ChevronLeftIcon, Clock3Icon, ExternalLinkIcon, FolderIcon, InfoIcon, MinusIcon, PlugIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 import { Hint } from "@/components/saella/hint";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer } from "@/components/ui/chart";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -59,7 +58,7 @@ import {
   yearOf,
   LAST_DAY,
 } from "./insights-model";
-import { IconTile, NETWORK_COLOR, NotProvided, PageAvatar, PillBadge, isOff, npWhy } from "./insights-parts";
+import { METRIC_ICON, NETWORK_COLOR, NotProvided, PageAvatar, PillBadge, isOff, npWhy } from "./insights-parts";
 import { LinesBlock, MetricMenu } from "./over-time";
 import { PostThumb } from "./top-lists";
 import { useFocusReturn } from "@/lib/use-focus-return";
@@ -113,14 +112,17 @@ export function InsightsSheet({
   );
 }
 
-/** A card like the KPI cards, a step smaller. */
+/** The sheets' metric row: one bordered strip, a hairline between cells (designer 2026-12-18, was a card per metric
+ *  with an icon tile). The small icon sits by the label, as on the page's KPI tabs. */
+const STAT_STRIP = "grid divide-x rounded-card border bg-card";
+
+/** One cell of STAT_STRIP. */
 function StatCard({ metric, label, value, pill, tip, sub, valueTip }: { metric: KpiMetric; label: string; value: string | null; pill?: Pill | null; tip?: string; sub?: string | null; valueTip?: string }) {
+  const Icon = METRIC_ICON[metric];
   return (
-    <Card size="sm" className="gap-1 px-3">
-      <span className="mb-1.5">
-        <IconTile metric={metric} small />
-      </span>
-      <span className="flex items-center gap-1 text-sm text-muted-foreground">
+    <div className="flex min-w-0 flex-col gap-1 px-4 py-3">
+      <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <Icon aria-hidden className="size-3.5 shrink-0" />
         {label}
         {tip && (
           <Hint label={tip}>
@@ -135,7 +137,7 @@ function StatCard({ metric, label, value, pill, tip, sub, valueTip }: { metric: 
           <Hint label={value === "–" ? undefined : valueTip}>
             <span
               tabIndex={valueTip && value !== "–" ? 0 : undefined}
-              className={cn("rounded-sm text-2xl leading-tight font-medium tracking-tight tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50", value === "–" && "text-subtle-foreground")}
+              className={cn("rounded-sm text-xl leading-tight font-medium tracking-tight tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50", value === "–" && "text-subtle-foreground")}
             >
               {value}
             </span>
@@ -144,7 +146,7 @@ function StatCard({ metric, label, value, pill, tip, sub, valueTip }: { metric: 
         {pill && value !== null && value !== "–" && <PillBadge pill={pill} />}
       </div>
       {sub && <span className="text-xs text-muted-foreground tabular-nums">{sub}</span>}
-    </Card>
+    </div>
   );
 }
 
@@ -196,6 +198,7 @@ function PostBody({ state, data, all, net, onState }: { state: Extract<SheetStat
   const status = postAge(t, p);
   const statusText = status === "Stopped" ? `Stopped ${fd(p.disc!)} · disconnected` : status;
   const name = NET_NAME[p.network];
+  const LeadIcon = !u || u.about ? MinusIcon : u.x > 1 ? TrendingUpIcon : TrendingDownIcon;
   const lead = !u ? null : u.about ? (
     <>Got about as many views as your usual {name} post.</>
   ) : u.x > 1 ? (
@@ -258,14 +261,21 @@ function PostBody({ state, data, all, net, onState }: { state: Extract<SheetStat
             </>
           ) : (
             <>
-              <div className="flex flex-col gap-2">
-                {lead && <p className="text-base">{lead}</p>}
+              {/* The verdict on its own, first (designer 2026-12-18): is this post doing well for this page? The day count
+                  moved onto the chart's Today line; only a disconnected page keeps a line here, the numbers stopped. */}
+              {lead && (
+                <section aria-label="Compared with your usual post" className="flex items-center gap-3 rounded-card bg-primary-subtle px-4 py-3">
+                  <LeadIcon aria-hidden className="size-4 shrink-0 text-brand" />
+                  <p className="text-base">{lead}</p>
+                </section>
+              )}
+              {status === "Stopped" && (
                 <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                   <Clock3Icon aria-hidden className="size-4" />
                   {statusText}
                 </p>
-              </div>
-              <div className="grid grid-cols-4 gap-2.5">
+              )}
+              <div className={cn(STAT_STRIP, "grid-cols-4")}>
                 {POST_METRICS.map((m) => (
                   <StatCard key={m.key} metric={m.key} label={netLabel(p.network, m.key)} tip={m.key === "views" && p.network === "linkedin" ? LINKEDIN_VIEWS : undefined} value={int(metricAt(t, p, m.key) ?? 0)} />
                 ))}
@@ -375,7 +385,7 @@ function Curve({ t, p, usual }: { t: InsightTarget; p: Page; usual: InsightTarge
             </text>
           )}
         />
-        {age < 30 && <ReferenceLine x={age} stroke="var(--subtle-foreground)" strokeDasharray="2 3" label={{ value: stopped ? "Stopped" : "Today", position: "insideTopLeft", className: "fill-muted-foreground text-xs" }} />}
+        {age < 30 && <ReferenceLine x={age} stroke="var(--subtle-foreground)" strokeDasharray="2 3" label={{ value: stopped ? "Stopped" : `Today · Day ${Math.max(1, age)}`, position: "insideTopLeft", className: "fill-muted-foreground text-xs" }} />}
         {usual && <Line dataKey="usual" stroke="var(--subtle-foreground)" strokeWidth={1.6} strokeDasharray="5 4" dot={false} isAnimationActive={false} />}
         <Line dataKey="post" stroke={NETWORK_COLOR[p.network]} strokeWidth={2.4} dot={{ r: 2.5, fill: NETWORK_COLOR[p.network] }} isAnimationActive={false} connectNulls={false} />
       </LineChart>
@@ -444,7 +454,7 @@ function CollectionBody({
           <p className="text-sm text-muted-foreground">No posts went out in {fr(S.s, S.e)}</p>
         ) : (
           <>
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className={cn(STAT_STRIP, "grid-cols-4")}>
               {POST_METRICS.map((m) => (
                 <StatCard
                   key={m.key}
@@ -514,7 +524,7 @@ function PageBody({ state, all, span: S, onState }: { state: Extract<SheetState,
           <NoStats p={p} />
         ) : (
           <>
-            <div className="grid grid-cols-5 gap-2.5">
+            <div className={cn(STAT_STRIP, "grid-cols-5")}>
               {(["views", "likes", "comments", "shares", "followers"] as KpiMetric[]).map((k) => (
                 <StatCard
                   key={k}

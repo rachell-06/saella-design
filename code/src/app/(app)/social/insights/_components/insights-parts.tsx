@@ -112,12 +112,3 @@ export function ConnectButton({ page, label = "Connect" }: { page: Page; label?:
   );
 }
 
-/** The icon tile of a KPI card (Studio Admin metric cards): white, hairline, muted icon. */
-export function IconTile({ metric, small }: { metric: KpiMetric; small?: boolean }) {
-  const Icon = METRIC_ICON[metric];
-  return (
-    <span aria-hidden className={cn("flex items-center justify-center rounded-lg border bg-card text-muted-foreground", small ? "size-7" : "size-8")}>
-      <Icon className="size-4" />
-    </span>
-  );
-}

@@ -76,6 +76,9 @@
   --peach: #fbe7d3; /* [LP] peach. ::selection, highlight */
   --cream: #fef9f3; /* [LP-src] cream. Nền onboarding/empty state */
   --table-head: #faf6f0; /* Hàng tiêu đề bảng: kem nhạt cùng tông ấm, không xám. Không dùng peach: trùng dòng đang chọn (primary-subtle) */
+  /* [ĐX] heatmap Best time (designer 2026-12-17): teal = chart-2, không dùng cam vì ô Best cam trông như nút chính. Ô không chữ, mức luôn kèm chú thích */
+  --heat-good: #c0e0dd; /* mức Good: teal nhạt giữa muted (Quiet) và heat-best */
+  --heat-best: var(--chart-2); /* mức Best: #1d8f86 */
   --deep: #04191c; /* [LP] deep. Dải tối (dành cho dark mode sau này) */
   --deep-2: #0a2a2e; /* [LP] deep-2 */
 
@@ -235,6 +238,8 @@
   --peach: #55340f; /* selection */
   --cream: #121212; /* nền empty state/onboarding: nhích nhẹ khỏi nền. Chữ mờ 7.25:1 */
   --table-head: #3d332a; /* hàng tiêu đề bảng: ấm, sáng hơn card #171717 đủ thấy rõ; khác dòng đang chọn (primary-subtle #201810). muted-foreground 4.77:1 (AA); không dùng subtle-foreground ở đây (3.81:1). Trước 2026-12-15: #4a3e32, muted chỉ 4.0:1 */
+  --heat-good: #1f4a47; /* heatmap Best time mức Good: teal tối, sáng hơn muted #262626, rõ trên popover #171717 */
+  --heat-best: var(--chart-2); /* #2db3a8 */
   --deep: #04191c; /* [LP] giữ cho overlay dialog */
   --deep-2: #0a2a2e;
 
@@ -313,6 +318,8 @@
   --color-peach: var(--peach);
   --color-cream: var(--cream);
   --color-table-head: var(--table-head);
+  --color-heat-good: var(--heat-good);
+  --color-heat-best: var(--heat-best);
   --color-deep: var(--deep);
   --color-deep-2: var(--deep-2);
   --color-subtle-foreground: var(--subtle-foreground);

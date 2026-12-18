@@ -6,11 +6,13 @@ import { toast } from "sonner";
 import { Building2Icon, LockIcon, MessageSquareTextIcon, PlugIcon, PlusIcon, SettingsIcon, UserIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hint } from "@/components/saella/hint";
 import { cn } from "@/lib/utils";
 import { NETWORK_INFO, SUPPORTED_NETWORKS, TIKTOK_AUDITED, type SocialAccount, type SocialNetwork } from "@/lib/mock/social";
 import { socialActions, useSocial } from "@/lib/mock/social-store";
-import { WORKSPACE as WS } from "@/lib/mock/workspace";
+import { CURRENT_USER_ID } from "@/lib/mock/constants";
+import { WORKSPACE as WS, members } from "@/lib/mock/workspace";
 import { brand, kindLabel, NET_LABEL, NET_WHAT, noPermission } from "../../_components/rules";
 import { NetworkIcon } from "../../_components/network-icon";
 import { ReconnectAlert } from "../../_components/reconnect-alert";
@@ -18,6 +20,11 @@ import { ConnectDialog } from "./connect-dialog";
 import { NetworkSheet, UNAVAILABLE, type ConnectHow } from "./network-sheet";
 
 const WORKSPACE = WS.company;
+/** The person signed in to Saella, as a network login names them. */
+const ME = members.find((m) => m.id === CURRENT_USER_ID)?.name;
+/** "Mine" (designer 2026-12-17): the pages under a login in the user's own name. Instagram, Threads and TikTok logins
+ *  carry the account's handle, not a person, so they are left out. Backend: who connected each login. */
+const isMine = (a: SocialAccount) => !!ME && a.login.displayName === ME;
 
 // Social › Accounts as an account map (designer 2026-12-03, made the real Accounts 2026-12-04), after the live app's
 // SocialConnections before #157. Workspace → network → the person who signed in → the pages posts go to, joined by
@@ -88,7 +95,11 @@ type Drawn = { w: number; h: number; paths: { key: string; d: string; flow: Flow
 
 export function AccountMapScreen() {
   // One store with Posts and New post: a page reconnected or paused here is reconnected or paused there too.
-  const { accounts, prompts } = useSocial();
+  const { accounts: all, prompts } = useSocial();
+  // All or only Mine: the map, its summary and its count follow it; the alert and "Not connected yet" stay the
+  // workspace's.
+  const [mine, setMine] = useState(false);
+  const accounts = useMemo(() => (mine ? all.filter(isMine) : all), [all, mine]);
   const setAccounts = socialActions.setAccounts;
   // Only a workspace admin connects or disconnects; members see no Connect (PRD-12 BR-RULE-SOC-16). ?state=member
   // previews a member, as on Templates.
@@ -97,8 +108,8 @@ export function AccountMapScreen() {
   /** The login that just signed in, while the person ticks what to add (AC-SOC-C-01). */
   const [picking, setPicking] = useState<{ n: SocialNetwork; how: ConnectHow; loginId?: number } | null>(null);
   // ?slots=<page id> (New post › "Set slots" / "Edit slots"): that page's network sheet opens on its posting times.
-  const [slotsFor] = useState(() => accounts.find((a) => a.id === Number(search.get("slots")))?.id);
-  const [config, setConfig] = useState<SocialNetwork | null>(() => accounts.find((a) => a.id === slotsFor)?.network ?? null);
+  const [slotsFor] = useState(() => all.find((a) => a.id === Number(search.get("slots")))?.id);
+  const [config, setConfig] = useState<SocialNetwork | null>(() => all.find((a) => a.id === slotsFor)?.network ?? null);
   const [drawn, setDrawn] = useState<Drawn>({ w: 0, h: 0, paths: [], at: {} });
   const mapRef = useRef<HTMLDivElement>(null);
   /** The state picked in the summary: its pages are ringed for a moment after the map scrolls to them. */
@@ -124,7 +135,7 @@ export function AccountMapScreen() {
     return m;
   }, [accounts]);
   const connected = SUPPORTED_NETWORKS.filter((n) => byNetwork.has(n));
-  const others = SUPPORTED_NETWORKS.filter((n) => !byNetwork.has(n));
+  const others = SUPPORTED_NETWORKS.filter((n) => !all.some((a) => a.network === n));
   const loginsOf = (n: SocialNetwork) => {
     const list = byNetwork.get(n) ?? [];
     return [...new Set(list.map((a) => a.loginId))].map((id) => list.filter((a) => a.loginId === id));
@@ -205,7 +216,7 @@ export function AccountMapScreen() {
           all.map((a) =>
             // Signing in again also grants what was missing: live updates on a Page, TikTok drafts (BR-RULE-SOC-24).
             a.loginId === loginId
-              ? { ...a, status: a.status === "lost" ? "active" : a.status, login: { ...a.login, status: "active" }, realtime: a.network === "facebook" ? true : a.realtime, noDrafts: undefined }
+              ? { ...a, status: a.status === "lost" ? "active" : a.status, login: { ...a.login, status: "active" }, realtime: a.realtime === false ? true : a.realtime, noDrafts: undefined }
               : a
           )
         );
@@ -247,14 +258,14 @@ export function AccountMapScreen() {
   return (
     <>
       <PageHeader title="Accounts" description="Manage where your posts go and keep each connection healthy." />
-      <ReconnectAlert accounts={accounts} onAccounts canConnect={admin} />
+      <ReconnectAlert accounts={all} onAccounts canConnect={admin} />
 
-      {connected.length > 0 && (
+      {all.length > 0 && (
         <section aria-label="Account map" className="flex flex-col overflow-hidden rounded-card border bg-card">
           {/* A summary that reads on its own (designer 2026-12-07: the line-style legend made people check the map): how
               many pages are in each state, each with the line it draws on the map; a state at 0 is left out, and the one
               that needs the user scrolls the map to that page. */}
-          <div className="flex items-center border-b px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2.5">
             <ul aria-label="Pages by state" className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground tabular-nums">
               {(["live", "blocked", "paused"] as const).map((f) => {
                 const pages = accounts.filter((a) => flowOf(a) === f);
@@ -284,6 +295,12 @@ export function AccountMapScreen() {
                 );
               })}
             </ul>
+            <Tabs className="ml-auto" value={mine ? "mine" : "all"} onValueChange={(v) => setMine(v === "mine")}>
+              <TabsList variant="default" aria-label="Show">
+                <TabsTrigger value="all">All</TabsTrigger>
+                <TabsTrigger value="mine">Mine</TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
 
           {/* The whole map at its own height (designer 2026-12-07, replaces the dotted drag-and-zoom canvas): columns keep a
@@ -360,12 +377,14 @@ export function AccountMapScreen() {
                             </span>
                           )}
                         </span>
+                        {/* No motion (designer 2026-12-17): centred without a transform, so the press nudge can't move it,
+                            and no fade on hover. */}
                         <Hint label="Settings">
                           <Button
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`${NET_LABEL[n]} settings`}
-                            className="absolute top-1/2 right-2 -translate-y-1/2 text-subtle-foreground hover:text-foreground"
+                            className="absolute inset-y-0 right-2 my-auto text-subtle-foreground transition-none hover:text-foreground active:not-aria-[haspopup]:translate-y-0"
                             onClick={() => setConfig(n)}
                           >
                             <SettingsIcon />
@@ -531,7 +550,7 @@ export function AccountMapScreen() {
         prompt={config ? (prompts[config] ?? "") : ""}
         onClose={() => setConfig(null)}
         onSetStatus={(id, status) => {
-          const a = accounts.find((x) => x.id === id)!;
+          const a = all.find((x) => x.id === id)!;
           setAccounts((all) => all.map((x) => (x.id === id ? { ...x, status } : x)));
           if (status === "active") toast.success(`${a.name} connected.`);
           else toast(`${a.name} disconnected.`);
@@ -549,7 +568,7 @@ export function AccountMapScreen() {
         onConnect={connect}
         onPromptSaved={(n, p) => socialActions.setPrompt(n, p)}
         admin={admin}
-        allAccounts={accounts}
+        allAccounts={all}
         slotsFor={slotsFor}
       />
       <ConnectDialog

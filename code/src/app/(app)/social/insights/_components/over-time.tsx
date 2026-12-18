@@ -1,15 +1,17 @@
 "use client";
 
 // "<Metric> over time" (design "L1"): one line per network (one network picked: per page), a running total; Followers
-// are new followers added up from the first day. A metric menu in the header; chips show one line alone (the axis fits
-// it). Compare on: this range and the compare range side by side, same y-scale, read at the same post age.
+// are new followers added up from the first day. Chips show one line alone (the axis fits it). Compare on: this range
+// and the compare range side by side, same y-scale, read at the same post age. On the page the card has the KPI tabs on
+// top (designer sketch "A", 2026-12-17): the picked tab is the metric; the sheets keep a metric menu in their header.
 // The sheets use the same block (without Compare) for a collection or a page.
 
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { ChartCard } from "@/components/saella/chart-card";
 import { LockedTip } from "@/components/saella/locked-tip";
 import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Toggle } from "@/components/ui/toggle";
 import type { InsightTarget } from "@/lib/mock/social-insights";
 import { cn } from "@/lib/utils";
@@ -58,6 +60,7 @@ export function LinesBlock({
   only,
   chartClass = "h-64",
   empty,
+  legend = true,
 }: {
   groups: LineGroup[];
   metric: KpiMetric;
@@ -69,6 +72,8 @@ export function LinesBlock({
   chartClass?: string;
   /** Said in place of the chart when no line has numbers ("TikTok isn't sharing stats"). */
   empty?: string;
+  /** false: the card shows the legend itself, in its header (OverTime). */
+  legend?: boolean;
 }) {
   const two = compare && S.on;
   const cur: ChartSeries[] = groups.map((g) => ({ key: g.key, label: g.label, color: g.color, vals: seriesOf(g.pages, metric, S.s, S.e, S.gran, { only }) }));
@@ -89,28 +94,7 @@ export function LinesBlock({
 
   return (
     <div className="flex flex-col gap-3">
-      {groups.length > 1 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Show one line">
-          {groups.map((g, i) => {
-            const off = !cur[i].vals;
-            return (
-              <LockedTip key={g.key} reason={off ? (g.why ?? "Not provided") : undefined}>
-                <Toggle
-                  variant="outline"
-                  size="sm"
-                  disabled={off}
-                  pressed={fg === g.key}
-                  onPressedChange={(p) => onFocus(p ? g.key : null)}
-                  className={cn("rounded-full px-3 font-normal", fg && fg !== g.key && "text-muted-foreground")}
-                >
-                  <span aria-hidden className={cn("size-2.5 shrink-0 rounded-full bg-(--dot)", fg && fg !== g.key && "opacity-40")} style={{ "--dot": g.color } as React.CSSProperties} />
-                  {g.label}
-                </Toggle>
-              </LockedTip>
-            );
-          })}
-        </div>
-      )}
+      {legend && <LineLegend groups={groups} off={cur.map((c) => !c.vals)} focus={fg} onFocus={onFocus} />}
       {!any ? (
         <div className={cn("flex items-center justify-center text-sm text-muted-foreground", chartClass)}>{empty ?? "No data for these dates"}</div>
       ) : two ? (
@@ -135,11 +119,42 @@ export function LinesBlock({
   );
 }
 
+/** The lines' legend, one pill per line: a click shows that line alone and the scale refits ("Show one line"). */
+function LineLegend({ groups, off, focus: fg, onFocus, className }: { groups: LineGroup[]; off: boolean[]; focus: string | null; onFocus: (k: string | null) => void; className?: string }) {
+  if (groups.length < 2) return null;
+  return (
+    <div className={cn("flex flex-wrap gap-x-0.5 gap-y-1", className)} role="group" aria-label="Show one line">
+      {groups.map((g, i) => (
+        <LockedTip key={g.key} reason={off[i] ? (g.why ?? "Not provided") : undefined}>
+          {/* Plain chart legend, no pill (designer 2026-12-18): dot + name, the picked one stays dark, the rest fade. */}
+          <Toggle
+            size="sm"
+            disabled={off[i]}
+            pressed={fg === g.key}
+            onPressedChange={(p) => onFocus(p ? g.key : null)}
+            className={cn(
+              "h-8 gap-1.5 px-2.5 font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-transparent aria-pressed:text-foreground data-[state=on]:bg-transparent data-[state=on]:text-foreground",
+              fg && fg !== g.key && "text-subtle-foreground",
+            )}
+          >
+            <span aria-hidden className={cn("size-2.5 shrink-0 rounded-full bg-(--dot)", fg && fg !== g.key && "opacity-40")} style={{ "--dot": g.color } as React.CSSProperties} />
+            {g.label}
+          </Toggle>
+        </LockedTip>
+      ))}
+    </div>
+  );
+}
+
+/** One card: the KPI tabs on top, the picked metric's title and dates, then the lines. */
 export function OverTime({
   groups,
   span,
   metric,
   onMetric,
+  tabs,
+  period,
+  note,
   focus,
   onFocus,
   empty,
@@ -148,14 +163,40 @@ export function OverTime({
   span: Span;
   metric: KpiMetric;
   onMetric: (k: KpiMetric) => void;
+  /** The KPI tab row (kpi-cards.tsx). */
+  tabs: React.ReactNode;
+  /** "% vs Sep 1 – 27" when Compare is on; no dates otherwise (the month picker and the axis show them, designer 2026-12-18). */
+  period?: string;
+  /** A line under the dates ("TikTok not included"). */
+  note?: React.ReactNode;
   focus: string | null;
   onFocus: (k: string | null) => void;
   empty?: string;
 }) {
-  const options = (["views", "likes", "comments", "shares", "followers"] as KpiMetric[]).map((k) => ({ key: k, label: metricLabel(k) }));
+  // The legend sits right of the title (designer 2026-12-18), so it needs each line's numbers here too.
+  const off = groups.map((g) => !seriesOf(g.pages, metric, span.s, span.e, span.gran));
+  const fg = focus && groups.some((g, i) => g.key === focus && !off[i]) ? focus : null;
   return (
-    <ChartCard title={`${metricLabel(metric)} over time`} action={<MetricMenu value={metric} options={options} onChange={onMetric} />}>
-      <LinesBlock groups={groups} metric={metric} span={span} compare focus={focus} onFocus={onFocus} empty={empty} />
-    </ChartCard>
+    <Card className="gap-0 pt-0">
+      <Tabs value={metric} onValueChange={(v) => onMetric(v as KpiMetric)} className="gap-0">
+        {tabs}
+        <CardHeader className="pt-4 pb-3">
+          {/* A heading under the page's h1, so the card title shows in the outline. */}
+          <CardTitle className="font-heading text-base font-medium">
+            <h2>{`${metricLabel(metric)} over time`}</h2>
+          </CardTitle>
+          {period && <CardDescription className="tabular-nums">{period}</CardDescription>}
+          {note}
+          <CardAction>
+            <LineLegend groups={groups} off={off} focus={fg} onFocus={onFocus} className="flex-nowrap justify-end" />
+          </CardAction>
+        </CardHeader>
+        <TabsContent value={metric} className="animate-none">
+          <CardContent>
+            <LinesBlock groups={groups} metric={metric} span={span} compare focus={focus} onFocus={onFocus} empty={empty} legend={false} />
+          </CardContent>
+        </TabsContent>
+      </Tabs>
+    </Card>
   );
 }

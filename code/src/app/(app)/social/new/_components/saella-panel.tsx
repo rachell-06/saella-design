@@ -77,7 +77,8 @@ export type SaellaAi = {
 };
 
 // Saella's panel on Write (designer 2026-12-09; prompt-first 2026-12-10). One box says what the post is about, with
-// reference photos (paperclip) and "Suggest an idea" (bulb) inside it and Write on its corner. Under it, "Add a
+// reference photos (paperclip), "Suggest an idea" (bulb) and Write inside it (designer 2026-12-17, option B: the box and
+// Write are the panel's one focus; Write's peach is its only tint). Under it, "Add a
 // picture" (made from the words and the reference photos), then the networks it writes for as icons. No tone, no video
 // here (designer 2026-12-10); Write says what it costs (designer 2026-12-16). As tall as the post card beside it. Once Saella wrote: quick changes, the
 // user's own words, Start over.
@@ -109,7 +110,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
       </h2>
 
       <Field data-invalid={ai.briefError || refError ? true : undefined} className="gap-2">
-        <InputGroup>
+        <InputGroup className="shadow-card">
           {/* Hidden file input opened by the paperclip (DESIGN.md §2 Control). */}
           <input
             ref={fileRef}
@@ -169,6 +170,20 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
                 <LightbulbIcon />
               </InputGroupButton>
             </Hint>
+            {/* Write in the box's corner. Quiet until there is something to go on; still pressable: an empty Write says
+                what is missing. The price shows only once Write can charge (designer 2026-12-17). */}
+            <Button
+              size="sm"
+              variant={hasInput ? "ai" : "ghost"}
+              className={cn("ml-auto", !hasInput && "text-muted-foreground")}
+              disabled={ai.writing}
+              aria-busy={ai.writing || undefined}
+              onClick={ai.onWrite}
+            >
+              {ai.writing ? <Spinner data-icon="inline-start" /> : <SparklesIcon data-icon="inline-start" />}
+              {ai.written ? "Write again" : "Write it"}
+              {hasInput && ` · ${creditsWord(ai.cost)}`}
+            </Button>
           </InputGroupAddon>
         </InputGroup>
         {(ai.briefError || refError) && <FieldError id="np-brief-error">{ai.briefError ?? refError}</FieldError>}
@@ -193,7 +208,8 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
             </div>
           ))}
         {/* Who it writes for (designer 2026-12-10: bare icons didn't look pressable): a "Write for" label and one
-            toggle chip per network with its name; on = peach fill, off = muted, no outline. */}
+            toggle tag per network with its logo and name (designer 2026-12-17, option B: no peach, the logos bring the
+            colour): on = thin outline, ink; off = no outline, muted text, faded logo. */}
         <div className="flex flex-col gap-2">
           <span id="np-for" className="text-sm font-medium">
             Write for
@@ -202,22 +218,19 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
             {ai.nets.map((x) => (
               <Hint key={x.n} label={x.locked ? `${brand(x.n)} has its own post` : x.on ? `Skip ${brand(x.n)}` : `Write for ${brand(x.n)}`}>
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   size="xs"
                   aria-pressed={x.on}
                   aria-describedby={ai.forError ? "np-for-error" : undefined}
-                  // No outline, no tick (designer 2026-12-10): on = peach fill, off = no fill, muted text, faded icon.
                   className={cn(
                     "rounded-full px-2.5",
-                    x.on
-                      ? "bg-primary-subtle text-foreground hover:bg-sidebar-accent hover:text-foreground"
-                      : "font-normal text-muted-foreground [&_svg]:opacity-50 [&_svg]:grayscale",
+                    x.on ? "text-foreground" : "border-transparent font-normal text-muted-foreground shadow-none [&_svg]:opacity-50 [&_svg]:grayscale",
                   )}
                   onClick={() => ai.onFor(x.on ? picked.filter((n) => n !== x.n) : [...picked, x.n])}
                 >
                   <NetworkIcon network={x.n} size={14} />
                   {brand(x.n)}
-                  {x.locked && <LockIcon data-icon="inline-end" className="text-muted-foreground" aria-label="Own post" />}
+                  {x.locked && <LockIcon data-icon="inline-end" className="text-foreground [&_rect]:fill-current" aria-label="Own post" />}
                 </Button>
               </Hint>
             ))}
@@ -225,18 +238,6 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
         </div>
       </div>
       {ai.forError && <FieldError id="np-for-error">Pick at least one network.</FieldError>}
-      {/* Write comes last, after what it's about, the networks and the picture (designer 2026-12-10, was inside the box).
-          Quiet (outline) until there is something to go on; still pressable: an empty Write says what is missing. */}
-      <Button
-        variant={hasInput ? "ai" : "outline"}
-        className={cn("w-full", !hasInput && "text-muted-foreground")}
-        disabled={ai.writing}
-        aria-busy={ai.writing || undefined}
-        onClick={ai.onWrite}
-      >
-        {ai.writing ? <Spinner data-icon="inline-start" /> : <SparklesIcon data-icon="inline-start" />}
-        {ai.written ? "Write again" : "Write it"} · {ai.cost} {ai.cost === 1 ? "credit" : "credits"}
-      </Button>
       {making && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner />
@@ -249,7 +250,9 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
         <>
           <Separator />
           <div className="flex flex-col gap-3">
-            {/* The price once, for every button and the box below (designer 2026-12-16). */}
+            {/* The price once, for every button and the box below (designer 2026-12-16). Three levels (designer
+                2026-12-17): the heading in ink, the quick changes as light-outline tags (plainly pressable, lighter than
+                Write for's), Start over last and muted. */}
             <h3 className="text-sm font-medium">
               Want a change? <span className="font-normal text-muted-foreground">· {creditsWord(ai.changeCost)}</span>
             </h3>
@@ -259,7 +262,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
                   key={c}
                   variant="outline"
                   size="xs"
-                  className="rounded-full font-normal"
+                  className="rounded-full border-border/70 font-normal shadow-none"
                   disabled={busy}
                   aria-busy={ai.changing === c || undefined}
                   onClick={() => ai.onChange(c)}
@@ -302,7 +305,7 @@ export function SaellaPanel({ ai }: { ai: SaellaAi }) {
               </InputGroup>
               {empty && <FieldError id="np-change-error">Say what to change.</FieldError>}
             </form>
-            <Button variant="ghost" size="xs" className="-ml-2 self-start font-normal text-muted-foreground" onClick={ai.onStartOver}>
+            <Button variant="ghost" size="xs" className="mt-1 -ml-2 self-start font-normal text-muted-foreground" onClick={ai.onStartOver}>
               <RotateCcwIcon data-icon="inline-start" />
               Start over
             </Button>

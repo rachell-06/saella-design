@@ -29,6 +29,17 @@ const LANE_MIN = 30;
 const SNAP_MIN = 15;
 /** A click on free space writes a post at the half hour under it. */
 const SLOT_MIN = 30;
+/** Post blocks ranked by colour (designer 2026-12-17, sketch B "one colour for what's booked"): only a booked post has a
+ *  fill, the soft blue of Scheduled (`status-scheduled`, not brand: orange is kept for today and the "now" line); a
+ *  draft is striped fog, tentative like a calendar's maybe; a published one has no fill and quiet text, so it steps back.
+ *  Days are all white. Month chips wear the same (schedule-view.tsx). */
+export const FILL = {
+  upcoming: "bg-status-scheduled hover:bg-status-scheduled hover:brightness-[0.97]",
+  draft: "bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,var(--card)_6px_12px)] hover:brightness-[0.97]",
+  published: "bg-transparent hover:bg-muted",
+} as const;
+export const TIME = { upcoming: "text-status-scheduled-foreground", draft: "text-muted-foreground", published: "text-muted-foreground" } as const;
+export const NAME = { upcoming: "font-medium", draft: "font-medium", published: "font-normal text-muted-foreground" } as const;
 /** A block this tall shows time and pages, name, status tag; a shorter one is a single line. */
 const FULL_PX = 56;
 /** The pointer travels this far before a press becomes a drag (a click stays a click). */
@@ -219,6 +230,7 @@ export function WeekGrid({
   const block = ({ p, start, lane, lanes, length }: Placed) => {
     const name = postName(p) || "Untitled post";
     const status = postStatus(p);
+    const phase = phaseOf(p);
     const movable = !moveBlocked(p);
     const height = length * PX - 2;
     const first = SUPPORTED_NETWORKS.find((n) => p.targets.some((t) => t.network === n));
@@ -230,10 +242,9 @@ export function WeekGrid({
         data-movable={movable || undefined}
         aria-label={postLabel(p)}
         className={cn(
-          "@container absolute z-10 h-auto min-w-0 flex-col items-stretch justify-start gap-0.5 overflow-hidden rounded-md bg-card px-1.5 py-1 text-left font-normal whitespace-normal hover:bg-muted active:translate-y-0",
-          // Still to go out: a brand bar on the left edge (Teams, Klaviyo); a draft has a dashed edge, nothing booked yet.
-          phaseOf(p) === "upcoming" && "border-l-2 border-l-primary",
-          phaseOf(p) === "draft" && "border-dashed",
+          "@container absolute z-10 h-auto min-w-0 flex-col items-stretch justify-start gap-0.5 overflow-hidden rounded-none border-0 px-1.5 py-1 text-left font-normal whitespace-normal shadow-none active:translate-y-0",
+          // Flat blocks, no radius, border or brand bar (designer 2026-12-17); a failed page shows on its network mark.
+          FILL[phase],
           movable ? "cursor-grab touch-none active:cursor-grabbing" : "cursor-default",
           drag?.key === partKey(p) && "opacity-40"
         )}
@@ -254,7 +265,7 @@ export function WeekGrid({
                     <PageMark still size={16} target={{ network: first, status: markStatus(p) }} />
                   </span>
                 )}
-                <span className="truncate text-xs text-muted-foreground tabular-nums">{timeOf(whenOf(p)!)}</span>
+                <span className={cn("truncate text-xs tabular-nums", TIME[phase])}>{timeOf(whenOf(p)!)}</span>
               </span>
               <PageMarks
                 still
@@ -265,7 +276,7 @@ export function WeekGrid({
                 className="hidden min-w-0 flex-nowrap justify-end gap-1.5 overflow-hidden p-0.5 @min-[8rem]:flex"
               />
             </span>
-            <span className="w-full truncate text-sm font-medium" title={name}>
+            <span className={cn("w-full truncate text-sm", NAME[phase])} title={name}>
               {name}
             </span>
             {/* Same two tags as List (designer 2026-12-08): Draft, and Sending while any page is still going out, a
@@ -276,8 +287,8 @@ export function WeekGrid({
         ) : (
           <span className="flex w-full min-w-0 items-center gap-1.5">
             {first && <PageMark still size={16} target={{ network: first, status: markStatus(p) }} />}
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{timeOf(whenOf(p)!)}</span>
-            <span className="min-w-0 truncate text-sm font-medium" title={name}>
+            <span className={cn("shrink-0 text-xs tabular-nums", TIME[phase])}>{timeOf(whenOf(p)!)}</span>
+            <span className={cn("min-w-0 truncate text-sm", NAME[phase])} title={name}>
               {name}
             </span>
           </span>
@@ -294,13 +305,13 @@ export function WeekGrid({
           const today = d === TODAY_KEY;
           const past = d < TODAY_KEY;
           return (
-            <div key={d} className={cn("group/day flex items-center justify-between gap-1 border-l px-2 py-1.5", today && "bg-primary-subtle", past && "bg-muted")}>
+            <div key={d} className="group/day flex items-center justify-between gap-1 border-l px-2 py-1.5">
               <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 {weekdayOf(d)}
                 <span
                   className={cn(
                     "flex size-6 items-center justify-center rounded-full text-sm tabular-nums",
-                    today ? "bg-primary font-semibold text-primary-foreground" : past ? "text-muted-foreground" : "text-foreground"
+                    today ? "bg-primary font-semibold text-primary-foreground" : past ? "text-subtle-foreground" : "text-foreground"
                   )}
                 >
                   {Number(d.slice(8))}
@@ -349,7 +360,7 @@ export function WeekGrid({
               role="group"
               aria-label={`${dayLabel(d)}${list.length ? `, ${list.length} ${list.length === 1 ? "post" : "posts"}` : ""}`}
               data-day={d}
-              className={cn("relative border-l", today && "bg-primary-subtle", d < TODAY_KEY && "bg-muted", hover?.day === d && "cursor-pointer")}
+              className={cn("relative border-l", hover?.day === d && "cursor-pointer")}
               onPointerMove={(e) => {
                 if (drag) return;
                 const min = onBlock(e) ? null : slotAt(d, e);
@@ -373,8 +384,6 @@ export function WeekGrid({
                   {timeOf(localIso(d, hhmm(hover.min)))}
                 </div>
               )}
-              {/* Today's hours already gone wear the same tint as past days, so the now line splits before from after. */}
-              {today && <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 bg-muted" style={{ height: nowMin * PX }} />}
               {list.map(block)}
               {today && (
                 <div aria-hidden className="pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-primary" style={{ top: nowMin * PX - 1 }}>

@@ -5,10 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { SUPPORTED_NETWORKS, type SocialAccount, type SocialPost } from "@/lib/mock/social";
 import { cn } from "@/lib/utils";
-import { addDays, addMonths, dayKey, dayLabel, monthLabel, monthWeeks, partKey, timeOf, timeParts, TODAY_KEY, weekStartOf, whenOf } from "./model";
+import { addDays, addMonths, dayKey, dayLabel, monthLabel, monthWeeks, partKey, phaseOf, timeOf, timeParts, TODAY_KEY, weekStartOf, whenOf } from "./model";
 import { PageMark } from "./page-marks";
 import { postName } from "./rules";
-import { markStatus, postLabel, WeekGrid } from "./week-grid";
+import { FILL, markStatus, NAME, postLabel, TIME, WeekGrid } from "./week-grid";
 
 export type CalendarMode = "month" | "week";
 
@@ -92,9 +92,11 @@ export function ScheduleView({
     );
 
   /** A post in a month cell: its first network with the post's status mark, time, name. Every page shows in Week and
-   *  in the post sheet; a month cell has room for one mark. */
+   *  in the post sheet; a month cell has room for one mark. Same flat block and colours as Week (designer 2026-12-17):
+   *  booked = soft blue, draft = striped, published = no fill, quiet text. */
   const chip = (p: SocialPost) => {
     const name = postName(p) || "Untitled post";
+    const phase = phaseOf(p);
     const first = SUPPORTED_NETWORKS.find((n) => p.targets.some((t) => t.network === n));
     return (
       <Button
@@ -102,12 +104,12 @@ export function ScheduleView({
         variant="ghost"
         data-cal-post={p.id}
         aria-label={postLabel(p)}
-        className="h-6 w-full justify-start gap-1.5 px-1 text-dense font-normal"
+        className={cn("h-6 w-full justify-start gap-1.5 rounded-none px-1 text-dense font-normal", FILL[phase])}
         onClick={() => onOpenPost(p.id)}
       >
         {first && <PageMark still size={16} target={{ network: first, status: markStatus(p) }} />}
-        <span className="shrink-0 text-muted-foreground tabular-nums">{timeOf(whenOf(p)!)}</span>
-        <span className="min-w-0 truncate" title={name}>
+        <span className={cn("shrink-0 tabular-nums", TIME[phase])}>{timeOf(whenOf(p)!)}</span>
+        <span className={cn("min-w-0 truncate", NAME[phase])} title={name}>
           {name}
         </span>
       </Button>
@@ -123,7 +125,7 @@ export function ScheduleView({
           d === TODAY_KEY
             ? "bg-primary font-semibold text-primary-foreground"
             : outside || pastDay(d)
-              ? "text-muted-foreground"
+              ? "text-subtle-foreground"
               : "text-foreground"
         )}
       >
@@ -184,8 +186,7 @@ export function ScheduleView({
                   data-past={past || undefined}
                   className={cn(
                     "group/day flex min-h-32 min-w-0 flex-col gap-0.5 border-r border-b p-1 nth-[7n]:border-r-0 nth-last-[-n+7]:border-b-0",
-                    past && "bg-muted",
-                    d === TODAY_KEY && "bg-primary-subtle",
+                    // Every day white, as in Week (designer 2026-12-17): today is its orange number, days gone their muted one.
                     !past && "cursor-pointer hover:bg-muted/50"
                   )}
                   onClick={cellClick(d)}

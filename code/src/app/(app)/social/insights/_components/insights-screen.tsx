@@ -3,8 +3,9 @@
 // Social › Insights (PRD Social US-SOC-M; design "L1" approved by the designer, PATTERNS.md 9.26). "How did my posts
 // do, and where?" Top to bottom:
 //   1. Sticky header: title, the dates (one button: range, Compare), the network.
-//   2. Five KPI cards. With Compare on, a pill each; the compare side counts only pages that were there for both (B1).
-//   3. "<Metric> over time": one line per network (one network: per page).
+//   2. One card (designer sketch "A", 2026-12-17): five KPI tabs on top (with Compare on, a chip each; the compare side
+//      counts only pages that were there for both, B1); the picked tab (&metric=) is the chart below,
+//      "<Metric> over time": one line per network (one network: per page).
 //   4. By network (All networks only), then Top posts and Top collections.
 //   5. One network picked: its table (Pages / Accounts / Posts).
 // All numbers come from insights-model.ts (one source, PATTERNS.md 9.7).
@@ -37,12 +38,13 @@ import {
   spanOf,
   topCollections,
   unitRg,
+  vsLabel,
   yi,
 } from "./insights-model";
 import { NETWORK_COLOR, PAGE_COLORS, npWhy } from "./insights-parts";
 import { InsightsSheet, type SheetState } from "./insights-sheets";
 import { InsightsTable, type TableTab, tabsOf } from "./insights-table";
-import { KpiCards } from "./kpi-cards";
+import { KpiTabs, LeftOut } from "./kpi-cards";
 import { NetworkCards } from "./network-cards";
 import { OverTime, type LineGroup } from "./over-time";
 import { TopCollectionsCard, TopPostsCard } from "./top-lists";
@@ -186,13 +188,14 @@ export function InsightsScreen() {
         </div>
       )}
 
-      <KpiCards pages={pages} span={S} word={word} left={left} />
-
       <OverTime
         groups={groups}
         span={S}
         metric={metric}
         onMetric={(m) => setParams({ metric: m === "views" ? null : m })}
+        tabs={<KpiTabs pages={pages} span={S} word={word} />}
+        period={S.on ? `% vs ${vsLabel(pick, S)}` : undefined}
+        note={<LeftOut left={left} />}
         focus={focus}
         onFocus={setFocus}
         empty={net ? `${NET_NAME[net]} isn't sharing stats` : undefined}

@@ -22,11 +22,14 @@ export type PickedAt = { date: string; time: string };
 export const pickedOf = (iso: string): PickedAt => ({ date: dayKey(iso), time: hhmm(minuteOfDay(iso)) });
 
 /** A network's own post (designer 2026-12-09, as the live app's lock): its own text and media. A network without one
- *  follows the shared post, fitted by Saella (adapt.ts). Pages of one network share one version. */
+ *  follows the shared post, fitted by Saella (adapt.ts). */
 export type OwnPost = { text: string; media: SocialMedia[] };
 export type OwnPosts = Partial<Record<SocialNetwork, OwnPost>>;
+/** A page's own post (designer 2026-12-17, the same lock on a page row): its own text and media, by page id. A page
+ *  without one takes its network's version (the network's own post, else the shared post fitted). */
+export type PagePosts = Record<number, OwnPost>;
 
-/** One picked page's version. `own`: its network has its own post (locked). `check`: Saella cut the shared text to fit
+/** One picked page's version. `own`: it has its own post (its network's, or `pageOwn`: the page's own). `check`: Saella cut the shared text to fit
  *  and the user hasn't kept it yet (PRD-12 AC-SOC-P-02: never cut silently). `drafts`: a TikTok page sending to TikTok
  *  drafts (the video only, no caption). */
 export type PageRow = {
@@ -35,6 +38,7 @@ export type PageRow = {
   adapted: Adapted;
   final: string;
   own: boolean;
+  pageOwn: boolean;
   problems: Problem[];
   check: boolean;
   drafts: boolean;
@@ -45,6 +49,7 @@ export function buildRows({
   text,
   media,
   own,
+  pageOwn,
   accepted,
   tiktokDrafts,
   hasContent,
@@ -53,6 +58,7 @@ export function buildRows({
   text: string;
   media: SocialMedia[];
   own: OwnPosts;
+  pageOwn: PagePosts;
   accepted: Partial<Record<SocialNetwork, string>>;
   tiktokDrafts: readonly number[];
   hasContent: boolean;
@@ -66,9 +72,10 @@ export function buildRows({
     chosen
       .filter((a) => a.network === n)
       .map((a): PageRow => {
-        const adapted = fitted(n);
+        const mine = pageOwn[a.id];
+        const adapted: Adapted = mine ? { text: mine.text, media: mine.media, notes: [] } : fitted(n);
         const drafts = n === "tiktok" && tiktokDrafts.includes(a.id);
-        const isOwn = !!own[n];
+        const isOwn = !!mine || !!own[n];
         const final = drafts ? "" : adapted.text;
         const problems: Problem[] = [];
         if (hasContent) {
@@ -82,7 +89,7 @@ export function buildRows({
           if (!problems.length && !drafts && !final.trim() && !adapted.media.length) problems.push({ text: `Nothing for ${brand(n)} yet`, fix: "write" });
         }
         const check = hasContent && !drafts && !isOwn && !!adapted.cut && accepted[n] !== adapted.text;
-        return { a, n, adapted, final, own: isOwn, problems, check, drafts };
+        return { a, n, adapted, final, own: isOwn, pageOwn: !!mine, problems, check, drafts };
       })
   );
 }
@@ -128,17 +135,33 @@ export const pagesWord = (k: number) => `${k} ${k === 1 ? "page" : "pages"}`;
 /** Media Saella made (mock files are named so): "Made with AI" is ticked for it, and its tile carries a mark. */
 export const isAiMedia = (m: SocialMedia) => m.url.startsWith("mock:ai-");
 
-/** The network's own post read back from a saved post: a network whose saved text or media differs from the shared
- *  post's fit has its own. */
-export function ownFrom(p: { body: string; media: SocialMedia[]; targets: SocialTarget[] } | null): OwnPosts {
-  const out: OwnPosts = {};
-  for (const t of p?.targets ?? []) {
-    if (out[t.network] || t.tiktokDraft) continue;
-    const fit = adapt(t.network, p!.body, p!.media);
-    const text = t.bodyOverride ?? fit.text;
-    if (text !== fit.text || t.mediaOverride) out[t.network] = { text, media: t.mediaOverride ?? fit.media };
+const sameMedia = (x: SocialMedia[], y: SocialMedia[]) => x.length === y.length && x.every((m, i) => m.url === y[i].url);
+const samePost = (x: OwnPost, y: OwnPost) => x.text === y.text && sameMedia(x.media, y.media);
+
+/** The own posts read back from a saved post. A page saved with its own post (`SocialTarget.pageOwn`) gets it back.
+ *  Of a network's other pages: when one still takes the shared post's fit, the network follows the shared post;
+ *  otherwise its first page's version is the network's own post. A page whose version differs from its network's has
+ *  its own too (posts saved before page locks, or by the agent). */
+export function ownFrom(p: { body: string; media: SocialMedia[]; targets: SocialTarget[] } | null): { own: OwnPosts; pageOwn: PagePosts } {
+  const own: OwnPosts = {};
+  const pageOwn: PagePosts = {};
+  if (!p) return { own, pageOwn };
+  for (const n of SUPPORTED_NETWORKS) {
+    const ts = p.targets.filter((t) => t.network === n && !t.tiktokDraft);
+    if (!ts.length) continue;
+    const f = adapt(n, p.body, p.media);
+    const fit: OwnPost = { text: f.text, media: f.media };
+    // Nothing saved = the shared post as the network takes it.
+    const version = (t: SocialTarget): OwnPost => ({ text: t.bodyOverride ?? fit.text, media: t.mediaOverride ?? fit.media });
+    const rest = ts.filter((t) => !t.pageOwn);
+    for (const t of ts) if (t.pageOwn) pageOwn[t.accountId] = version(t);
+    if (!rest.length) continue;
+    const follows = rest.some((t) => samePost(version(t), fit));
+    const net = follows ? fit : version(rest[0]);
+    if (!follows) own[n] = net;
+    for (const t of rest) if (!samePost(version(t), net)) pageOwn[t.accountId] = version(t);
   }
-  return out;
+  return { own, pageOwn };
 }
 
 /** A TikTok page that posts still has a pick to make (who can see it, the brand label). */

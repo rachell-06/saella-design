@@ -42,6 +42,7 @@ import { newId, socialActions, useSocial } from "@/lib/mock/social-store";
 import { videoForPost } from "@/lib/mock/video-store";
 import { cn } from "@/lib/utils";
 import { adapt, blockedReason } from "../../_components/adapt";
+import { studyTimes } from "../../_components/best-times";
 import { mockDraft, type Tone } from "../../_components/draft";
 import {
   addDays,
@@ -81,12 +82,14 @@ import {
   type AwayPage,
   type OwnPost,
   type OwnPosts,
+  type PagePosts,
   type PageRow,
   type PickedAt,
   type Step,
   type When,
 } from "./compose-model";
 import { CREDITS, SaellaPanel, type QuickChange } from "./saella-panel";
+import { pageName } from "./page-rail";
 import { StepPages } from "./step-pages";
 import { StepReview } from "./step-review";
 import { StepWrite, type Making, type Where } from "./step-write";
@@ -102,6 +105,8 @@ type Autosave = {
   lost?: "photo" | "photos" | "video" | "photos and videos" | null;
   aiMade?: boolean;
   own: OwnPosts;
+  /** Pages with their own post, by page id. */
+  pageOwn?: PagePosts;
   accepted: Partial<Record<SocialNetwork, string>>;
   picked: number[] | null;
   collection: number | null;
@@ -298,17 +303,22 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [title, setTitle] = useState(editing ? (source?.title ?? "") : "");
 
-  // ── Step 2 · Write. One shared post; a network may have its own (locked, designer 2026-12-09), shared by its pages.
+  // ── Step 2 · Write. One shared post; a network may have its own (locked, designer 2026-12-09), and so may a page
+  // (locked, 2026-12-17).
   const [text, setText] = useState(source?.body ?? fromVideo?.text ?? "");
   const [media, setMedia] = useState<SocialMedia[]>(source?.media ?? (fromVideo ? [fromVideo.media] : []));
-  const [own, setOwn] = useState<OwnPosts>(() => ownFrom(source));
+  const [readBack] = useState(() => ownFrom(source));
+  const [own, setOwn] = useState<OwnPosts>(readBack.own);
+  const [pageOwn, setPageOwn] = useState<PagePosts>(readBack.pageOwn);
   /** Cuts the user kept, by network: the shortened text they saw (a new cut after more typing asks again). */
   const [accepted, setAccepted] = useState<Partial<Record<SocialNetwork, string>>>({});
+  /** The own posts of the picked pages (a page unticked on step 1 keeps its own post, but it doesn't go). */
+  const chosenOwn = () => chosen.flatMap((a) => (pageOwn[a.id] ? [pageOwn[a.id]] : []));
   /** The media is marked as made with AI (AC-SOC-P-06): Instagram carries its AI label. */
   const [aiMade, setAiMade] = useState(source?.aiMade ?? !!fromVideo);
   // The post carries the AI label when Saella made any of its media (always, designer 2026-12-10), or when the user
   // ticked Made with AI for media they brought.
-  const ownMedia = Object.values(own).flatMap((o) => o?.media ?? []);
+  const ownMedia = [...Object.values(own), ...chosenOwn()].flatMap((o) => o?.media ?? []);
   const labelled = media.some(isAiMedia) || ownMedia.some(isAiMedia) || (aiMade && media.length + ownMedia.length > 0);
   /** TikTok pages that get the video in their TikTok drafts instead of a post (PRD-12 AC-SOC-P-09), by page id. */
   const [tiktokDrafts, setTiktokDrafts] = useState<number[]>(() => (source?.targets ?? []).filter((t) => t.tiktokDraft).map((t) => t.accountId));
@@ -326,13 +336,15 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
       .map((t) => ({ name: `A ${brand(t.network)} page`, off: true, fix: false })),
   ];
   const pickedNets = [...new Set(chosen.map((a) => a.network))];
-  const hasContent =
-    text.trim().length > 0 || media.length > 0 || pickedNets.some((n) => !!own[n] && (own[n].text.trim().length > 0 || own[n].media.length > 0));
+  const written = (p: OwnPost | undefined) => !!p && (p.text.trim().length > 0 || p.media.length > 0);
+  const hasContent = text.trim().length > 0 || media.length > 0 || pickedNets.some((n) => written(own[n])) || chosenOwn().some(written);
 
-  const rows = buildRows({ chosen, text, media, own, accepted, tiktokDrafts, hasContent });
+  const rows = buildRows({ chosen, text, media, own, pageOwn, accepted, tiktokDrafts, hasContent });
   const nets = [...new Set(rows.map((r) => r.n))];
+  /** Networks some page still takes the network's version from (not every page has its own post). */
+  const liveNets = nets.filter((n) => rows.some((r) => r.n === n && !r.pageOwn));
   /** Networks that follow the shared post. */
-  const openNets = nets.filter((n) => !own[n]);
+  const openNets = liveNets.filter((n) => !own[n]);
   // One page's problem never blocks the others (BR-RULE-SOC-05, EC-SOC-10): the ready ones go, the rest stay out.
   const blocked = rows.filter((r) => r.problems.length);
   const going = rows.filter((r) => !r.problems.length);
@@ -446,8 +458,20 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   const [writeTried, setWriteTried] = useState(false);
   const [sendTried, setSendTried] = useState(false);
   const [railSel, setRailSel] = useState<Where>("all");
-  // "All networks" can't open when every network has its own post: the first network shows instead.
-  const sel: Where = railSel !== "all" && nets.includes(railSel) ? railSel : openNets.length || !nets.length ? "all" : nets[0];
+  // A row nobody uses any more can't open: "All networks" when every network has its own post, a network when every
+  // page has, an unlocked page always. Then its network shows, else the first row that opens.
+  const ownRows = rows.filter((r) => r.pageOwn);
+  const fallback: Where = openNets.length || !nets.length ? "all" : (liveNets[0] ?? ownRows[0]?.a.id ?? "all");
+  const pickSel = (s: Where): Where => {
+    if (s === "all") return fallback;
+    if (typeof s === "number") {
+      if (ownRows.some((r) => r.a.id === s)) return s;
+      const n = rows.find((r) => r.a.id === s)?.n;
+      return n && liveNets.includes(n) ? n : fallback;
+    }
+    return liveNets.includes(s) ? s : fallback;
+  };
+  const sel: Where = pickSel(railSel);
   const [reviewSel, setReviewSel] = useState<number | null>(null);
 
   const pagesOk = () => {
@@ -521,7 +545,8 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     if (where === "all") {
       touch();
       setMedia((m) => [...m, ...added]);
-    } else editOwn(where, (p) => ({ ...p, media: [...p.media, ...added] }));
+    } else if (typeof where === "number") editPage(where, (p) => ({ ...p, media: [...p.media, ...added] }));
+    else editOwn(where, (p) => ({ ...p, media: [...p.media, ...added] }));
   };
 
   // ── A network's own post (designer 2026-12-09, the live app's lock). Locking copies what the network shows now (the
@@ -548,21 +573,52 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
       return c;
     });
   };
-  /** The confirm open now: lock before an edit (with what to do once locked), or go back to the shared post. */
-  const [asking, setAsking] = useState<{ kind: "lock"; n: SocialNetwork; edit?: (p: OwnPost) => OwnPost; then?: () => void } | { kind: "unlock"; n: SocialNetwork } | null>(null);
+  // ── A page's own post (designer 2026-12-17, approved draft "A · Lock"): the same lock on a page row. Locking copies
+  // what the page gets now (its network's own post, else the shared post fitted) and opens it; from then on edits to
+  // the network or the shared post don't reach it. Unlocking asks: its own post is lost.
+  const editPage = (id: number, edit: (p: OwnPost) => OwnPost) => {
+    touch();
+    setPageOwn((o) => (o[id] ? { ...o, [id]: edit(o[id]) } : o));
+  };
+  const lockPage = (id: number) => {
+    const r = rows.find((x) => x.a.id === id);
+    if (!r) return;
+    touch();
+    setPageOwn((o) => ({ ...o, [id]: { text: r.adapted.text, media: r.adapted.media } }));
+    setRailSel(id);
+  };
+  const unlockPage = (id: number) => {
+    touch();
+    setPageOwn((o) => {
+      const c = { ...o };
+      delete c[id];
+      return c;
+    });
+    if (railSel === id) setRailSel(rows.find((r) => r.a.id === id)?.n ?? "all");
+  };
+  /** The confirm open now: lock before an edit (with what to do once locked), go back to the shared post, or a page
+   *  back to its network's post. */
+  const [asking, setAsking] = useState<
+    | { kind: "lock"; n: SocialNetwork; edit?: (p: OwnPost) => OwnPost; then?: () => void }
+    | { kind: "unlock"; n: SocialNetwork }
+    | { kind: "unlockPage"; id: number }
+    | null
+  >(null);
   const edit = (where: Where, change: (p: OwnPost) => OwnPost) => {
     if (where === "all") {
       touch();
       const p = change({ text, media });
       setText(p.text);
       setMedia(p.media);
-    } else if (own[where]) editOwn(where, change);
+    } else if (typeof where === "number") editPage(where, change);
+    else if (own[where]) editOwn(where, change);
     else setAsking({ kind: "lock", n: where, edit: change });
   };
   const addMedia = (where: Where, kind?: SocialMedia["kind"]) => {
-    if (where !== "all" && !own[where]) setAsking({ kind: "lock", n: where, then: () => pickMedia(where, kind) });
+    if (where !== "all" && typeof where !== "number" && !own[where]) setAsking({ kind: "lock", n: where, then: () => pickMedia(where, kind) });
     else pickMedia(where, kind);
   };
+  const togglePageLock = (id: number, lock: boolean) => (lock ? lockPage(id) : setAsking({ kind: "unlockPage", id }));
   const toggleLock = (n: SocialNetwork, lock: boolean) => {
     if (!lock) return setAsking({ kind: "unlock", n });
     lockNet(n);
@@ -581,12 +637,13 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
 
   // Who Saella writes for (the live app's rule): every network that follows the shared post is picked → one shared
   // text; only some of them → those get locked, each its own text; a locked network always gets its own.
-  const writeFor = nets.filter((n) => !aiSkip.includes(n));
+  // Networks every page of which has its own post take nothing Saella writes there: they're left out.
+  const writeFor = liveNets.filter((n) => !aiSkip.includes(n));
   const plan = () => {
     const openPicked = openNets.filter((n) => writeFor.includes(n));
     const shared = openPicked.length > 0 && openPicked.length === openNets.length;
     const autoLock = shared ? [] : openPicked;
-    const ownNets = [...autoLock, ...nets.filter((n) => own[n] && writeFor.includes(n))];
+    const ownNets = [...autoLock, ...liveNets.filter((n) => own[n] && writeFor.includes(n))];
     return { shared, autoLock, ownNets };
   };
   /** Where a picture or video lands: the shared post when a network that follows it takes it, and each own post that
@@ -634,10 +691,10 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   };
   // The whole post as it is now, for Undo after Saella writes over it or Start over clears it. Undo also drops a picture
   // still being made: it was for the text that goes.
-  const current = useRef({ text, media, own, accepted, aiFrom, aiMade });
+  const current = useRef({ text, media, own, pageOwn, accepted, aiFrom, aiMade });
   const makingNow = useRef(making);
   useEffect(() => {
-    current.current = { text, media, own, accepted, aiFrom, aiMade };
+    current.current = { text, media, own, pageOwn, accepted, aiFrom, aiMade };
     makingNow.current = making;
   });
   const undoTo = (kept: typeof current.current) => ({
@@ -647,6 +704,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
       setText(kept.text);
       setMedia(kept.media);
       setOwn(kept.own);
+      setPageOwn(kept.pageOwn);
       setAccepted(kept.accepted);
       setAiFrom(kept.aiFrom);
       setAiMade(kept.aiMade);
@@ -739,20 +797,31 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     setBrief(`${name}. Close-up photos, like your best recent post${best ? ` “${postName(best)}”` : ""}. 15% off this week.`);
     setBriefError(null);
   };
-  /** Changes go to what the rail shows: a network's own post, else the shared one. */
-  const changeTo = (s: Where): Where => (s !== "all" && own[s] ? s : "all");
+  /** Changes go to what the rail shows: a page's or a network's own post, else the shared one. */
+  const changeTo = (s: Where): Where => (typeof s === "number" || (s !== "all" && own[s]) ? s : "all");
+  const changeName = (s: Where) => {
+    const to = changeTo(s);
+    if (to === "all") return "the shared post";
+    if (typeof to === "number") {
+      const a = rows.find((r) => r.a.id === to)?.a;
+      return a ? `${pageName(a)}'s own post` : "its own post";
+    }
+    return `${brand(to)}'s own post`;
+  };
   const change = (c: string) => {
     if (!aiFrom || changing || !pay(CREDITS.write, "Saella changed a post")) return;
     const to = changeTo(sel);
     setChanging(c);
     run(CREDITS.write, false, AI_MS, () => {
       touch();
-      const textNow = () => (to === "all" ? current.current.text : current.current.own[to]?.text);
-      const put = (t: string) => (to === "all" ? setText(t) : editOwn(to, (p) => ({ ...p, text: t })));
+      const textNow = () => (to === "all" ? current.current.text : typeof to === "number" ? current.current.pageOwn[to]?.text : current.current.own[to]?.text);
+      const put = (t: string) =>
+        to === "all" ? setText(t) : typeof to === "number" ? editPage(to, (p) => ({ ...p, text: t })) : editOwn(to, (p) => ({ ...p, text: t }));
       const before = textNow() ?? "";
-      const after = changed(c, before, aiFrom, to !== "all" ? [to] : openNets.length ? openNets : ["facebook"]);
+      const pageNet = typeof to === "number" ? rows.find((r) => r.a.id === to)?.n : undefined;
+      const after = changed(c, before, aiFrom, pageNet ? [pageNet] : to !== "all" && typeof to !== "number" ? [to] : openNets.length ? openNets : ["facebook"]);
       put(after);
-      toast.success(to === "all" ? "Saella changed the shared post" : `Saella changed the ${brand(to)} post`, {
+      toast.success(to === "all" ? "Saella changed the shared post" : `Saella changed ${changeName(to)}`, {
         action: {
           label: "Undo",
           // Typed since: the user's words stay.
@@ -763,12 +832,13 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     });
   };
   const startOver = () => {
-    const action = undoTo({ text, media, own, accepted, aiFrom, aiMade });
+    const action = undoTo({ text, media, own, pageOwn, accepted, aiFrom, aiMade });
     touch();
     stopRuns();
     setText("");
     setMedia([]);
     setOwn({});
+    setPageOwn({});
     setAccepted({});
     setAiMade(false);
     setBrief(aiFrom ?? brief);
@@ -814,8 +884,10 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
             network: a.network,
             status: "draft",
             tiktokDraft: (a.network === "tiktok" && tiktokDrafts.includes(a.id)) || undefined,
-            bodyOverride: own[a.network]?.text ?? null,
-            mediaOverride: own[a.network] ? withMaking(a.network, own[a.network]!.media) : null,
+            // A page's own post wins over its network's; Saella's media under way never goes into a page's own post.
+            bodyOverride: pageOwn[a.id]?.text ?? own[a.network]?.text ?? null,
+            mediaOverride: pageOwn[a.id] ? pageOwn[a.id].media : own[a.network] ? withMaking(a.network, own[a.network]!.media) : null,
+            pageOwn: !!pageOwn[a.id] || undefined,
             permalink: null,
             metrics: null,
           })),
@@ -855,7 +927,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
         v = JSON.parse(sessionStorage.getItem(AUTOSAVE) ?? "null") as Autosave | null;
       } catch {}
       if (!v || v.key !== modeKey) return;
-      const written = !!v.text?.trim() || !!v.media?.length || !!Object.keys(v.own ?? {}).length || !!v.brief?.trim();
+      const written = !!v.text?.trim() || !!v.media?.length || !!Object.keys(v.own ?? {}).length || !!Object.keys(v.pageOwn ?? {}).length || !!v.brief?.trim();
       if (!written && !v.collection && !v.lost) return;
       setText(v.text);
       if (v.media) {
@@ -865,6 +937,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
         aiSeq.current = v.media.length + Object.keys(v.own ?? {}).length + 100;
       }
       setOwn(v.own ?? {});
+      setPageOwn(v.pageOwn ?? {});
       setAccepted(v.accepted ?? {});
       if (v.picked) setOwnPicked(v.picked);
       // A collection kept from before wins, unless it's gone; none kept leaves the one this page started with.
@@ -894,14 +967,15 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     if (!touched || sent.current) return;
     // A file picked from the computer doesn't outlive the page, Saella's samples do.
     const kept = Object.fromEntries(Object.entries(own).map(([n, p]) => [n, { text: p!.text, media: p!.media.filter(keepsOn) }]));
-    // A photo copied into a network's own post is the same file, counted once.
-    const files = [...media, ...Object.values(own).flatMap((p) => p!.media)].filter((m) => !keepsOn(m));
+    const keptPages: PagePosts = Object.fromEntries(Object.entries(pageOwn).map(([id, p]) => [id, { text: p.text, media: p.media.filter(keepsOn) }]));
+    // A photo copied into a network's or a page's own post is the same file, counted once.
+    const files = [...media, ...Object.values(own).flatMap((p) => p!.media), ...Object.values(pageOwn).flatMap((p) => p.media)].filter((m) => !keepsOn(m));
     const lost = lostOf([...new Map(files.map((m) => [m.url, m])).values()]);
-    const v: Autosave = { key: modeKey, text, media: media.filter(keepsOn), lost, aiMade, own: kept, accepted, picked: ownPicked, collection, title, tiktokDrafts, when, date, time, perNet, netAt, timeSet, brief, aiFrom };
+    const v: Autosave = { key: modeKey, text, media: media.filter(keepsOn), lost, aiMade, own: kept, pageOwn: keptPages, accepted, picked: ownPicked, collection, title, tiktokDrafts, when, date, time, perNet, netAt, timeSet, brief, aiFrom };
     try {
       sessionStorage.setItem(AUTOSAVE, JSON.stringify(v));
     } catch {}
-  }, [touched, modeKey, text, media, aiMade, own, accepted, ownPicked, collection, title, tiktokDrafts, when, date, time, perNet, netAt, timeSet, brief, aiFrom]);
+  }, [touched, modeKey, text, media, aiMade, own, pageOwn, accepted, ownPicked, collection, title, tiktokDrafts, when, date, time, perNet, netAt, timeSet, brief, aiFrom]);
   const unsaved = touched && (hasContent || ideaOnly);
   const unsavedRef = useRef(unsaved);
   useEffect(() => {
@@ -989,8 +1063,10 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
           status: sendStatus(when === "now"),
           // A TikTok draft carries the video only (AC-SOC-P-09).
           tiktokDraft: r.drafts || undefined,
-          bodyOverride: !r.drafts && r.final !== text ? r.final : null,
+          // A page's own post always keeps its text: reading it back mustn't fall to the network's fit.
+          bodyOverride: !r.drafts && (r.pageOwn || r.final !== text) ? r.final : null,
           mediaOverride: r.own ? r.adapted.media : null,
+          pageOwn: r.pageOwn || undefined,
           permalink: null,
           metrics: null,
         })
@@ -1060,7 +1136,8 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   // Nothing can go as it is: the button leads to what to fix (designer 2026-12-16, was "Schedule 0 pages").
   const stuck = n === 0 && blocked.length > 0;
   const fixInWrite = (id: number) => {
-    setRailSel(rows.find((r) => r.a.id === id)?.n ?? "all");
+    const r = rows.find((x) => x.a.id === id);
+    setRailSel(r?.pageOwn ? id : (r?.n ?? "all"));
     show(1);
   };
   const primary = stuck ? "Fix in Write" : when === "now" ? (allDrafts ? "Send to TikTok drafts" : `Post to ${pages(n)}`) : `Schedule ${pages(n)}`;
@@ -1073,10 +1150,10 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   /** What's wrong with a network's time, on its row: none picked (once send was tried), or already past. */
   const timeError = (x: SocialNetwork) => (when !== "schedule" ? null : !isoOf(x) ? (sendTried ? "Pick a date and a time." : null) : pastOf(x) ? "Pick a time in the future." : null);
   /** "Use best times" (free, Saella's help): every network at its best time, or only `one` (a clash's fix); either way
-   *  a time per network. Pages without posting times take a usual good hour, said in the toast. */
+   *  a time per network. Pages without posting times take the network's best hour from public studies, said in the toast. */
   const pickBest = (one?: SocialNetwork) => {
     const nets = one ? [one] : goingNets;
-    const best = nets.map((x) => ({ x, b: bestTime(x, going.filter((r) => r.n === x).map((r) => r.a), posts, skip) }));
+    const best = nets.map((x) => ({ x, b: bestTime(going.filter((r) => r.n === x).map((r) => r.a), posts, studyTimes(x), skip) }));
     if (one && !best[0].b) return void toast(`No free time for ${brand(one)} in the next 4 weeks.`);
     const base = perNet ? netAt : Object.fromEntries(goingNets.map((x) => [x, shared]));
     const next = { ...base };
@@ -1089,24 +1166,29 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     const guessed = best.filter(({ b }) => b?.guessed).map(({ x }) => brand(x));
     const none = best.filter(({ b }) => !b).map(({ x }) => brand(x));
     const why = [
-      guessed.length ? `${listNames(guessed)} ${guessed.length > 1 ? "have" : "has"} no posting times yet. Saella used a usual good hour.` : "",
+      guessed.length ? `${listNames(guessed)} ${guessed.length > 1 ? "have" : "has"} no posting times yet. Saella used the best hour from public studies.` : "",
       none.length ? `No free time for ${listNames(none)} in the next 4 weeks.` : "",
     ].filter(Boolean);
     const title = one ? `${brand(one)} moved to ${whenShort(best[0].b!.at)}` : "Saella picked the best time for each network.";
     toast.success(title, why.length ? { description: why.join(" ") } : undefined);
   };
 
-  /** "Best time" for Same time for all (designer 2026-12-10): one time that is free for every page going. */
-  const pickBestShared = () => {
-    const b = bestTime(goingNets[0] ?? "facebook", going.map((r) => r.a), posts, skip);
-    if (!b) return void toast("No free time for every page in the next 4 weeks.");
-    const at = pickedOf(b.at);
+  /** The Best time heatmap (designer 2026-12-17; both ways of scheduling 2026-12-18): "Use for all" sets the one time for
+   *  every page; "Use these times" sets a time per network, each network at its tab's pick. */
+  const applyBestAll = (at: PickedAt) => {
     touch();
     setTimeSet(true);
     setDate(at.date);
     setTime(at.time);
+    setPerNet(false);
     setWhen("schedule");
-    toast.success(`Saella picked ${whenShort(b.at)} for all pages.`, b.guessed ? { description: "Your pages have no posting times yet. Saella used a usual good hour." } : undefined);
+  };
+  const applyBestPerNet = (times: Partial<Record<SocialNetwork, PickedAt>>) => {
+    touch();
+    setTimeSet(true);
+    setNetAt({ ...(perNet ? netAt : Object.fromEntries(goingNets.map((x) => [x, shared]))), ...times });
+    setPerNet(true);
+    setWhen("schedule");
   };
 
   const heading = editing ? "Edit post" : duplicating ? "Duplicate post" : "New post";
@@ -1169,9 +1251,11 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
           text={text}
           media={media}
           own={own}
+          pageOwn={pageOwn}
           onEdit={edit}
           onAddMedia={addMedia}
           onLock={toggleLock}
+          onPageLock={togglePageLock}
           making={making}
           aiMade={aiMade}
           onAiMade={(on) => {
@@ -1196,9 +1280,9 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
                 onSuggest: suggest,
                 tone,
                 onTone: setTone,
-                nets: nets.map((n) => ({ n, on: writeFor.includes(n), locked: !!own[n] })),
+                nets: liveNets.map((n) => ({ n, on: writeFor.includes(n), locked: !!own[n] })),
                 onFor: (on) => {
-                  setAiSkip(nets.filter((n) => !on.includes(n)));
+                  setAiSkip(liveNets.filter((n) => !on.includes(n)));
                   setForError(false);
                 },
                 forError,
@@ -1210,7 +1294,7 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
                 writing,
                 onWrite: write,
                 written: aiFrom !== null,
-                changeTo: changeTo(sel) === "all" ? "the shared post" : `${brand(sel as SocialNetwork)}'s own post`,
+                changeTo: changeName(sel),
                 changing,
                 onChange: change,
                 changeCost: CREDITS.write,
@@ -1270,8 +1354,8 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
               setTimeSet(true);
               setNetAt((all) => ({ ...all, [x]: at }));
             },
-            onBest: () => pickBest(),
-            onBestShared: pickBestShared,
+            onBestAll: applyBestAll,
+            onBestPerNet: applyBestPerNet,
             onBestOne: pickBest,
             minDate: TODAY_KEY,
             label: primary,
@@ -1309,7 +1393,8 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
     </>
   );
 
-  const askNet = asking ? brand(asking.n) : "";
+  const askPage = asking?.kind === "unlockPage" ? rows.find((r) => r.a.id === asking.id) : undefined;
+  const askNet = asking ? brand(asking.kind === "unlockPage" ? (askPage?.n ?? "facebook") : asking.n) : "";
   const dropsEdits = source?.scheduledAt ? `It's scheduled for ${whenText(source.scheduledAt)}. Leaving now drops your edits.` : "Leaving now drops your edits.";
   /** Save from a dialog: when it can't go as it is, stay and show what's missing. */
   const readyOrShow = () => {
@@ -1319,33 +1404,44 @@ function Composer({ params, modal }: { params: Pick<URLSearchParams, "get" | "to
   };
   const dialogs = (
     <>
-      {/* A network's own post: asked before an edit locks it, and before going back to the shared post drops it. */}
+      {/* A network's own post: asked before an edit locks it, and before going back to the shared post drops it. A
+          page's own post: asked before going back to its network's post drops it (designer 2026-12-17). */}
       <AlertDialog open={asking !== null} onOpenChange={(o) => !o && setAsking(null)}>
-        {/* Plain and left-aligned, as the old app asked it (designer 2026-12-09): Lock / Unlock in the title. */}
+        {/* Plain and left-aligned, as the old app asked it (designer 2026-12-09): Lock / Unlock in the title, Cancel and
+            the same verb on the buttons; a page is "this page" (it was just clicked), no long name (designer 2026-12-17). */}
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{asking?.kind === "unlock" ? `Unlock ${askNet}?` : `Lock ${askNet}?`}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {asking?.kind === "unlockPage"
+                ? "Unlock this page?"
+                : asking?.kind === "unlock"
+                  ? `Unlock ${askNet}?`
+                  : `Lock ${askNet}?`}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {asking?.kind === "unlock"
-                ? "Its own text, photos and videos are replaced by the shared post."
-                : "It gets its own text, photos and videos. The shared post won't change it."}
+              {asking?.kind === "unlockPage"
+                ? `This page will post the same as ${askNet}. What you wrote just for it will be deleted.`
+                : asking?.kind === "unlock"
+                  ? `${askNet} will post the same as All networks. What you wrote just for it will be deleted.`
+                  : "It gets its own text, photos and videos. The shared post won't change it."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{asking?.kind === "unlock" ? "Keep locked" : "Cancel"}</AlertDialogCancel>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              variant={asking?.kind === "unlock" ? "destructive" : "default"}
+              variant={asking?.kind === "lock" ? "default" : "destructive"}
               onClick={() => {
                 const a = asking;
                 setAsking(null);
                 if (!a) return;
+                if (a.kind === "unlockPage") return unlockPage(a.id);
                 if (a.kind === "unlock") return unlockNet(a.n);
                 lockNet(a.n, a.edit);
                 setRailSel(a.n);
                 a.then?.();
               }}
             >
-              {asking?.kind === "unlock" ? "Unlock" : "Lock"}
+              {asking?.kind === "lock" ? "Lock" : "Unlock"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

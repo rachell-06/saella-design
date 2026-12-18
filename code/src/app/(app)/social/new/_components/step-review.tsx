@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { CalendarClockIcon, CircleAlertIcon, PencilIcon, SendIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
@@ -14,6 +15,7 @@ import type { SocialAccount, SocialNetwork } from "@/lib/mock/social";
 import { NetworkIcon } from "../../_components/network-icon";
 import { PostPreview, type PreviewMedia } from "../../_components/post-preview";
 import { brand } from "../../_components/rules";
+import { BestTimeDialog } from "./best-time-dialog";
 import { awayText, needsPick, pagesWord, type AwayPage, type PageRow, type PickedAt, type When } from "./compose-model";
 import { PageRail, pageName } from "./page-rail";
 import { NEW_TIKTOK, TiktokConsent, TiktokSettings, type TiktokChoice } from "./tiktok-card";
@@ -37,10 +39,10 @@ export type WhenProps = {
   /** Each picked network, in order; in "Same time for all" only their clashes show. */
   nets: NetTime[];
   onNet: (n: SocialNetwork, at: PickedAt) => void;
-  /** Saella fills every network's time with its best one; `onBestOne` just this network's (a clash's fix). */
-  onBest: () => void;
-  /** Saella fills the one time for all with a time free for every page. */
-  onBestShared: () => void;
+  /** From the Best time heatmap (best-time-dialog.tsx): one time for all, or a time per network. */
+  onBestAll: (at: PickedAt) => void;
+  onBestPerNet: (times: Partial<Record<SocialNetwork, PickedAt>>) => void;
+  /** A clash's fix: this network moves to its next best free time. */
   onBestOne: (n: SocialNetwork) => void;
   minDate: string;
   label: string;
@@ -204,8 +206,9 @@ export function StepReview({
 }
 
 // When (designer 2026-12-09 sketch): Now or Schedule; Schedule at one time for every page or a time per network (pages
-// of one network share one). "Use best times" is Saella's free help: each network's best time from its pages' posting
-// times. A past time says so on its row; a page that already has a post then says so with a one-tap fix. Never a
+// of one network share one). Saella's free help: "Best time" on the open choice's row opens a heatmap of when people
+// react most (designer 2026-12-17), on "All" for Same time for all, on the first network for A time per network
+// (designer 2026-12-18: one dialog for both). A past time says so on its row; a page that already has a post then says so with a one-tap fix. Never a
 // disabled button.
 function WhenCard({
   when,
@@ -217,8 +220,8 @@ function WhenCard({
   sharedError,
   nets,
   onNet,
-  onBest,
-  onBestShared,
+  onBestAll,
+  onBestPerNet,
   onBestOne,
   minDate,
   label,
@@ -229,6 +232,8 @@ function WhenCard({
   partial,
   consent,
 }: WhenProps) {
+  // The heatmap, opened from Same time for all ("all") or A time per network ("net").
+  const [bestFrom, setBestFrom] = useState<"all" | "net" | null>(null);
   // "Fix in Write" only leads back there, so it never waits.
   const held = !!waiting && !stuck;
   const button = (
@@ -237,13 +242,12 @@ function WhenCard({
       {label}
     </Button>
   );
-  // Saella's free help sits on the open choice's own row (designer 2026-12-10): one best time for all, or a best time
-  // per network.
-  const best = (text: string, tip: string, onClick: () => void) => (
-    <Hint label={tip}>
-      <Button variant="ai" size="xs" className="ml-auto" onClick={onClick}>
+  // Saella's free help sits on the open choice's own row (designer 2026-12-10); the same heatmap for both.
+  const best = (from: "all" | "net") => (
+    <Hint label="When people react most">
+      <Button variant="ai" size="xs" className="ml-auto" onClick={() => setBestFrom(from)}>
         <SparklesIcon data-icon="inline-start" />
-        {text}
+        Best time
       </Button>
     </Hint>
   );
@@ -284,7 +288,7 @@ function WhenCard({
                 <Label htmlFor="np-same" className="font-normal">
                   Same time for all
                 </Label>
-                {!perNet && best("Best time", "A time that suits every page", onBestShared)}
+                {!perNet && best("all")}
               </div>
               {!perNet && (
                 <div className="flex flex-col gap-2 pl-6">
@@ -300,7 +304,7 @@ function WhenCard({
                 <Label htmlFor="np-net" className="font-normal">
                   A time per network
                 </Label>
-                {perNet && best("Best times", "Each network's best time", onBest)}
+                {perNet && best("net")}
               </div>
               {perNet && (
                 <ul aria-label="Time per network" className="flex flex-col gap-3 pl-6">
@@ -330,6 +334,14 @@ function WhenCard({
         </p>
       )}
       {consent && <TiktokConsent branded={consent.branded} />}
+      <BestTimeDialog
+        open={bestFrom !== null}
+        onOpenChange={(o) => !o && setBestFrom(null)}
+        networks={nets.map((t) => t.n)}
+        start={bestFrom ?? "all"}
+        onUseAll={onBestAll}
+        onUsePerNet={onBestPerNet}
+      />
     </aside>
   );
 }

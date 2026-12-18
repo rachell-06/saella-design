@@ -43,7 +43,8 @@ export type SocialAccount = {
   /** Facebook Page: the Instagram account linked to it (PRD-12 AC-SOC-C-10); its comments and DMs come in through the
    *  Page, and Saella can delete its posts through the Page (AC-SOC-P-12). */
   linkedIg?: number;
-  /** Facebook Page: live updates (webhooks) on or off (AC-SOC-C-09). Off: reconnect and allow every permission. */
+  /** Live updates (webhooks) on or off (AC-SOC-C-09: Facebook Pages; designer 2026-12-17: every network with an Inbox).
+   *  An Instagram tied to a Page goes by the Page's. Facebook Page: Off: reconnect and allow every permission. */
   realtime?: boolean;
   /** TikTok: connected before drafts existed, so drafts need one reconnect (BR-RULE-SOC-24, EC-SOC-25). */
   noDrafts?: boolean;
@@ -106,13 +107,13 @@ export const socialAccounts: SocialAccount[] = [
   // Sign-in expired: the one disconnected account, until someone connects this Instagram again.
   { id: 22, loginId: 3, network: "instagram", kind: "ig_business", name: "Northwind Studio Café", handle: "northwind.cafe", status: "active", canPublish: true, login: { displayName: "northwind.cafe", status: "expired" }, slots: { days: [6], times: ["09:00"] } },
   // Connected on its own, no Facebook Page links to it: Saella can't take its posts down (AC-SOC-P-12, Meta).
-  { id: 23, loginId: 11, network: "instagram", kind: "ig_business", name: "Northwind Clay", handle: "northwind.clay", status: "active", canPublish: true, login: { displayName: "northwind.clay", status: "active" }, slots: { days: [2, 5], times: ["18:00"] } },
+  { id: 23, loginId: 11, network: "instagram", kind: "ig_business", name: "Northwind Clay", handle: "northwind.clay", status: "active", canPublish: true, login: { displayName: "northwind.clay", status: "active" }, slots: { days: [2, 5], times: ["18:00"] }, realtime: true },
   // Threads signs in with the Instagram account it belongs to (Meta), one profile per login.
-  { id: 31, loginId: 10, network: "threads", kind: "threads_profile", name: "Northwind Ceramics", handle: "northwindceramics", status: "active", canPublish: true, login: { displayName: "northwindceramics", status: "active" }, slots: { days: [1, 3, 5], times: ["11:00"] } },
-  { id: 41, loginId: 4, network: "linkedin", kind: "linkedin_org", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: [2, 3, 4], times: ["09:00"] } },
-  { id: 42, loginId: 4, network: "linkedin", kind: "linkedin_member", name: "Linh Tran", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" } },
+  { id: 31, loginId: 10, network: "threads", kind: "threads_profile", name: "Northwind Ceramics", handle: "northwindceramics", status: "active", canPublish: true, login: { displayName: "northwindceramics", status: "active" }, slots: { days: [1, 3, 5], times: ["11:00"] }, realtime: true },
+  { id: 41, loginId: 4, network: "linkedin", kind: "linkedin_org", name: "Northwind Ceramics", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, slots: { days: [2, 3, 4], times: ["09:00"] }, realtime: true },
+  { id: 42, loginId: 4, network: "linkedin", kind: "linkedin_member", name: "Linh Tran", handle: null, status: "active", canPublish: true, login: { displayName: "Linh Tran", status: "active" }, realtime: true },
   // An Vo lost Content Admin on this page (PRD-12 EC-SOC-08): it shows "No permission" and takes no posts.
-  { id: 43, loginId: 8, network: "linkedin", kind: "linkedin_org", name: "Northwind Careers", handle: null, status: "active", canPublish: false, login: { displayName: "An Vo", status: "active" }, slots: { days: [3], times: ["10:00"] } },
+  { id: 43, loginId: 8, network: "linkedin", kind: "linkedin_org", name: "Northwind Careers", handle: null, status: "active", canPublish: false, login: { displayName: "An Vo", status: "active" }, slots: { days: [3], times: ["10:00"] }, realtime: true },
   { id: 51, loginId: 5, network: "tiktok", kind: "tiktok_user", name: "Northwind Clay", handle: "northwind.clay", status: "active", canPublish: true, login: { displayName: "Northwind Clay", status: "active" }, slots: { days: [1, 4, 6], times: ["18:00"] } },
   // Connected before TikTok drafts existed: posting works, drafts need one reconnect (EC-SOC-25).
   { id: 52, loginId: 9, network: "tiktok", kind: "tiktok_user", name: "Northwind Studio", handle: "northwind.studio", status: "active", canPublish: true, login: { displayName: "Northwind Studio", status: "active" }, noDrafts: true },
@@ -159,6 +160,9 @@ export type SocialTarget = {
   /** The network's own media when it has its own post (New post › Write, a locked network); missing = the post's media,
    *  fitted to the network. */
   mediaOverride?: SocialMedia[] | null;
+  /** The page has its own post (New post › Write, a locked page, 2026-12-17), not its network's: reopening keeps it
+   *  locked. Missing on older posts: read back by comparing texts (`ownFrom`). */
+  pageOwn?: boolean;
   /** This page's own time, when the pages of one post go out at different times (New post › "A time per network",
    *  2026-12-09; PRD-12 stores `scheduled_at` per target). Missing = the post's `scheduledAt`, which is then the
    *  earliest page's. List and Calendar show the post once per time (`timeParts`). */
