@@ -47,7 +47,8 @@ export type AnswerLink = { label: string; href: string };
  * needs no context), or an action Saella can do (`reply`, decided when offered: one line and the link that opens the
  * real screen, prefilled where it reads the URL). Never a promise the app can't keep.
  */
-export type FollowItem = { key: string; text: string; reply?: { say: string; link: AnswerLink } };
+/** `recommended`: the one the agent would pick, tagged "Recommended" (designer 2026-12-07). */
+export type FollowItem = { key: string; text: string; reply?: { say: string; link: AnswerLink }; recommended?: boolean };
 /** confirm: one proposal as a question and a "Yes" chip; actions: 2–3 rows; explore: 2 related questions as cards. */
 export type PageFollow = { form: "confirm" | "actions" | "explore"; lead: string; items: FollowItem[] };
 
@@ -57,7 +58,13 @@ type Question = { key: string; text: string };
 const ask = (key: string, text: string): FollowItem => ({ key, text });
 const go = (key: string, text: string, say: string, link: AnswerLink): FollowItem => ({ key, text, reply: { say, link } });
 const confirm = (lead: string, item: FollowItem): PageFollow => ({ form: "confirm", lead, items: [{ ...item, text: "Yes" }] });
-const actions = (lead: string, ...items: FollowItem[]): PageFollow => ({ form: "actions", lead, items });
+// Actions come most useful first (the biggest problem, the best campaign), so the first is the agent's pick when there is a
+// choice. Questions to explore carry no pick.
+const actions = (lead: string, ...items: FollowItem[]): PageFollow => ({
+  form: "actions",
+  lead,
+  items: items.map((x, i) => (i === 0 && items.length > 1 ? { ...x, recommended: true } : x)),
+});
 const explore = (lead: string, ...items: FollowItem[]): PageFollow => ({ form: "explore", lead, items });
 
 /** New batch with a template picked (the wizard starts at Recipients, batch-wizard.tsx `?template=`). */
@@ -458,7 +465,7 @@ function report(page: PageRef, key: string): Answer {
       )
     );
   if (key === "summary") {
-    const so = x.status === "sending" ? ` It is still sending: ${b(x.sent)} of ${b(x.recipients)} out so far.` : "";
+    const so = x.status === "sending" ? ` It is still sending: ${b(x.sent)} of ${b(x.recipients)} out.` : "";
     return {
       follow: more("To look closer at this send:", "meet", "bounces"),
       say: `${b(batchTitle(x))} went to ${b(x.sent)} people and ${b(m.delivered)} got it. ${b(pct(m.opens, m.delivered)!)} opened, ${b(pct(m.clicks, m.delivered)!)} clicked and ${b(many(m.replies, "person", "people"))} replied.${so}`,
@@ -784,6 +791,14 @@ export function startPage(page: PageRef, key: string): RunState {
   const q = QUESTIONS[page.key].find((x) => x.key === key) ?? QUESTIONS[page.key][0];
   const st: RunState = { ...freshRun(), mode: "run", startedAt: Date.now(), page: { page, title: q.text, asked: [] } };
   return answerInto(push(st, { t: "user", text: q.text }), page, q.key);
+}
+
+/** A page question picked inside a chat (the rows under "I can't answer that here yet"): asked and answered in the
+ *  same chat, which keeps what was said before and becomes this page's session. `said`: typed in the user's own words. */
+export function askInto(s: RunState, page: PageRef, key: string, said?: string): RunState {
+  const q = QUESTIONS[page.key].find((x) => x.key === key) ?? QUESTIONS[page.key][0];
+  const base = s.page ? s : { ...s, page: { page, title: q.text, asked: [] } };
+  return answerInto(push(base, { t: "user", text: said ?? q.text }), page, q.key);
 }
 
 /** A follow-up clicked: its words as the user's ("Yes" for a proposal), then the answer or the action's reply. */

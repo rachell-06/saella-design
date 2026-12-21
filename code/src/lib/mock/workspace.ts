@@ -119,17 +119,20 @@ export const batches: Batch[] = [
   { id: "b4", templateId: "t7", campaignId: "c4", senderId: "s1", tags: ["architect"], status: "sent", recipients: 248, sent: 248, createdOn: "2026-10-24", sentAt: "2026-10-24T03:00:00Z" },
   { id: "b6", templateId: "t4", campaignId: "c2", senderId: "s1", tags: ["fair"], status: "sent", recipients: 312, sent: 312, createdOn: "2026-09-12", sentAt: "2026-09-12T01:30:00Z" },
   { id: "b7", templateId: "t6", campaignId: "c3", senderId: "s2", tags: ["distributor"], status: "failed", recipients: 500, sent: 0, createdOn: "2026-10-15", reason: "Sender minh@northwind-ceramics.com was not confirmed at send time" },
-  { id: "b8", templateId: "t5", campaignId: "c2", senderId: "s1", tags: ["fair"], status: "draft", recipients: 150, sent: 0, createdOn: "2026-09-18" },
+  // A draft in a running campaign, to people this template hasn't reached, so Continue can really send it.
+  { id: "b8", templateId: "t7", campaignId: "c4", senderId: "s1", tags: ["fair"], status: "draft", recipients: 150, sent: 0, createdOn: "2026-10-26" },
 ];
 
 export type AppNotification = {
   id: string;
-  kind: "batch" | "campaign" | "member" | "domain" | "share" | "credits";
+  kind: "batch" | "campaign" | "member" | "domain" | "share" | "credits" | "social";
   title: string;
   body: string;
   at: string;
   read: boolean;
   href?: string;
+  /** A fix done from the bell itself (a Facebook Page to connect again), in place of opening a page. */
+  action?: { label: string; onSelect: () => void };
 };
 
 export const notifications: AppNotification[] = [
@@ -140,7 +143,7 @@ export const notifications: AppNotification[] = [
   { id: "n6", kind: "credits", title: "A schedule is waiting for credits", body: "“New tile range lookbook” needs 1,000 credits for its next run. Buy credits and it continues by itself.", at: "2026-10-27T01:00:00Z", read: false, href: "/templates/t7#automation" },
   { id: "n1", kind: "batch", title: "Batch finished", body: "“Intro – ceramics catalog” reached 1,240 recipients.", at: "2026-10-26T02:42:00Z", read: false, href: "/batches/b1/report" },
   { id: "n2", kind: "member", title: "Bao Nguyen wants to join", body: "Approve or reject in Members.", at: "2026-10-25T20:10:00Z", read: false, href: "/settings/organization" },
-  { id: "n3", kind: "domain", title: "northwind-tiles.vn is not verified yet", body: "DKIM and DMARC records are missing.", at: "2026-10-25T04:00:00Z", read: true, href: "/settings/domain" },
+  { id: "n3", kind: "domain", title: "northwind-ceramics.com is verified", body: "You can send from your own address.", at: "2026-03-03T04:00:00Z", read: true, href: "/settings/domain" },
   { id: "n4", kind: "share", title: "Minh shared a template with you", body: "“Lookbook – poster version” in Architects and designers.", at: "2026-10-22T01:00:00Z", read: true, href: "/templates/t8" },
   { id: "n5", kind: "campaign", title: "Trade fair Bangkok 2026 ended", body: "Its schedules completed and active templates were set to inactive.", at: "2026-09-30T17:05:00Z", read: true, href: "/campaigns" },
 ];

@@ -1,7 +1,7 @@
 import { type Contact, tagsOf, withAnyTag } from "@/lib/mock/contacts";
 import { KNOWN_TAGS, MERGE_TAGS, detailsFor, splitTags } from "@/lib/mock/templates";
 import type { Sender } from "@/lib/mock/workspace";
-import { type AudienceSummary, SUBJECTS, summarizeAudience } from "@/lib/mock/batches";
+import { type AudienceSummary, summarizeAudience } from "@/lib/mock/batches";
 
 // Who a new batch really goes to, person by person (2026-10-29, Competitor.md R1–R3).
 // R1 "Send to" / "Don't send to": contact tags picked and left out (2026-11-10: tags, no named lists; HubSpot
@@ -17,6 +17,8 @@ export type Recipient = {
   tags: string[];
   firstName: string;
   lastName: string;
+  /** As written, when the order isn't first then last (company representatives). */
+  fullName?: string;
   email: string;
   company: string;
   /** A Saella company (registry), not a Self-upload contact: shown by its company name. */
@@ -74,11 +76,8 @@ export function tagsIn(book: Contact[], tags: string[]) {
 // R2: per-recipient check against the merge tags the template uses
 // ---------------------------------------------------------------------------------------------------------------
 
-/** The subject the batch sends: the batch mock's subject line, else the template's. */
-export function subjectFor(templateId: string | undefined) {
-  if (!templateId) return "";
-  return SUBJECTS[templateId] ?? detailsFor(templateId).subject;
-}
+/** The subject the batch sends: the template's, as last saved. */
+export const subjectFor = (templateId: string | undefined) => (templateId ? detailsFor(templateId).subject : "");
 
 /** Every text in the template that can hold a merge tag: subject, preheader and the blocks. */
 function textsOf(templateId: string, subject: string) {
@@ -98,7 +97,7 @@ function textsOf(templateId: string, subject: string) {
 /** Recipient fields behind each merge tag. Sender tags come from the sender, never empty. */
 const FIELD: Record<string, (r: Recipient) => string> = {
   recipient_first_name: (r) => r.firstName,
-  recipient_name: (r) => `${r.firstName} ${r.lastName}`.trim(),
+  recipient_name: (r) => displayName(r),
   company_name: (r) => r.company,
   recipient_email: (r) => r.email,
 };
@@ -160,6 +159,6 @@ export function gapsOf(r: Recipient, issues: DataIssue[]) {
   return issues.filter((i): i is Extract<DataIssue, { kind: "missing" }> => i.kind === "missing" && i.people.some((p) => p.id === r.id));
 }
 
-export const displayName = (r: Recipient) => `${r.firstName} ${r.lastName}`.trim();
+export const displayName = (r: Recipient) => r.fullName ?? `${r.firstName} ${r.lastName}`.trim();
 /** How a recipient is named in pickers and lists: the company for Saella companies, else the person. */
 export const recipientLabel = (r: Recipient) => (r.isCompany ? r.company : displayName(r) || r.email);

@@ -1,7 +1,7 @@
 "use client";
 
 import { SCROLL_CARD_TABLE_BOX, SCROLL_DIALOG_LIST } from "@/lib/scroll";
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -12,12 +12,14 @@ import {
   FolderIcon,
   FileSpreadsheetIcon,
   LockIcon,
+  Maximize2Icon,
   MailXIcon,
   PencilIcon,
   RotateCwIcon,
   SearchIcon,
   SendIcon,
   TriangleAlertIcon,
+  UserRoundIcon,
 } from "lucide-react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
@@ -28,7 +30,21 @@ import {
   formatDate,
   formatDateTime,
 } from "@/lib/mock/campaigns";
-import { type RecipientEvent, type RecipientRow, type ReportBatch, allBatches, batchTitle, recipientRows } from "@/lib/mock/batches";
+import {
+  CURRENT_USER_ID,
+  type RecipientEvent,
+  type RecipientRow,
+  type ReportBatch,
+  addCreatedBatch,
+  allBatches,
+  batchTitle,
+  createdBatches,
+  initialCreatedBatches,
+  recipientRows,
+  subscribeBatches,
+} from "@/lib/mock/batches";
+import { NOW } from "@/lib/mock/constants";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { senders } from "@/lib/mock/workspace";
 import { WORKSPACE_TZ_LABEL } from "@/lib/time";
 import { useCampaignStore } from "@/lib/mock/created-campaigns";
@@ -56,15 +72,18 @@ import { LockedTip } from "@/components/saella/locked-tip";
 import { AutomationPanel } from "@/components/features/automation-panel";
 import { EmailBody } from "@/components/features/email-body";
 import {
+  DEFAULT_SENDER_ID,
   SAMPLE_VALUES,
   type Viewer,
   accessFor,
   canEdit,
   currentCampaigns,
   detailsFor,
+  emailSnapshot,
   findTemplate,
   ownerName,
   resolveTags,
+  senderById,
   templateLinks,
   viewerFor,
 } from "@/lib/mock/templates";
@@ -102,11 +121,12 @@ function dedupe(labels: string[]) {
   });
 }
 
+const whenOf = (b: ReportBatch) => b.sentAt ?? b.scheduledFor ?? b.createdAt ?? b.createdOn;
+const oldestFirst = (a: ReportBatch, b: ReportBatch) => whenOf(a).localeCompare(whenOf(b)) || a.id.localeCompare(b.id);
+
 /** Batch id → its label on this page (Send history, All recipients, its Batch filter), oldest first. */
 function batchLabels(batches: ReportBatch[]) {
-  const ordered = [...batches].sort((a, b) =>
-    (a.sentAt ?? a.scheduledFor ?? a.createdOn).localeCompare(b.sentAt ?? b.scheduledFor ?? b.createdOn) || a.id.localeCompare(b.id)
-  );
+  const ordered = [...batches].sort(oldestFirst);
   const labels = dedupe(ordered.map(batchTitle));
   return new Map(ordered.map((b, i) => [b.id, labels[i]]));
 }
@@ -142,12 +162,14 @@ export function TemplateDetailScreen({ id }: { id: string }) {
         ? "Verify a sending domain and confirm a sender first"
         : undefined;
 
+  // Batches made this session too (a Resend adds one while this page is open).
+  const created = useSyncExternalStore(subscribeBatches, createdBatches, initialCreatedBatches);
   const myBatches = useMemo(
     () =>
-      allBatches()
+      allBatches(created)
         .filter((b) => b.templateId === id)
-        .sort((a, b) => (b.sentAt ?? b.scheduledFor ?? b.createdOn).localeCompare(a.sentAt ?? a.scheduledFor ?? a.createdOn)),
-    [id]
+        .sort((a, b) => oldestFirst(b, a)),
+    [id, created]
   );
 
   if (previewState === "loading") return <DetailSkeleton />;
@@ -161,7 +183,7 @@ export function TemplateDetailScreen({ id }: { id: string }) {
   const ended = campaignStatus(campaign) === "ended";
   const sentBatches = myBatches.filter((b) => b.sent > 0 && b.metrics);
   const hasSends = sentBatches.length > 0;
-  // "Not sent yet" is said once, in Send history: until the first send, Performance and Link performance are hidden.
+  // Same cards in the same places before the first send too (designer 2026-12-16): rates show "–", the others one line.
   const everSent = hasSends || template.recipients > 0;
   const error = previewState === "error";
 
@@ -192,27 +214,42 @@ export function TemplateDetailScreen({ id }: { id: string }) {
           </>
         }
       >
-        {/* Live app: name + status tag only. Saella adds the campaign link; the owner only when it isn't yours. */}
-        <dl className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
+        {/* Live app: name + status tag only. Saella adds the campaign and, when it isn't yours, the owner with your
+            access (as the list's Owner cell). One meta row under the title: every item the same size, colour and
+            icon + text, split by dots, so none outweighs another; the campaign is a link (ink + hover background). */}
+        <dl className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
           <dt className="sr-only">Status</dt>
           <dd>
             <StatusBadge status={template.status === "active" ? "template-active" : "template-inactive"} />
           </dd>
           <dt className="sr-only">Campaign</dt>
-          <dd className="flex items-center gap-1.5">
-            <span aria-hidden className="mr-1">
-              ·
-            </span>
-            <FolderIcon aria-hidden className="size-3.5" />
-            <Link href={`/campaigns?c=${campaign.id}`} className="font-medium text-foreground underline-offset-4 hover:underline">
+          <dd className="flex items-center gap-2">
+            <span aria-hidden>·</span>
+            <Link
+              href={`/campaigns?c=${campaign.id}`}
+              className="-mx-1 flex items-center gap-1.5 rounded-sm px-1 hover:bg-muted hover:text-foreground"
+            >
+              <FolderIcon aria-hidden className="size-3.5" />
               {campaign.name}
+              {ended && " (ended)"}
             </Link>
-            {ended && " (ended)"}
           </dd>
           {template.owner !== CURRENT_USER && (
             <>
               <dt className="sr-only">Owner</dt>
-              <dd>{access === "shared" ? `Shared by ${ownerName(template.owner)}` : `Owner ${ownerName(template.owner)}`}</dd>
+              <dd className="flex items-center gap-2">
+                <span aria-hidden>·</span>
+                <span className="flex items-center gap-1.5">
+                  <UserRoundIcon aria-hidden className="size-3.5" />
+                  {ownerName(template.owner)}
+                </span>
+                {access !== "admin" && access !== "owner" && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span>{access === "shared" ? "Can edit" : "View only"}</span>
+                  </>
+                )}
+              </dd>
             </>
           )}
         </dl>
@@ -260,7 +297,7 @@ export function TemplateDetailScreen({ id }: { id: string }) {
         </Alert>
       )}
 
-      <div className={cn("grid items-stretch gap-4 md:gap-6", (error || everSent) && "lg:grid-cols-[minmax(0,1fr)_20rem]")}>
+      <div className="grid items-stretch gap-4 md:gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         {error ? (
           <Alert variant="destructive" className="self-start">
             <CircleAlertIcon />
@@ -276,19 +313,25 @@ export function TemplateDetailScreen({ id }: { id: string }) {
             </AlertAction>
           </Alert>
         ) : (
-          everSent && <PerformanceCard template={template} batches={sentBatches} fallbackReplies={details.replies} />
+          <PerformanceCard template={template} batches={sentBatches} fallbackReplies={details.replies} />
         )}
-        <ContentCard id={id} />
+        <ContentCard
+          id={id}
+          name={template.name}
+          mayEdit={mayEdit}
+          owner={template.owner}
+          onCopy={() => copyTo(template, campaign)}
+        />
       </div>
 
-      {!error && hasSends && <TrendCard batches={sentBatches} />}
+      {!error && <TrendCard batches={sentBatches} />}
 
-      {!error && everSent && <LinksCard links={templateLinks(id)} />}
+      {!error && <LinksCard links={everSent ? templateLinks(id) : []} sent={everSent} />}
       {/* Full width, right above Send history: the batches a schedule sends land there. */}
       <AutomationCard templateId={id} viewer={viewer} />
 
       {!error && <BatchesCard template={template} batches={myBatches} viewer={viewer} sendingBlocked={sendingBlocked} />}
-      {!error && hasSends && <RecipientsCard template={template} batches={myBatches} viewer={viewer} sendingBlocked={sendingBlocked} />}
+      {!error && <RecipientsCard template={template} batches={myBatches} viewer={viewer} sendingBlocked={sendingBlocked} />}
 
     </>
   );
@@ -325,14 +368,18 @@ function PerformanceCard({ template, batches, fallbackReplies }: { template: Tem
           <h2>Performance</h2>
         </CardTitle>
         <CardDescription className="tabular-nums">
-          {`${n(batches.length || 1)} ${batches.length === 1 || !batches.length ? "batch" : "batches"} · ${n(t.recipients)} sent`}
+          {t.recipients > 0
+            ? `${n(batches.length || 1)} ${batches.length > 1 ? "batches" : "batch"} · ${n(t.recipients)} sent`
+            : "Results show here after the first batch."}
           {template.lastSent && ` · last sent ${formatDate(template.lastSent)}`}
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      {/* The strip fills the card, which is as tall as Content beside it: no gap under it while the notes are missing. */}
+      <CardContent className="@container flex flex-1 flex-col">
         {/* One grid, so the columns line up across both rows. No Click-to-open: it is Click ÷ Open, both shown.
-            Engagement on the first row, the rates with a threshold (and Unsubscribe) on the second. */}
-        <KpiStrip className="grid-flow-row grid-cols-3 [&>*:nth-child(3n)]:border-e-0 [&>*:nth-child(n+4)]:border-t">
+            Engagement on the first row, the rates with a threshold (and Unsubscribe) on the second. Narrow (the agent
+            docked beside the page): 2 columns × 3 rows, so labels and deltas don't cut off (QA 2026-12-15). */}
+        <KpiStrip className="flex-1 grid-flow-row grid-cols-2 [&>*:nth-child(2n)]:border-e-0 [&>*:nth-child(n+4)]:border-t @max-[30rem]:[&>*:nth-child(3)]:border-t @min-[30rem]:grid-cols-3 @min-[30rem]:[&>*:nth-child(2n):not(:nth-child(3n))]:border-e @min-[30rem]:[&>*:nth-child(3n)]:border-e-0">
           <KpiStripItem label="Open rate" {...rateKpi("open", t.opens, t.delivered)} />
           <KpiStripItem label="Click rate" {...rateKpi("click", t.clicks, t.delivered)} />
           <KpiStripItem label="Reply rate" {...rateKpi("reply", replies, t.delivered)} delta={replyDelta} />
@@ -345,27 +392,118 @@ function PerformanceCard({ template, batches, fallbackReplies }: { template: Tem
   );
 }
 
-// Live app: a preview of the template beside the performance card. Edit is in the page header only (one Edit per
-// page).
-function ContentCard({ id }: { id: string }) {
+// Live app: a preview of the template beside the performance card. The preview is clipped, so the expand button (or a
+// click on it) opens the whole email in a dialog. The dialog only shows: changing it happens in the editor, so its
+// one action leads there (designer 2026-12-15: one place to edit, with its content check and unsaved-changes guard).
+// A viewer without the right sees Edit locked with why, and Make a copy (PRD AC-EC-TO-03).
+function ContentCard({
+  id,
+  name,
+  mayEdit,
+  owner,
+  onCopy,
+}: {
+  id: string;
+  name: string;
+  mayEdit: boolean;
+  owner: string;
+  onCopy: () => void;
+}) {
   const details = detailsFor(id);
+  const [open, setOpen] = useState(false);
+  const sender = senderById(details.senderId ?? DEFAULT_SENDER_ID);
+  const values = { ...SAMPLE_VALUES, ...(sender ? { sender_name: sender.name, sender_email: sender.email } : {}) };
+  const subject = resolveTags(details.subject, values) || "No subject";
   return (
     <Card size="sm">
       <CardHeader>
         <CardTitle>
           <h2>Content</h2>
         </CardTitle>
+        {/* Quiet on purpose: the page header already has Edit, Send batch and ⋯ (designer 2026-12-15: too many buttons
+            in one corner). An icon button with its name in a tooltip; the preview itself opens the email too. */}
+        <CardAction>
+          <Hint label="View full email">
+            <Button size="icon-sm" variant="ghost" aria-label="View full email" onClick={() => setOpen(true)}>
+              <Maximize2Icon />
+            </Button>
+          </Hint>
+        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-col gap-0.5 text-sm">
-          <span className="font-medium">{resolveTags(details.subject, SAMPLE_VALUES) || "No subject"}</span>
-          {details.preheader && <span className="truncate text-muted-foreground">{resolveTags(details.preheader, SAMPLE_VALUES)}</span>}
+          <span className="font-medium">{subject}</span>
+          {details.preheader && <span className="truncate text-muted-foreground">{resolveTags(details.preheader, values)}</span>}
         </div>
-        {/* A clipped, inert preview of the body (no fade: no gradients in the UI). */}
-        <div aria-hidden className="email-canvas pointer-events-none relative max-h-44 overflow-hidden rounded-lg border p-4 select-none">
-          <EmailBody blocks={details.blocks} html={details.html} kind={details.kind} mode="preview" values={SAMPLE_VALUES} footer={false} />
+        {/* A clipped preview of the body (no fade: no gradients in the UI). A click opens the whole email; keyboard
+            users have the icon button above, so the preview itself stays out of the tab order. */}
+        <div
+          aria-hidden
+          onClick={() => setOpen(true)}
+          className="email-canvas relative max-h-44 cursor-pointer overflow-hidden rounded-lg border p-4 transition-shadow select-none hover:ring-2 hover:ring-ring/30"
+        >
+          <div className="pointer-events-none">
+            <EmailBody blocks={details.blocks} html={details.html} kind={details.kind} mode="preview" values={values} footer={false} />
+          </div>
         </div>
       </CardContent>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{name}</DialogTitle>
+            <DialogDescription>
+              As {SAMPLE_VALUES.recipient_name} at {SAMPLE_VALUES.company_name} sees it
+            </DialogDescription>
+          </DialogHeader>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+            <dt className="text-muted-foreground">From</dt>
+            <dd className="truncate">{sender ? `${sender.name} <${sender.email}>` : "–"}</dd>
+            <dt className="text-muted-foreground">Subject</dt>
+            <dd className="font-medium">{subject}</dd>
+            {details.preheader && (
+              <>
+                <dt className="text-muted-foreground">Preheader</dt>
+                <dd>{resolveTags(details.preheader, values)}</dd>
+              </>
+            )}
+          </dl>
+          <div className="email-canvas max-h-112 overflow-y-auto rounded-lg border p-6">
+            <EmailBody blocks={details.blocks} html={details.html} kind={details.kind} mode="preview" values={values} />
+          </div>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline">Close</Button>
+            </DialogClose>
+            {!mayEdit && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setOpen(false);
+                  onCopy();
+                }}
+              >
+                <CopyIcon data-icon="inline-start" />
+                Make a copy
+              </Button>
+            )}
+            {mayEdit ? (
+              <Button asChild>
+                <Link href={`/templates/${id}/edit`}>
+                  <PencilIcon data-icon="inline-start" />
+                  Edit email
+                </Link>
+              </Button>
+            ) : (
+              <LockedTip reason={`Only ${ownerName(owner)} can edit. Copy it to change it.`}>
+                <Button disabled>
+                  <PencilIcon data-icon="inline-start" />
+                  Edit email
+                </Button>
+              </LockedTip>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
@@ -542,31 +680,27 @@ function BatchesCard({
               {batches.map((b) => {
                 const when = b.sentAt ?? b.scheduledFor;
                 const m = b.metrics;
-                const hasReport = b.status === "sent" || b.status === "sending" || b.status === "paused";
                 const sender = senders.find((s) => s.id === b.senderId);
                 const date = when ? formatDateTime(when) : `Created ${formatDate(b.createdOn)}`;
                 const count = b.status === "sending" ? `${n(b.sent)}/${n(b.recipients)} sent` : `${n(b.recipients)} recipients`;
                 const sub = count;
                 const title = labels.get(b.id) ?? batchTitle(b);
-                // A row with a report opens it on a click anywhere (PATTERNS 9.1); the name stays the keyboard link.
+                // Every row opens its batch on a click anywhere (PATTERNS 9.1): a draft to continue it, a failed one to
+                // see why. The name stays the keyboard link.
                 return (
                   <TableRow
                     key={b.id}
-                    className={cn(hasReport && "cursor-pointer")}
-                    onClick={hasReport ? rowOpen(`/batches/${b.id}/report`) : undefined}
+                    className="cursor-pointer"
+                    onClick={rowOpen(`/batches/${b.id}/report`)}
                   >
                     <TableCell className={divider}>
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        {hasReport ? (
-                          <Link
-                            href={`/batches/${b.id}/report`}
-                            className="truncate rounded-sm font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                          >
-                            {title}
-                          </Link>
-                        ) : (
-                          <span className="truncate font-medium tabular-nums">{title}</span>
-                        )}
+                        <Link
+                          href={`/batches/${b.id}/report`}
+                          className="truncate rounded-sm font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        >
+                          {title}
+                        </Link>
                         <Hint label={sender ? `From ${sender.email}` : undefined}>
                           <span className="truncate text-sm text-muted-foreground tabular-nums">{sub}</span>
                         </Hint>
@@ -599,7 +733,7 @@ function BatchesCard({
                         </span>
                       </Hint>
                     </TableCell>
-                    {hasReport && m && b.sent > 0 ? (
+                    {m && b.sent > 0 ? (
                       <>
                         <RateCell kind="delivery" part={m.delivered} whole={b.sent} className={divider} />
                         <RateCell kind="open" part={m.opens} whole={m.delivered} className={divider} />
@@ -701,8 +835,10 @@ function RecipientsCard({
     const seen = new Map<string, Row>();
     for (const r of rows) if (r.bounced && !seen.has(r.email)) seen.set(r.email, r);
     const all = [...seen.values()];
-    return { eligible: all.filter((r) => !isDead(r)), dead: all.filter(isDead).length };
-  }, [rows]);
+    // Already in a Resend: not offered again.
+    const resent = new Set(batches.flatMap((b) => b.resentTo?.map((r) => r.email) ?? []));
+    return { eligible: all.filter((r) => !isDead(r) && !resent.has(r.email)), dead: all.filter(isDead).length };
+  }, [rows, batches]);
 
   const q = query.trim().toLowerCase();
   const test = FILTERS.find((f) => f.value === filter)!.test;
@@ -909,7 +1045,7 @@ function RecipientsCard({
                         <TableCell className={divider}>
                           <Link
                             href={`/batches/${r.batchId}/report`}
-                            className="block truncate rounded-sm tabular-nums underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            className="-mx-0.5 block truncate rounded-sm px-0.5 font-medium tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                           >
                             {r.batchName}
                           </Link>
@@ -940,16 +1076,20 @@ function RecipientsCard({
         </CardContent>
       )}
 
-      {resending && <ResendDialog rows={eligible} dead={dead} onOpenChange={setResending} />}
+      {resending && <ResendDialog template={template} batches={batches} rows={eligible} dead={dead} onOpenChange={setResending} />}
     </Card>
   );
 }
 
 function ResendDialog({
+  template,
+  batches,
   rows,
   dead,
   onOpenChange,
 }: {
+  template: Template;
+  batches: ReportBatch[];
   /** Bounced addresses that still exist, one per mailbox. */
   rows: Row[];
   /** Bounced addresses that don't exist: left out, only counted. */
@@ -964,9 +1104,54 @@ function ResendDialog({
       else next.delete(id);
       return next;
     });
+  // The Resend button leaves with the last person to resend to.
+  const focus = useFocusReturn(() => document.querySelector<HTMLElement>("#recipients input[type=search]"));
+  const done = useRef(false);
+
+  function resend() {
+    if (done.current) return;
+    done.current = true;
+    const people = rows.filter((r) => picked.has(r.id));
+    const from = batches.filter((b) => people.some((r) => r.batchId === b.id));
+    addCreatedBatch({
+      id: `n${Date.now().toString(36)}`,
+      name: "Resend",
+      templateId: template.id,
+      campaignId: from[0].campaignId,
+      senderId: from[0].senderId,
+      tags: [...new Set(from.flatMap((b) => b.tags))],
+      status: "sending",
+      recipients: people.length,
+      sent: 0,
+      createdOn: NOW.slice(0, 10),
+      sentAt: NOW,
+      operatorId: CURRENT_USER_ID,
+      email: emailSnapshot(template.id),
+      resentTo: people.map(({ name, company, email, domain }) => ({ name, company, email, domain })),
+      metrics: {
+        delivered: 0,
+        opens: 0,
+        clicks: 0,
+        bounces: 0,
+        unsubs: 0,
+        replies: 0,
+        complaints: 0,
+        botOpens: 0,
+        botClicks: 0,
+        totalOpens: 0,
+        totalClicks: 0,
+        forwarded: 0,
+      },
+    });
+    toast.success(`Resend queued for ${n(people.length)} ${people.length === 1 ? "person" : "people"}`, {
+      description: "Unsubscribed or blocked addresses are skipped.",
+    });
+    onOpenChange(false);
+  }
+
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" {...focus}>
         <DialogHeader>
           <DialogTitle>Resend to people it didn&apos;t reach</DialogTitle>
           <DialogDescription className="tabular-nums">
@@ -988,15 +1173,7 @@ function ResendDialog({
           <DialogClose asChild>
             <Button variant="outline">Cancel</Button>
           </DialogClose>
-          <Button
-            disabled={picked.size === 0}
-            onClick={() => {
-              toast.success(`Resend queued for ${n(picked.size)} ${picked.size === 1 ? "person" : "people"}`, {
-                description: "Unsubscribed or blocked addresses are skipped.",
-              });
-              onOpenChange(false);
-            }}
-          >
+          <Button disabled={picked.size === 0} onClick={resend}>
             Resend {n(picked.size)}
           </Button>
         </DialogFooter>
@@ -1018,7 +1195,7 @@ function AutomationCard({ templateId, viewer }: { templateId: string; viewer: Vi
   );
 }
 
-function LinksCard({ links }: { links: { url: string; clicks: number }[] }) {
+function LinksCard({ links, sent }: { links: { url: string; clicks: number }[]; sent: boolean }) {
   // Live app "Link performance": a table of every link with its clicks. Share = this link's part of all clicks.
   const total = links.reduce((x, l) => x + l.clicks, 0);
   return (
@@ -1029,7 +1206,7 @@ function LinksCard({ links }: { links: { url: string; clicks: number }[] }) {
         </CardTitle>
       </CardHeader>
       {links.length === 0 ? (
-        <CardContent className="text-sm text-muted-foreground">No link was clicked yet.</CardContent>
+        <CardContent className="text-sm text-muted-foreground">{sent ? "No link was clicked yet." : "Clicked links show here after the first batch."}</CardContent>
       ) : (
         <CardContent>
         <div className={tableFrame}>
@@ -1052,7 +1229,7 @@ function LinksCard({ links }: { links: { url: string; clicks: number }[] }) {
                 return (
                   <TableRow key={l.url}>
                     <TableCell className={divider}>
-                      <a href={l.url} target="_blank" rel="noopener noreferrer" className="block truncate underline-offset-4 hover:underline" title={short}>
+                      <a href={l.url} target="_blank" rel="noopener noreferrer" className="-mx-0.5 block truncate rounded-sm px-0.5 font-medium hover:bg-muted" title={short}>
                         {short}
                       </a>
                     </TableCell>
@@ -1097,12 +1274,12 @@ function DetailSkeleton() {
         <Skeleton className="h-8 w-72" />
         <Skeleton className="h-4 w-96" />
       </div>
-      <Skeleton className="h-24 w-full" />
-      <Skeleton className="h-48 w-full" />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Skeleton className="h-64" />
-        <Skeleton className="h-64" />
+      <div className="grid gap-4 md:gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <Skeleton className="h-72" />
+        <Skeleton className="h-72" />
       </div>
+      <Skeleton className="h-40 w-full" />
+      <Skeleton className="h-48 w-full" />
     </div>
   );
 }

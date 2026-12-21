@@ -4,7 +4,7 @@ import { type Contact, isInBook } from "@/lib/mock/contacts";
 // dialog so the rules read in one place:
 // - files over 5 MB are refused before parsing (BR-RULE-CON-06, EC-CON-04);
 // - only the first 1,000 rows are read, with a note (repo behaviour; AC-CON-I-03 says refuse, see report);
-// - headers match case-insensitively; unknown columns are ignored (EC-CON-03); Email is the only required field;
+// - headers match case-insensitively, in English or Vietnamese; unknown columns are ignored (EC-CON-03); Email is the only required field;
 // - blank rows are skipped, bad emails are reported, repeats of email + company inside the file collapse (EC-CON-05);
 // - rows already in the contact book update in place instead of duplicating (AC-CON-I-04), or are skipped if the user
 //   picks "Skip" (R9 2026-10-29, HubSpot H5 / Apollo A7: duplicate rule chosen before importing);
@@ -36,10 +36,45 @@ const ALIASES: Record<Exclude<FieldKey, "skip">, string[]> = {
   phone: ["phone", "phone number", "mobile", "tel"],
 };
 
-export function guessField(header: string): FieldKey {
+// Vietnamese headers (designer 2026-12-16: the users are Vietnamese sellers), without accents: files come with or
+// without them.
+const ALIASES_VI: Record<Exclude<FieldKey, "skip">, string[]> = {
+  email: ["dia chi email", "thu dien tu"],
+  firstName: ["ten goi"],
+  lastName: ["ho", "ho dem", "ho lot", "ho va ten dem", "ho va ten lot", "ho va chu lot"],
+  fullName: ["ho ten", "ho va ten", "ten", "ten day du", "ten khach hang", "ten lien he", "nguoi lien he", "ten nguoi lien he"],
+  company: ["cong ty", "ten cong ty", "doanh nghiep", "ten doanh nghiep", "to chuc", "ten to chuc", "don vi", "ten don vi"],
+  position: ["chuc vu", "chuc danh", "vi tri"],
+  phone: ["dien thoai", "so dien thoai", "sdt", "so dt", "dt", "di dong", "so di dong"],
+};
+
+/** "Số điện thoại", "so_dien_thoai", "SỐ ĐIỆN THOẠI:" → "so dien thoai". */
+const plain = (header: string) =>
+  header
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/đ/g, "d")
+    .replace(/[_*:.]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** `headers`: the whole header row ("Tên" is the first name beside a "Họ" column, the full name without one). */
+export function guessField(...[header, , headers = []]: [header: string, index?: number, headers?: string[]]): FieldKey {
   const h = header.trim().toLowerCase();
   for (const [key, names] of Object.entries(ALIASES)) if (names.includes(h)) return key as FieldKey;
+  const vi = plain(header);
+  if (vi === "ten" && headers.some((x) => ALIASES_VI.lastName.includes(plain(x)))) return "firstName";
+  for (const [key, names] of Object.entries(ALIASES_VI)) if (names.includes(vi)) return key as FieldKey;
   return "skip";
+}
+
+/** A full name as first + last. Under a Vietnamese header the given name comes last ("Nguyễn Văn An" → An), so
+ *  "Hi {{first_name}}" greets by the right one. */
+function splitName(full: string, header: string): [string, string] {
+  const words = full.split(/\s+/).filter(Boolean);
+  const given = ALIASES_VI.fullName.includes(plain(header)) ? words.pop() : words.shift();
+  return [given ?? "", words.join(" ")];
 }
 
 /** Small CSV reader: quoted fields, escaped quotes, commas or semicolons, CRLF. */
@@ -133,11 +168,10 @@ export function buildPreview(rows: string[][], mapping: FieldKey[], tags: string
       const idx = mapping.indexOf(k);
       return idx >= 0 ? (cells[idx] ?? "").trim() : "";
     };
-    const full = get("fullName");
-    const [fFirst, ...fRest] = full.split(/\s+/);
+    const [fFirst, fLast] = splitName(get("fullName"), rows[0][mapping.indexOf("fullName")] ?? "");
     const contact = {
-      firstName: get("firstName") || fFirst || "",
-      lastName: get("lastName") || fRest.join(" "),
+      firstName: get("firstName") || fFirst,
+      lastName: get("lastName") || fLast,
       email: get("email").toLowerCase(),
       company: get("company"),
       position: get("position") || undefined,

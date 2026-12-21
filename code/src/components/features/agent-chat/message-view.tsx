@@ -19,7 +19,6 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
 import { useCreditBalance } from "@/lib/mock/credits";
-import { creditsUsd } from "@/lib/mock/pricing";
 import { AgentSteps } from "@/components/saella/agent-steps";
 import { ApprovalCard } from "@/components/saella/approval-card";
 import { Hint } from "@/components/saella/hint";
@@ -143,10 +142,10 @@ export function RatingPrompt({ rated, onRate, onDismiss }: { rated?: Rating; onR
   );
 }
 
-/** "Costs 3 credits ($0.27)" before a paid step runs; nothing for a free one (PATTERNS 9.18). */
+/** "Costs 3 credits" before a paid step runs; nothing for a free one (PATTERNS 9.18). */
 function approvalCost(charges: Parameters<typeof creditsFor>[0]) {
   const cost = creditsFor(charges);
-  return cost ? `Costs ${creditWord(cost)} (${creditsUsd(cost)})` : undefined;
+  return cost ? `Costs ${creditWord(cost)}` : undefined;
 }
 
 /**
@@ -162,7 +161,7 @@ function TurnUsage({ usage, charge }: { usage?: string; charge?: TurnCharge }) {
       {usage && credits && " · "}
       {credits && cost > 0 ? (
         <Hint label={`${actionList(charge!.actions)}: ${charge!.actions.length > 1 ? "1 credit each" : "1 credit"}`}>
-          <span tabIndex={0} className="rounded-sm underline decoration-dotted underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <span tabIndex={0} className="-mx-0.5 rounded-sm px-0.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             {credits}
           </span>
         </Hint>

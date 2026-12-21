@@ -76,14 +76,24 @@ export function companyAudience(picked: Company[]) {
   return { companies: reachable, undeliverable: capped.length - reachable.length, truncated: picked.length - capped.length };
 }
 
-/** One company as a recipient for the per-recipient check and the preview; the representative stands in for the
- *  greeting name. */
+// Names written family name first: "Nguyen Van An" is greeted "An", "Tan Wei Ming" "Wei Ming".
+const VN_FAMILY = new Set(["Nguyen", "Tran", "Le", "Pham", "Hoang", "Vu", "Dang", "Bui", "Do", "Ngo", "Phan", "Vo"]);
+const ZH_FAMILY = new Set(["Tan", "Lim", "Ong", "Lee", "Ng", "Chua", "Wong", "Goh", "Chen"]);
+function splitName(full: string) {
+  const words = full.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return { firstName: words[0] ?? "", lastName: "" };
+  const given = VN_FAMILY.has(words[0]) ? words.slice(-1) : ZH_FAMILY.has(words[0]) ? words.slice(1) : words.slice(0, 1);
+  return { firstName: given.join(" "), lastName: words.filter((w) => !given.includes(w)).join(" ") };
+}
+
+/** One company as a recipient for the per-recipient check and the preview: its representative is the person greeted.
+ *  No representative: the fallback. */
 export function companyRecipient(c: Company): Recipient {
   return {
     id: c.id,
     tags: [],
-    firstName: c.representative ?? "",
-    lastName: "",
+    ...splitName(c.representative ?? ""),
+    fullName: c.representative,
     email: c.email ?? "",
     company: c.name,
     isCompany: true,

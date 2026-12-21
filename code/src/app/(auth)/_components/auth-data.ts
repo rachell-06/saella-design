@@ -1,4 +1,5 @@
-import { WORKSPACE, members } from "@/lib/mock/workspace";
+import { membersStore } from "@/app/(app)/settings/_components/settings-store";
+import { WORKSPACE } from "@/lib/mock/workspace";
 
 // Mock rules for sign-in and sign-up (PRD-01 Authentication, read 2026-10-28). In the live app the database is
 // the only email authority (BR-RULE-AU-01); here a short list stands in for it. Names are fictional.
@@ -31,9 +32,6 @@ export const VERDICT_MESSAGE: Record<Exclude<EmailVerdict, { ok: true }>["reason
   format: "Enter an email address like you@example.com.",
 };
 
-// Extra accounts for the session states. u5 is disabled by the admin (BR-RULE-ORG-06).
-const DISABLED = ["thu@northwind-ceramics.com"];
-
 export type Account =
   | { kind: "active"; name: string }
   | { kind: "requested" } // join request waiting on the admin (AC-ORG-J-02)
@@ -43,10 +41,10 @@ export type Account =
 /** What the server knows about this address. Sign-in never creates an account (AC-AU-L-03). */
 export function lookupAccount(email: string): Account {
   const e = email.trim().toLowerCase();
-  if (DISABLED.includes(e)) return { kind: "disabled" };
-  const m = members.find((x) => x.email === e);
-  if (!m) return { kind: "none" };
-  return m.status === "pending" ? { kind: "requested" } : { kind: "active", name: m.name };
+  // Members as Settings › Members has them now: approved, disabled or removed there counts here.
+  const m = membersStore.get().find((x) => x.email.toLowerCase() === e);
+  if (!m || m.status === "invited") return { kind: "none" };
+  return m.status === "active" ? { kind: "active", name: m.name } : { kind: m.status };
 }
 
 /** One workspace per company domain (BR-AU-03); a claimed domain sends new sign-ups to request-to-join. A public

@@ -10,6 +10,7 @@ import { type Company, companies, maskEmail } from "@/lib/mock/companies";
 import { useCreditBalance } from "@/lib/mock/credits";
 import { type CleanFix, agentMatches, filtersSummary, findCompaniesHref, useSessionUpload } from "@/lib/mock/lead-agent";
 import { quoteUnlock, useUnlocks } from "@/lib/mock/unlocks";
+import { cn } from "@/lib/utils";
 import { INLINE_TABLE } from "./agent-tables";
 import { ActionCard, type ChoiceOption, ChoiceRows, ValuePill } from "./choice-card";
 import { Decided, ShortOfCredits, TEXT_LINK, creditsCost, plural } from "./gate-card";
@@ -51,7 +52,7 @@ export function LeadsWhoAsk({ run }: { run: AgentRun }) {
 }
 
 /** A small frameless table of companies in the agent's message (the /agent list's shape): name, country, email. */
-function CompanyRows({ rows, open }: { rows: Company[]; open: boolean }) {
+export function CompanyRows({ rows, open }: { rows: Company[]; open: boolean }) {
   return (
     <Table className={INLINE_TABLE}>
       <TableHeader>
@@ -84,9 +85,9 @@ function CompanyRows({ rows, open }: { rows: Company[]; open: boolean }) {
 }
 
 /** A text link to a real page, in the result's foot ("Open in Find companies →"). */
-export function PageLink({ href, children }: { href: string; children: React.ReactNode }) {
+export function PageLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
   return (
-    <Button variant="link" className={TEXT_LINK} asChild>
+    <Button variant="link" className={cn(TEXT_LINK, className)} asChild>
       <Link href={href}>
         {children}
         <ArrowRightIcon aria-hidden data-icon="inline-end" />

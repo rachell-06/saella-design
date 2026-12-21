@@ -1,23 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { XIcon } from "lucide-react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { GuideHint } from "@/components/saella/guide-hint";
+import { usePathname } from "next/navigation";
 import { AgentDock } from "@/app/(app)/agent/_components/agent-dock";
 import { AgentRunProvider } from "@/app/(app)/agent/_components/agent-run-provider";
 import { AgentResultModal } from "@/app/(app)/agent/_components/result-modal";
+import { BatchSendWorker } from "@/app/(app)/batches/_components/send-worker";
 import { FloatingLauncher } from "@/components/layout/floating-launcher";
+import { VideoJobs } from "@/components/features/video-jobs";
 import {
   AppSidebar,
   type AppSidebarUser,
 } from "@/components/layout/app-sidebar";
 import { HelpMenu } from "@/components/layout/help-menu";
 import { NotificationsMenu } from "@/components/layout/notifications-menu";
-import { TopbarAgentButton } from "@/components/layout/topbar-agent-button";
 import { SearchCommand } from "@/components/layout/search-command";
 import { TopbarCredits } from "@/components/layout/sidebar-credits";
-import { Hint } from "@/components/saella/hint";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   ResizablePanel,
@@ -25,13 +24,13 @@ import {
 } from "@/components/ui/resizable";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TopbarCrumbs, TopbarCrumbsProvider } from "@/components/layout/topbar-crumbs";
-import { askAgentInDock, closeAgentDock, openAgentDock, useAgentDock } from "@/lib/mock/agent-status";
+import { askAgentInDock, openAgentDock, useAgentDock } from "@/lib/mock/agent-status";
 
 // Frame for every product screen (Studio Admin's dashboard layout, inset variant): the sidebar sits on the page
 // background and the content is a bordered, rounded panel beside it; no shadow (DESIGN.md: no drop shadows on
 // surfaces). Collapsible sidebar (icon rail), top bar, page content, and the agent.
 // One agent chat: the /agent agent, minimised into a dock on the right of every other page (AgentDock; decisions.md).
-// The top bar's "Ask the agent" toggles it, Ctrl K's "Ask the agent" opens it, and other screens open it through
+// The floating "Ask the agent" bubble opens it (and fades out while it shows), Ctrl K's "Ask the agent" opens it, and other screens open it through
 // openAgent({ prompt }) (agent-chat-provider.tsx), which fills its composer without sending. The old floating chat
 // (AgentFloat / AgentPanel) and the guided start that talked through it are no longer mounted.
 export function AppShell({
@@ -59,13 +58,6 @@ export function AppShell({
   const [expandedOn, setExpandedOn] = useState<string | null>(null);
   const dockExpanded = dockShown && expandedOn === pathname;
   const launcherRef = useRef<HTMLButtonElement>(null);
-  const router = useRouter();
-  // × on the page beside the dock (designer 2026-11-28): the page was opened from the agent, so closing it goes back to
-  // the agent, centred on /agent (the dock's Expand does the same).
-  const backToAgent = () => {
-    closeAgentDock();
-    router.push("/agent");
-  };
 
   useEffect(() => {
     if (defaultAgentOpen) openAgentDock();
@@ -77,8 +69,8 @@ export function AppShell({
     window.addEventListener(OPEN_AGENT_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_AGENT_EVENT, onOpen);
   }, []);
-  // Closing the dock puts focus back on "Ask the agent" when it was inside the dock, so keyboard users don't land on
-  // <body>.
+  // Closing the dock puts focus back on the floating "Ask the agent" bubble (it fades back in) when focus was inside
+  // the dock, so keyboard users don't land on <body>.
   const wasShown = useRef(false);
   useEffect(() => {
     const closed = wasShown.current && !dockShown;
@@ -117,9 +109,9 @@ export function AppShell({
               {/* Centered content like Studio Admin: header contents and the page share a 1536px max width; the header bar and
                   its bottom line stay full width so the line meets the sidebar. */}
               <header className="flex h-12 shrink-0 border-b">
-                {/* Draft (decisions.md "Chưa chốt"): three columns, the search and "Ask the agent" in the true centre
-                    (Mailchimp, HubSpot), account items on the right. The side columns are equal, so the group stays
-                    centred whatever the agent button says. */}
+                {/* Draft (decisions.md "Chưa chốt"): three columns, the search in the true centre (Mailchimp, HubSpot),
+                    account items on the right. The side columns are equal, so the search stays centred. No "Ask the
+                    agent" here (designer 2026-12-10): the floating bubble and the sidebar's Agent item are the ways in. */}
                 <div
                   className={cn(
                     "mx-auto flex w-full items-center gap-2 px-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-6",
@@ -134,24 +126,6 @@ export function AppShell({
                     onAskAgent={askAgent}
                     triggerClassName="max-w-md lg:w-[clamp(18rem,calc(40vw-6.25rem),32.5rem)] lg:max-w-none"
                   />
-                  {/* "Ask the agent" right after the search (designer 2026-11-30): the two ways to start something sit
-                      together. It opens and closes the dock (pressed while it shows) and carries the agent's status:
-                      working, or a count of tasks waiting for the user (topbar-agent-button.tsx). Hidden on /agent,
-                      which is the agent. */}
-                  {!onAgentPage && (
-                    <TopbarAgentButton
-                      ref={launcherRef}
-                      dockShown={dockShown}
-                      onOpenDock={() => {
-                        setExpandedOn(null);
-                        openAgentDock();
-                      }}
-                      onCloseDock={() => {
-                        setExpandedOn(null);
-                        closeAgentDock();
-                      }}
-                    />
-                  )}
                   </div>
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     {/* Right side: credits, help, notifications. */}
@@ -168,7 +142,9 @@ export function AppShell({
               <div className="flex min-h-0 flex-1">
               {/* Hidden, not unmounted, while the dock is expanded over it: the page keeps its scroll and state. */}
               <div className={cn("relative flex min-h-0 min-w-0 flex-1", dockExpanded && "hidden")}>
-              <div id="page-content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none">
+              {/* relative: sr-only text (absolute) in a scrolled list stays inside this box; without it, it stretches the app
+                  frame and the page gets a second scrollbar. */}
+              <div id="page-content" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none">
                 {/* Full width up to 1536px (DESIGN.md). Beside the dock the page keeps room on the right for its ×. */}
                 {/* /agent is an app surface, not a document: it fills the width on wide screens (designer 2026-11-28), its task
                     list against the sidebar and the chat taking the rest; other pages keep the 1536px column. */}
@@ -179,35 +155,25 @@ export function AppShell({
                   key={pathname}
                   // /agent fades only: the intro flight measures where the character sits, so nothing moves under it.
                   data-enter={onAgentPage ? "fade" : ""}
-                  className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6 md:pt-4", !onAgentPage && "max-w-screen-2xl", dockShown && "md:pr-14")}
+                  className={cn("mx-auto flex w-full flex-col gap-4 p-4 md:gap-6 md:p-6 md:pt-4", !onAgentPage && "max-w-screen-2xl")}
                 >
                   {/* The way back (← previous page, or the parents) sits at the top of the page, above its title (designer
                       2026-11-30), not in the top bar: there it pushed the search around. */}
                   <TopbarCrumbs className="-mb-2 md:-mb-4" />
                   {children}
+                  {/* Where to click next, after Get started opened this page (`?guide=`). */}
+                  <Suspense fallback={null}>
+                    <GuideHint />
+                  </Suspense>
                 </div>
               </div>
-              {/* While the agent is docked, the page in the middle is a temporary view: × in its corner closes it and
-                  brings the agent back to the centre. Stays put while the page scrolls. */}
-              {dockShown && (
-                <Hint label="Close page · back to the agent">
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    // Clear of the page's scrollbar (right-6) and level with the page title's top (top-6, the page padding).
-                    className="absolute top-6 right-6 z-10 rounded-full bg-card text-muted-foreground hover:text-foreground"
-                    aria-label="Close page and go back to the agent"
-                    onClick={backToAgent}
-                  >
-                    <XIcon />
-                  </Button>
-                </Hint>
-              )}
               </div>
               {/* The floating "Ask the agent" bubble, bottom right (designer 2026-11-30, back again): same agent and dock
-                  as the top bar's button. Hidden while the dock shows (it sits there) and on /agent, which is the agent. */}
-              {!onAgentPage && !dockShown && (
+                  as the top bar's button. Fades out (data-open) while the dock shows; not on /agent, which is the agent. */}
+              {!onAgentPage && (
                 <FloatingLauncher
+                  ref={launcherRef}
+                  open={dockShown}
                   onOpen={() => {
                     setExpandedOn(null);
                     openAgentDock();
@@ -222,6 +188,10 @@ export function AppShell({
       </SidebarProvider>
       {/* What the agent made, opened in full over the whole app (from /agent or the dock). */}
       <AgentResultModal />
+      {/* Clips or a video finished while the seller is elsewhere (Create › Videos). */}
+      <VideoJobs />
+      {/* Batches sent by hand go out while the user works elsewhere; a toast when one is done. */}
+      <BatchSendWorker />
       </TopbarCrumbsProvider>
     </AgentRunProvider>
   );

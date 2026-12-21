@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table";
 import { type DataTableFeatures, dataTableFeatures } from "@/lib/data-table-features";
 import { cn } from "@/lib/utils";
+import { TablePager } from "./table-pager";
 
 // List table for Campaigns, Contacts, Companies (PATTERNS.md §9.1). Structure learned from Studio Admin's
 // customers table, rebuilt on Saella's Table/Checkbox/Select and tokens.
@@ -45,6 +46,8 @@ export function DataTable<TData extends RowData>({
   defaultExpanded = {},
   onRowClick,
   activeRowId,
+  countNoun = "rows",
+  rowLimit,
 }: {
   data: TData[];
   columns: DataTableColumn<TData>[];
@@ -72,6 +75,10 @@ export function DataTable<TData extends RowData>({
   onRowClick?: (row: TData) => void;
   /** Row id whose detail is open: the row stays highlighted while it is. */
   activeRowId?: string | null;
+  /** What the rows are, for the pager's count ("1–10 of 24 pages"). */
+  countNoun?: string;
+  /** Show only the first N rows after sorting, with no pager (Insights › Posts: 5, then "Show N more"). */
+  rowLimit?: number;
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
   const [rowSelection, setRowSelection] = useState({});
@@ -95,7 +102,7 @@ export function DataTable<TData extends RowData>({
     features: dataTableFeatures,
     data,
     columns: allColumns,
-    state: { sorting, rowSelection, pagination, expanded },
+    state: { sorting, rowSelection, pagination: rowLimit !== undefined ? { pageIndex: 0, pageSize: rowLimit } : pagination, expanded },
     getRowId,
     enableRowSelection: selectable,
     onSortingChange: setSorting,
@@ -222,7 +229,28 @@ export function DataTable<TData extends RowData>({
       </div>
 
       {/* Paging only when the list is longer than a page (50; no Rows per page). */}
-      {!loading && data.length > pageSizeOptions[0] && (
+      {/* With several page sizes, the shared pager (Rows per page 20 / 50 / 100), as Posts, Templates and Find
+          companies (designer 2026-12-08). */}
+      {!loading && rowLimit === undefined && data.length > pageSizeOptions[0] && pageSizeOptions.length > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        {/* "1–10 of 24 pages" left of the pager, as the Posts drafts list (PATTERNS.md §9.1). */}
+        <span className="text-muted-foreground tabular-nums" aria-live="polite">
+          {pagination.pageIndex * pagination.pageSize + 1}–{Math.min((pagination.pageIndex + 1) * pagination.pageSize, data.length)} of{" "}
+          {data.length.toLocaleString("en-US")} {countNoun}
+        </span>
+        <TablePager
+          id={`dt-${label.toLowerCase().replace(/\W+/g, "-")}`}
+          label={`${label} pages`}
+          pageIndex={pagination.pageIndex}
+          pageCount={Math.max(table.getPageCount(), 1)}
+          pageSize={pagination.pageSize}
+          sizes={pageSizeOptions}
+          onPage={(i) => table.setPageIndex(i)}
+          onSize={(s) => table.setPagination({ pageIndex: 0, pageSize: s })}
+        />
+        </div>
+      )}
+      {!loading && rowLimit === undefined && data.length > pageSizeOptions[0] && pageSizeOptions.length === 1 && (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
           <p className="text-muted-foreground tabular-nums">
             {selectable

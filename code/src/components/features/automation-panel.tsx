@@ -20,10 +20,12 @@ import {
 import { toast } from "sonner";
 import { formatDate } from "@/lib/mock/campaigns";
 import { TODAY } from "@/lib/mock/constants";
+import { filtersFromCampaign, lockedCompanies } from "@/lib/mock/company-audience";
 import { spendCredits, useCreditBalance } from "@/lib/mock/credits";
-import { creditsUsd } from "@/lib/mock/pricing";
+import { UNLOCK_COST, markUnlocked, readUnlocked } from "@/lib/mock/unlocks";
 import { useTemplateStore } from "@/lib/mock/use-template-store";
-import { campaignOffReason, liveStatus } from "@/components/features/activation";
+import { useFocusReturn } from "@/lib/use-focus-return";
+import { CAMPAIGN_ARCHIVED, campaignOffReason, liveStatus } from "@/components/features/activation";
 import {
   type Viewer,
   accessFor,
@@ -85,6 +87,11 @@ const divider = "border-r border-border/50 last:border-r-0";
 const tableFrame = "overflow-hidden rounded-lg border";
 const n = (x: number) => x.toLocaleString("en-US");
 
+/** Focus after a schedule or follow-up is deleted: the tab's add button, or the tab itself while that is locked. */
+const afterDelete = () =>
+  document.querySelector<HTMLElement>("#automation-add:not(:disabled)") ??
+  document.querySelector<HTMLElement>("[aria-label=Automation] [role=tab][aria-selected=true]");
+
 /** "Automate · <template>": the AutomationPanel in a dialog, live app TemplateAutomateModal. */
 export function AutomateDialog({
   templateId,
@@ -98,11 +105,12 @@ export function AutomateDialog({
   viewer?: Viewer;
 }) {
   const found = findTemplate(templateId);
+  const focus = useFocusReturn();
   if (!found) return null;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Only the schedules / follow-ups scroll: title, tabs + action and Done stay put. */}
-      <DialogContent className="flex flex-col overflow-hidden sm:max-w-5xl">
+      <DialogContent className="flex flex-col overflow-hidden sm:max-w-5xl" {...focus}>
         <DialogHeader>
           <DialogTitle>Automate · {found.template.name}</DialogTitle>
           <DialogDescription className="sr-only">Schedules and follow-ups of this template</DialogDescription>
@@ -210,7 +218,7 @@ export function AutomationPanel({
             Set schedule
           </Button>
         ) : (
-          <Button variant="outline" size="sm" onClick={() => openSchedule(null)}>
+          <Button id="automation-add" variant="outline" size="sm" onClick={() => openSchedule(null)}>
             <ClockIcon data-icon="inline-start" />
             Set schedule
           </Button>
@@ -219,6 +227,7 @@ export function AutomationPanel({
     ) : (
       <LockedTip reason={followUpReason}>
         <Button
+          id="automation-add"
           variant="outline"
           size="sm"
           disabled={Boolean(followUpReason)}
@@ -269,7 +278,15 @@ export function AutomationPanel({
                     next={nextRun(sc, campaignStartsOn)}
                     startsOn={campaignStartsOn}
                     gmt={gmt(sc.timezone)}
-                    held={ended ? ended : inactive ? "Waits until the template is active again" : undefined}
+                    off={
+                      ended === CAMPAIGN_ARCHIVED && sc.status === "active"
+                        ? `${ended}. Unarchive it and this schedule runs again.`
+                        : ended
+                          ? `${ended}.`
+                          : inactive && sc.status === "active"
+                            ? "The template is inactive. Mark it active and this schedule runs again."
+                            : undefined
+                    }
                     resumeReason={
                       sc.status !== "paused"
                         ? undefined
@@ -286,14 +303,15 @@ export function AutomationPanel({
                         mayEdit={mayEdit}
                         lockedReason={lockedReason}
                         onEdit={sc.status === "completed" ? undefined : () => openSchedule(sc.id)}
-                        paused={sc.status === "completed" ? undefined : sc.status === "paused"}
+                        // Nothing to pause or resume while the campaign is off.
+                        paused={sc.status === "completed" || ended ? undefined : sc.status === "paused"}
                         resumeBlocked={sc.status === "paused" && clashesWithRunning(sc)}
                         onTogglePause={() => {
                           automation.saveSchedule({ ...sc, status: sc.status === "paused" ? "active" : "paused" });
                           toast.success(sc.status === "paused" ? "Schedule resumed" : "Schedule paused");
                         }}
                         onDelete={() => setToDelete({ kind: "schedule", id: sc.id })}
-                        onRunNow={sc.status === "active" ? () => runNow(sc, balance, campaignStartsOn) : undefined}
+                        onRunNow={sc.status === "active" && !ended && !inactive ? () => runNow(sc, balance, campaignStartsOn) : undefined}
                       />
                     }
                   />
@@ -346,7 +364,7 @@ export function AutomationPanel({
                                 </Button>
                                 {/* Live app names a flow by what it starts from; it has no name of its own. */}
                                 <span className="truncate font-medium">
-                                  After {own ? "this template" : <Link href={`/templates/${f.templateId}`} className="underline-offset-4 hover:underline">{nameOf(f.templateId)}</Link>}
+                                  After {own ? "this template" : <Link href={`/templates/${f.templateId}`} className="-mx-0.5 rounded-sm px-0.5 hover:bg-muted">{nameOf(f.templateId)}</Link>}
                                 </span>
                               </span>
                             </TableCell>
@@ -367,7 +385,8 @@ export function AutomationPanel({
                             </TableCell>
                             <TableCell className={cn(divider, "tabular-nums")}>{n(f.sent)}</TableCell>
                             <TableCell className={divider}>
-                              <StatusBadge status={f.status === "paused" ? "paused" : "active"} />
+                              {/* Nothing goes out while the campaign is off: the same word as its schedules. */}
+                              <StatusBadge status={f.status === "paused" || ended ? "paused" : "active"} />
                             </TableCell>
                             <TableCell className={cn(divider, "px-1 text-right")}>
                               {own && (
@@ -379,7 +398,7 @@ export function AutomationPanel({
                                     setFlowId(f.id);
                                     setFollowUpOpen(true);
                                   }}
-                                  paused={f.status === "paused"}
+                                  paused={ended ? undefined : f.status === "paused"}
                                   onTogglePause={() => {
                                     automation.saveFlow({ ...f, status: f.status === "paused" ? "active" : "paused" });
                                     toast.success(f.status === "paused" ? "Follow-up resumed" : "Follow-up paused");
@@ -399,7 +418,7 @@ export function AutomationPanel({
                                       <CornerDownRightIcon aria-hidden className="size-4 shrink-0 text-brand" />
                                       <span className="shrink-0 text-muted-foreground tabular-nums">Trigger {i + 1}</span>
                                       {name ? (
-                                        <Link href={`/templates/${st.templateId}`} className="truncate font-medium underline-offset-4 hover:underline">
+                                        <Link href={`/templates/${st.templateId}`} className="-mx-0.5 truncate rounded-sm px-0.5 font-medium hover:bg-muted">
                                           {name}
                                         </Link>
                                       ) : (
@@ -434,12 +453,20 @@ export function AutomationPanel({
       </Tabs>
 
       <ScheduleDialog templateId={templateId} scheduleId={scheduleId} open={scheduleOpen} onOpenChange={setScheduleOpen} viewer={viewer} />
-      <FollowUpDialog templateId={templateId} flowId={flowId} open={followUpOpen} onOpenChange={setFollowUpOpen} viewer={viewer} />
+      <FollowUpDialog
+        templateId={templateId}
+        flowId={flowId}
+        open={followUpOpen}
+        onOpenChange={setFollowUpOpen}
+        viewer={viewer}
+        focusFallback={afterDelete}
+      />
 
       <DeleteAutomationDialog
         kind={toDelete?.kind ?? "schedule"}
         open={toDelete !== null}
         onOpenChange={(o) => !o && setToDelete(null)}
+        focusFallback={afterDelete}
         onConfirm={() => {
           if (toDelete?.kind === "flow") automation.deleteFlow(toDelete.id);
           else if (toDelete) automation.deleteSchedule(toDelete.id);
@@ -461,7 +488,12 @@ function runNow(sc: Schedule, balance: number, startsOn?: string) {
     toast.warning("Not enough credits for this run", { description: `It needs ${n(p.nextCredits)}; you have ${n(balance)}.` });
     return;
   }
-  if (p.nextCredits > 0) spendCredits(p.nextCredits, { kind: "unlock", label: `Schedule run: unlocked ${n(p.nextCredits)} companies` });
+  if (p.nextCredits > 0) {
+    spendCredits(p.nextCredits, { kind: "unlock", label: `Schedule run: unlocked ${n(p.nextCredits)} companies` });
+    // The campaign's locked matches it reaches, as campaignReach counts them (Ceased left out).
+    const locked = lockedCompanies(filtersFromCampaign(findTemplate(sc.templateId)?.campaign), readUnlocked()).filter((c) => c.status !== "ceased");
+    markUnlocked(locked.slice(0, p.nextCredits / UNLOCK_COST).map((c) => c.id));
+  }
   const sentCount = sc.sentCount + p.nextCount;
   const done = sentCount >= p.total;
   automation.saveSchedule({
@@ -479,18 +511,18 @@ function runNow(sc: Schedule, balance: number, startsOn?: string) {
  * and one line by state. Running: what the next run reaches and may cost. Waiting for credits: how many more credits
  * the next run needs, and Buy credits (it runs again by itself). Completed: reached every match, or the campaign
  * ended; "See who it reached" opens the template's All recipients. Paused: the next-run line muted, and how to
- * resume. Runs, segments, run list and top-up all come from scheduleProgress.
+ * resume; while the campaign is ended or archived, or the template inactive, it reads Paused too, with the reason and no next run. Runs, segments, run list and top-up all come from scheduleProgress.
  */
 function ScheduleCard({
   schedule: sc,
   templateId,
   templateName,
-  state,
+  state: ownState,
   balance,
   next,
   startsOn,
   gmt,
-  held,
+  off,
   resumeReason,
   onResume,
   menu,
@@ -504,14 +536,15 @@ function ScheduleCard({
   /** The campaign's first day: runs don't start before it. */
   startsOn?: string;
   gmt: string;
-  /** Why the next run won't go out: the template is inactive, or its campaign has ended. */
-  held?: string;
+  /** Its campaign has ended or is archived, or the template is inactive: no run goes out. The line the card shows instead of the next run. */
+  off?: string;
   /** Paused only: why Resume is off (no edit access, or another schedule of the template is running). */
   resumeReason?: string;
   onResume: () => void;
   menu: React.ReactNode;
 }) {
   const p = scheduleProgress(sc, startsOn);
+  const state = off && ownState !== "completed" ? "paused" : ownState;
   const reachedAll = sc.completedReason === "target_reached";
   const share = p.total > 0 ? (sc.sentCount / p.total) * 100 : 0;
   const runsDone = p.done.length;
@@ -527,7 +560,7 @@ function ScheduleCard({
     <>
       Next{next && state === "running" ? ` ${next}` : " run"} ·{" "}
       {showCount && `${n(p.nextCount)} ${p.nextCount === 1 ? "company" : "companies"} · `}
-      {p.nextCredits > 0 ? `${n(p.nextCredits)} credits (${creditsUsd(p.nextCredits)})` : "no credits"}
+      {p.nextCredits > 0 ? `${n(p.nextCredits)} credits` : "no credits"}
     </>
   );
   const badge = {
@@ -607,16 +640,13 @@ function ScheduleCard({
             ))}
           </div>
         ) : (
-          <Progress value={share} aria-label="Sent so far" className="[&>[data-slot=progress-indicator]]:bg-primary" />
+          <Progress value={share} aria-label="Sent" className="[&>[data-slot=progress-indicator]]:bg-primary" />
         )}
       </div>
       )}
 
       {state === "running" && (
-        <p className="text-sm text-muted-foreground tabular-nums">
-          {nextLine}
-          {held && <span className="text-warning-soft-foreground"> · {held}</span>}
-        </p>
+        <p className="text-sm text-muted-foreground tabular-nums">{nextLine}</p>
       )}
 
       {state === "waiting" && (
@@ -633,12 +663,23 @@ function ScheduleCard({
         </div>
       )}
 
-      {state === "paused" && (
+      {state === "paused" && off && <p className="text-sm text-muted-foreground">{off}</p>}
+
+      {state === "paused" && !off && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground tabular-nums">{nextLine}</p>
           {/* Resume right on the card. Outline: the page's one solid button is elsewhere (DESIGN.md §2). */}
           <LockedTip reason={resumeReason}>
-            <Button variant="outline" size="sm" disabled={Boolean(resumeReason)} onClick={onResume}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={Boolean(resumeReason)}
+              onClick={(e) => {
+                // Resume goes away once it runs: focus moves to the card's ⋯.
+                e.currentTarget.closest("li")?.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus();
+                onResume();
+              }}
+            >
               <PlayIcon data-icon="inline-start" />
               Resume
             </Button>

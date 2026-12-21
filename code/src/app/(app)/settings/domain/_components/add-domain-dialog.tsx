@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useAskBeforeClose } from "@/components/saella/unsaved-dialog";
+import { useFocusReturn } from "@/lib/use-focus-return";
 
 // Add the sending domain (AC-EC-D-01): normalised and validated; one per workspace (live app API).
 export function AddDomainDialog({
@@ -29,27 +31,36 @@ export function AddDomainDialog({
 }) {
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const focus = useFocusReturn();
 
-  const close = (o: boolean) => {
-    onOpenChange(o);
-    if (!o) {
-      setValue("");
-      setError(null);
-    }
+  const close = () => {
+    onOpenChange(false);
+    setValue("");
+    setError(null);
   };
+  const guard = useAskBeforeClose({
+    filled: () => value.trim() !== "",
+    title: "Discard this domain?",
+    description: "It hasn't been added yet.",
+    close,
+  });
 
   return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={guard.onOpenChange}>
+      <DialogContent className="sm:max-w-md" {...focus}>
         <form
           className="flex flex-col gap-6"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
             const err = validate(value);
-            if (err) return setError(err);
+            if (err) {
+              setError(err);
+              document.getElementById("add-domain")?.focus();
+              return;
+            }
             onAdd(value);
-            close(false);
+            close();
           }}
         >
           <DialogHeader>
@@ -61,18 +72,21 @@ export function AddDomainDialog({
             <Input
               id="add-domain"
               placeholder="mail.yourcompany.com"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
               value={value}
               onChange={(e) => {
                 setValue(e.target.value);
                 setError(null);
               }}
               aria-invalid={error ? true : undefined}
-              autoFocus
+              aria-describedby="add-domain-help"
             />
             {error ? (
-              <FieldError>{error}</FieldError>
+              <FieldError id="add-domain-help">{error}</FieldError>
             ) : (
-              <FieldDescription>A subdomain such as send.yourcompany.com keeps your main domain&apos;s mail apart.</FieldDescription>
+              <FieldDescription id="add-domain-help">A subdomain such as send.yourcompany.com keeps your main domain&apos;s mail apart.</FieldDescription>
             )}
           </Field>
           <DialogFooter>
@@ -85,6 +99,7 @@ export function AddDomainDialog({
           </DialogFooter>
         </form>
       </DialogContent>
+      {guard.ask}
     </Dialog>
   );
 }

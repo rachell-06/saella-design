@@ -159,9 +159,9 @@ export const initialMembers: OrgMember[] = [
 ];
 
 /** Send-as needs a confirmed sender on a verified org domain (BR-RULE-ORG-07, BR-RULE-EC-45). */
-export function canSendAs(m: OrgMember) {
-  const verified = new Set(sendingDomains.filter((d) => d.status === "verified").map((d) => d.domain));
-  return senders.some((s) => s.ownerId === m.id && s.status === "confirmed" && verified.has(domainOf(s.email)));
+export function canSendAs(m: OrgMember, list: SenderRow[], domain: DomainRow | null) {
+  if (domain?.status !== "verified") return false;
+  return list.some((s) => s.ownerId === m.id && s.status === "confirmed" && domainOf(s.email) === domain.domain);
 }
 
 export const ORG = { name: WORKSPACE.company, domain: WORKSPACE.domain, claimedOn: "2026-03-03" };

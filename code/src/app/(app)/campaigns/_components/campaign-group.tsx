@@ -33,6 +33,7 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -40,7 +41,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { EditIconButton, SendButton, TemplateMenu, TemplateNameCell, useRowOpen } from "@/components/features/template-menu";
+import {
+  EditIconButton,
+  SendButton,
+  TemplateMenu,
+  TemplateNameCell,
+  TemplateOwnerCell,
+  useRowOpen,
+} from "@/components/features/template-menu";
 
 // Numbers: the card's rows and ⓘ totals come from applyTemplateStore (lib/mock/templates.ts), which takes each
 // template's figures from its batches, the same source as Templates and the template page (PATTERNS 9.7).
@@ -49,7 +57,9 @@ import { EditIconButton, SendButton, TemplateMenu, TemplateNameCell, useRowOpen 
 // focus), a ghost "Add template" and an outline ⋮; inside, a table with one RateCell column per rate (numbers, not
 // Infrastructure's usage bars: PATTERNS.md §9.7), and a muted empty row. The template table matches the Templates
 // list; a click anywhere on a row opens the template (PATTERNS 9.1). No follow-ups here; Automate is a ⋯ item that
-// opens the automation dialog (active templates only).
+// opens the automation dialog (active templates only). Owner sits right after the name (PRD Master: Campaign board
+// "new Owner column"), the same cell as on Templates; the campaign itself has no owner (BR-EC-20). To make room at
+// 1440 the other columns are narrower than Infrastructure's, and a rate's count may wrap under it.
 
 // Templates shown per campaign before "Show all N templates" (follow-ups don't count).
 const TEMPLATE_LIMIT = 5;
@@ -107,13 +117,15 @@ export function CampaignGroup({
       onOpenChange={onOpenChange}
       id={`campaign-${c.id}`}
       className={cn(
-        "group/card flex scroll-mt-4 flex-col overflow-hidden rounded-card border bg-card py-3 text-card-foreground transition-shadow duration-500 data-[state=open]:gap-3 data-[state=open]:pb-0",
+        "group/card @container flex scroll-mt-4 flex-col overflow-hidden rounded-card border bg-card py-3 text-card-foreground transition-shadow duration-500 data-[state=open]:gap-3 data-[state=open]:pb-0",
         highlighted && "ring-2 ring-brand/60"
       )}
     >
       <div className="flex items-center gap-1 px-4">
         <CollapsibleTrigger asChild>
           <Button
+            // Focus lands here when a card comes back or the one before it leaves (campaigns-board setArchived).
+            id={`campaign-open-${c.id}`}
             variant="ghost"
             className="group/trigger -ml-2 h-auto min-w-0 justify-start gap-2 px-2 py-1 hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent"
           >
@@ -181,6 +193,15 @@ export function CampaignGroup({
                   Delete campaign
                 </DropdownMenuItem>
               </DropdownMenuGroup>
+              {/* A greyed item says why at the bottom of the menu (PATTERNS 9.12). */}
+              {t.recipients === 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="max-w-64 text-sm font-normal whitespace-normal text-muted-foreground">
+                    No report until an email is sent.
+                  </DropdownMenuLabel>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -198,21 +219,25 @@ export function CampaignGroup({
         ) : (
           <Table
             aria-label={`Templates in ${c.name}`}
-            className="table-fixed **:data-[slot='table-cell']:px-5 **:data-[slot='table-head']:px-5"
+            // A card under 50rem (the agent dock open) is narrower than the fixed columns: the table keeps a floor
+            // width and scrolls inside the card instead of squeezing Template to nothing. No change at 1280 and up.
+            className="@max-[50rem]:min-w-264 table-fixed **:data-[slot='table-cell']:px-5 **:data-[slot='table-head']:px-5 [&_[data-slot=rate-value]]:flex-wrap [&_[data-slot=rate-value]]:gap-y-0"
           >
             <colgroup>
               <col />
-              <col className="w-30" />
+              <col className="w-32" />
               <col className="w-28" />
-              <col className="w-28" />
-              <col className="w-28" />
-              <col className="w-28" />
-              <col className="w-30" />
-              <col className="w-36" />
+              <col className="w-24" />
+              <col className="w-24" />
+              <col className="w-24" />
+              <col className="w-24" />
+              <col className="w-24" />
+              <col className="w-32" />
             </colgroup>
             <TableHeader className="bg-table-head [&_tr]:border-y">
               <TableRow>
                 <TableHead>Template</TableHead>
+                <TableHead>Owner</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Delivery</TableHead>
                 <TableHead>Open</TableHead>
@@ -229,7 +254,10 @@ export function CampaignGroup({
                 return (
                   <TableRow key={tpl.id} className="group/row cursor-pointer" onClick={rowOpen(`/templates/${tpl.id}`)}>
                     <TableCell className="whitespace-normal">
-                      <TemplateNameCell template={tpl} viewer={viewer} />
+                      <TemplateNameCell template={tpl} />
+                    </TableCell>
+                    <TableCell>
+                      <TemplateOwnerCell template={tpl} viewer={viewer} />
                     </TableCell>
                     <TableCell>
                       <StatusBadge status={tpl.status === "active" ? "template-active" : "template-inactive"} />

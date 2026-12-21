@@ -1,6 +1,6 @@
 // Simulated slow mode for the loading demo (PATTERNS.md §9.17). The mock data is computed at once; a page reads
 // ?slow= and hands each section a delay so the waiting stages can be seen and tried:
-//   ?slow=1     every section waits (KPIs ~1.5s, chart ~4s, table ~8s): skeleton, then the status line after 3s.
+//   ?slow=1     every section waits (KPIs ~1.5s, chart ~4s, table ~8s): the frame, then the note after 1s.
 //   ?slow=fail  as ?slow=1, but one section fails or never answers on the first try; Retry then succeeds.
 // No ?slow: no delay, the page loads as before.
 

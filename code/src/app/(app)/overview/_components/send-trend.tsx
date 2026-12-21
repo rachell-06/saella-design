@@ -142,3 +142,31 @@ export function SendTrend({
     </ChartContainer>
   );
 }
+
+/**
+ * Send volume while its numbers load (PATTERNS.md §9.17): the real gridlines and the period's date ticks, one flat
+ * line on the baseline that pulses. No y-axis numbers (the top isn't known yet); the axis keeps its width so the
+ * dates sit where they will.
+ */
+export function SendTrendFrame({ points }: { points: TrendPoint[] }) {
+  const flat = points.map((p) => ({ label: p.label, zero: 0 }));
+  return (
+    <ChartContainer config={SERIES} className="aspect-auto h-72 w-full">
+      <LineChart data={flat} margin={{ left: 0, right: 8, top: 8 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} interval={0} />
+        {/* Five gridlines, as recharts draws for real data; blank labels (tick={false} would drop the lines too). */}
+        <YAxis tickLine={false} axisLine={false} width={44} domain={[0, 4]} ticks={[0, 1, 2, 3, 4]} tickFormatter={() => ""} />
+        <Line
+          dataKey="zero"
+          stroke="var(--border)"
+          strokeWidth={2}
+          dot={false}
+          activeDot={false}
+          isAnimationActive={false}
+          className="animate-pulse motion-reduce:animate-none"
+        />
+      </LineChart>
+    </ChartContainer>
+  );
+}

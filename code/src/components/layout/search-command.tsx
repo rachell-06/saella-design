@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlusIcon, SearchIcon } from "lucide-react";
 import { OPEN_SEARCH_EVENT, navItems, subPages } from "@/components/layout/app-sidebar";
-import { SaellaMini } from "@/components/saella/saella-mini";
+import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { TextHighlight } from "@/components/saella/text-highlight";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/command";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { requestLeave } from "@/lib/leave-guard";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { cn } from "@/lib/utils";
 
 // Quick search (pattern from Studio Admin). Opens with Ctrl+K / ⌘K (Studio Admin uses J; K is what most tools use);
@@ -33,9 +35,13 @@ export function SearchCommand({
   triggerClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
-  // What's typed, only to mark it in the results (cmdk still does the matching).
+  // What's typed: marks it in the results, and starts empty the next time.
   const [query, setQuery] = useState("");
   const router = useRouter();
+  const focus = useFocusReturn();
+  // What was picked runs once the search has closed and the focus is back where it was, so a page that then asks
+  // "Save your changes?" returns to that field.
+  const picked = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -53,10 +59,14 @@ export function SearchCommand({
     };
   }, []);
 
-  const go = (href: string) => {
+  const pick = (run: () => void) => {
+    picked.current = run;
     setOpen(false);
-    router.push(href);
   };
+  const go = (href: string) =>
+    pick(() => {
+      if (requestLeave(href)) router.push(href);
+    });
 
   return (
     <>
@@ -76,14 +86,27 @@ export function SearchCommand({
       )}
       <CommandDialog
         open={open}
-        onOpenChange={(o) => {
-          setOpen(o);
-          if (!o) setQuery("");
-        }}
+        onOpenChange={setOpen}
         title="Search"
         description="Go to a page or run an action"
+        contentProps={{
+          onOpenAutoFocus: () => {
+            setQuery("");
+            focus.onOpenAutoFocus();
+          },
+          onCloseAutoFocus: (e) => {
+            focus.onCloseAutoFocus(e);
+            picked.current?.();
+            picked.current = null;
+          },
+        }}
       >
-        <Command>
+        {/* Plain substring match, as in MultiSelect: cmdk's fuzzy one finds Insights for "hotel". */}
+        <Command
+          filter={(value, search, keywords = []) =>
+            [value, ...keywords].some((x) => x.toLowerCase().includes(search.trim().toLowerCase())) ? 1 : 0
+          }
+        >
           <CommandInput placeholder="Search pages and actions…" value={query} onValueChange={setQuery} />
           <CommandList>
             {/* Nothing found, after Beautiful UI's SearchList (MIT): an icon, what happened, what to try. */}
@@ -99,14 +122,9 @@ export function SearchCommand({
               </Empty>
             </CommandEmpty>
             <CommandGroup heading="Actions">
-              <CommandItem
-                onSelect={() => {
-                  setOpen(false);
-                  onAskAgent?.();
-                }}
-              >
-                {/* The agent's face, as on the launcher (DESIGN.md §2: the agent is Saella mini, not ✨). */}
-                <SaellaMini size={20} badge={false} aria-hidden className="-mx-0.5 size-5" />
+              <CommandItem onSelect={() => pick(() => onAskAgent?.())}>
+                {/* The agent's face, as on the launcher (DESIGN.md §2: the agent is Saella, not ✨). */}
+                <SaellaAvatar variant="nav" size={20} className="-mx-0.5" />
                 <TextHighlight text="Ask the agent" query={query} />
               </CommandItem>
               <CommandItem onSelect={() => go("/campaigns/new")}>

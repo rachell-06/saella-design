@@ -32,7 +32,8 @@ import { contactsHref } from "@/lib/mock/contacts";
 import { WORKSPACE_TZ_LABEL } from "@/lib/time";
 import { METRIC_COLOR } from "@/lib/metric-colors";
 import { Hint } from "@/components/saella/hint";
-import { detailsFor, findTemplate } from "@/lib/mock/templates";
+import { CAMPAIGN_ARCHIVED, campaignOffReason } from "@/components/features/activation";
+import { SAMPLE_VALUES, findTemplate, sentEmail } from "@/lib/mock/templates";
 import { EmailBody, TagText } from "@/components/features/email-body";
 import { PageHeader } from "@/components/layout/page-header";
 import { KpiStrip, KpiStripItem } from "@/components/saella/kpi-strip";
@@ -66,16 +67,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import {
   type ReportBatch,
   SEND_PER_HOUR,
-  SUBJECTS,
   allBatches,
   batchCode,
   batchTitle,
   getBatch,
   hourlySnapshot,
+  isCreatedBatch,
   linkStats,
   memberById,
+  recipientRows,
   senderById,
-  updateCreatedBatch,
+  subscribeBatches,
 } from "@/lib/mock/batches";
 import { exportToast } from "./export";
 import { ClicksTab, DeliverabilityTab, RecipientsTab } from "./report-tabs";
@@ -113,30 +115,19 @@ export function ReportScreen({ id }: { id: string }) {
     return b;
   });
 
-  // A batch created in this session "sends" in the background: the worker drips recipients out.
-  const live = batch?.status === "sending" && batch.id.startsWith("n");
+  // A batch created in this session "sends" in the background: the app-wide worker drips recipients out
+  // (send-worker.tsx, so it goes on while the user is elsewhere). The report follows the store while it is open.
+  const live = batch?.status === "sending" && isCreatedBatch(batch.id);
   useEffect(() => {
     if (!live) return;
-    const timer = window.setInterval(() => {
-      setBatch((b) => {
-        if (!b || b.status !== "sending" || !b.metrics) return b;
-        const sent = Math.min(b.recipients, b.sent + Math.max(1, Math.ceil(b.recipients / 30)));
-        const bounces = Math.round(sent * 0.012);
-        const delivered = sent - bounces;
-        const opens = Math.round(delivered * 0.22);
-        const clicks = Math.round(delivered * 0.03);
-        const next: ReportBatch = {
-          ...b,
-          sent,
-          status: sent >= b.recipients ? "sent" : "sending",
-          metrics: { ...b.metrics, delivered, bounces, opens, clicks, totalOpens: Math.round(opens * 1.3), totalClicks: Math.round(clicks * 1.2), botOpens: Math.round(opens * 0.2), botClicks: Math.round(clicks * 0.3) },
-        };
-        updateCreatedBatch(b.id, next);
-        return next;
-      });
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [live]);
+    const off = subscribeBatches(() => {
+      const b = getBatch(id);
+      if (b) setBatch(b);
+    });
+    return () => {
+      off();
+    };
+  }, [live, id]);
 
   function setTab(v: string) {
     const next = new URLSearchParams(params.toString());
@@ -195,12 +186,19 @@ export function ReportScreen({ id }: { id: string }) {
   const draft = batch.status === "draft";
   // Nothing went out yet (draft) or ever (failed): the people fields say who it is from and to, not who it was sent to.
   const unsent = draft || batch.sent === 0;
+  // A draft of an ended or archived campaign, or of a deleted template, can't go out: it says so and has no Continue.
+  const offReason = draft ? (tpl ? campaignOffReason(batch.templateId) : "Its template was deleted") : undefined;
+  const subject = sentEmail(batch).subject || "–";
   const fileBase = `batch-${batchCode(batch).slice(1)}`;
   // Batches only send now (decisions.md "Gửi batch": Save draft + Send now); timing lives on schedules.
+  // The time is one of the facts in the strip (designer 2026-12-07: it sat alone under the title, the rest in the cards).
   const when = batch.sentAt
-    ? // Still going out (or held by a pause): it started then, it isn't "sent" yet.
-      `${batch.status === "sending" || batch.status === "paused" ? "Started" : "Sent"} ${formatDateTime(batch.sentAt)} ${WORKSPACE_TZ_LABEL}`
-    : `Created ${formatDate(batch.createdOn, true)}`;
+    ? {
+        // Still going out (or held by a pause): it started then, it isn't "sent" yet.
+        label: batch.status === "sending" || batch.status === "paused" ? "Started" : "Sent",
+        value: `${formatDateTime(batch.sentAt)} ${WORKSPACE_TZ_LABEL}`,
+      }
+    : { label: "Created", value: formatDate(batch.createdOn, true) };
 
   return (
     <>
@@ -221,9 +219,8 @@ export function ReportScreen({ id }: { id: string }) {
                 Export report
               </Button>
             )}
-            {/* A draft's one next step, the page's solid button. Back to Review with the picks saved on the draft; a draft
-without them (seed data, or after a reload) starts at Recipients. */}
-            {draft && (
+            {/* A draft's one next step, the page's solid button. Back to Review with the picks saved on the draft. */}
+            {draft && !offReason && (
               <Button size="sm" asChild>
                 <Link href={`/batches/new?template=${encodeURIComponent(batch.templateId)}&draft=${encodeURIComponent(batch.id)}`}>
                   Continue
@@ -234,19 +231,19 @@ without them (seed data, or after a reload) starts at Recipients. */}
         }
       >
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          {/* Only the workspace auto-pause stops a batch (BR-RULE-EC-18/19), so a paused batch says so. */}
-          <StatusBadge status={batch.status} label={batch.status === "paused" ? "Auto-paused" : undefined} />
-          <span>{when}</span>
+          {/* "Auto-paused" is the workspace's pause (BR-RULE-EC-18/19); a batch held on its own (`held`) is "Paused". */}
+          <StatusBadge status={batch.status} label={batch.status === "paused" && !batch.held ? "Auto-paused" : undefined} />
         </div>
       </PageHeader>
 
       {/* What was sent, to whom and from whom. Columns sized to their content; when the row is full, short items keep
           their width and only the long ones truncate (grid shares the rest equally up to each item's max-content). The
           row never wraps, so no divider can start a row: long values truncate with a tooltip instead. */}
-      <dl className="grid grid-cols-[repeat(6,minmax(0,max-content))] divide-x divide-border rounded-card border bg-card px-4 py-3 text-sm">
+      <dl className="grid grid-cols-[repeat(7,minmax(0,max-content))] divide-x divide-border rounded-card border bg-card px-4 py-3 text-sm">
+        <Meta label={when.label} value={when.value} />
         <Meta label="Template" value={tpl?.template.name ?? "Deleted template"} href={tpl ? `/templates/${tpl.template.id}` : undefined} />
-        <Meta label="Subject" value={SUBJECTS[batch.templateId] ?? "–"}>
-          <SubjectText subject={SUBJECTS[batch.templateId] ?? "–"} />
+        <Meta label="Subject" value={subject}>
+          <SubjectText subject={subject} />
         </Meta>
         <Meta label={unsent ? "From" : "Sent as"} value={sender ? `${sender.name} <${sender.email}>` : "–"} />
         <Meta label={draft ? "Created by" : "Sent by"} value={operator?.name ?? "–"} />
@@ -274,7 +271,7 @@ without them (seed data, or after a reload) starts at Recipients. */}
       <div className="flex flex-col gap-6">
         {/* No tabs without results (draft, failed, nothing delivered yet): every tab would show the same empty state. */}
         {!hasResults ? (
-          <NoResults batch={batch} />
+          <NoResults batch={batch} offReason={offReason} />
         ) : (
           // Each view is its tab's panel, so a tab's aria-controls points at a real region.
           <Tabs value={tab} onValueChange={setTab} className="gap-6">
@@ -309,6 +306,11 @@ without them (seed data, or after a reload) starts at Recipients. */}
 }
 
 // The full value in a tooltip, since long ones truncate (shadcn Tooltip, not a native title).
+// The strip is context for the numbers below, which are what the user reads this tab for (the rates, the reply rate
+// first). Its links stay ink, a light background on hover and never underlined, so the orange is left to the active tab
+// (designer 2026-12-07: Template, Sent to and Recipients were three orange words in one row).
+const QUIET_LINK = "-mx-0.5 rounded-sm px-0.5 hover:bg-muted";
+
 function Meta({ label, value, href, children }: { label: string; value: string; href?: string; children?: React.ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5 px-6 first:pl-0 last:pr-0">
@@ -317,7 +319,7 @@ function Meta({ label, value, href, children }: { label: string; value: string; 
         <TooltipTrigger asChild>
           <dd className="truncate font-medium">
             {href ? (
-              <Link href={href} className="text-primary underline-offset-4 hover:underline">
+              <Link href={href} className={QUIET_LINK}>
                 {value}
               </Link>
             ) : (
@@ -330,6 +332,12 @@ function Meta({ label, value, href, children }: { label: string; value: string; 
     </div>
   );
 }
+
+const HELD_TITLE: Record<NonNullable<ReportBatch["held"]>, (b: ReportBatch) => string> = {
+  limit: (b) => `${n(b.sent)} of ${n(b.recipients)} sent today`,
+  stopped: () => "You stopped this send",
+  mailbox: () => "Your mailbox was disconnected",
+};
 
 // Progress while sending; the reason when it stopped.
 function StatusPanel({ batch }: { batch: ReportBatch }) {
@@ -349,6 +357,23 @@ function StatusPanel({ batch }: { batch: ReportBatch }) {
         </div>
         <Progress value={pct} aria-label={`${pct}% sent`} className="h-1.5 *:data-[slot=progress-indicator]:bg-brand" />
       </div>
+    );
+  }
+  // Held on its own (an agent's send): why, and the chat that moves it on. Nothing to do past the daily limit.
+  if (batch.status === "paused" && batch.held) {
+    return (
+      <Alert variant="warning">
+        <CirclePauseIcon />
+        <AlertTitle>{HELD_TITLE[batch.held](batch)}</AlertTitle>
+        <AlertDescription>{batch.reason}</AlertDescription>
+        {batch.held !== "limit" && (
+          <AlertAction>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/agent">Open the agent</Link>
+            </Button>
+          </AlertAction>
+        )}
+      </Alert>
     );
   }
   // Auto-paused: the unsent emails are held, not failed, and go out once Saella lifts the pause (PRD Master v1.2.9
@@ -377,7 +402,9 @@ function StatusPanel({ batch }: { batch: ReportBatch }) {
       <Alert variant="destructive">
         <CircleAlertIcon />
         <AlertTitle>This batch didn&apos;t send</AlertTitle>
-        <AlertDescription>{batch.reason ?? "Something went wrong before the first email went out."} Nobody received it.</AlertDescription>
+        <AlertDescription>
+          {(batch.reason ?? "Something went wrong before the first email went out").replace(/\.?$/, ".")} Nobody received it.
+        </AlertDescription>
         <AlertAction>
           <Button variant="outline" size="sm" asChild>
             <Link href={`/batches/new?template=${batch.templateId}`}>Send again</Link>
@@ -390,10 +417,15 @@ function StatusPanel({ batch }: { batch: ReportBatch }) {
 }
 
 // Continue for a draft is the header's solid button, so the empty state only explains.
-function NoResults({ batch }: { batch: ReportBatch }) {
+function NoResults({ batch, offReason }: { batch: ReportBatch; offReason?: string }) {
   const copy =
     batch.status === "draft"
-      ? { title: "This batch is a draft", body: "Continue to review and send it." }
+      ? offReason
+        ? {
+            title: "This draft can't be sent",
+            body: `${offReason}.${offReason === CAMPAIGN_ARCHIVED ? " Unarchive it on Campaigns to continue." : ""}`,
+          }
+        : { title: "This batch is a draft", body: "Continue to review and send it." }
       : batch.status === "failed"
         ? { title: "No results", body: "Nothing was sent, so there is nothing to report." }
         : { title: "No results yet", body: "The first emails are on their way. This page updates as they're delivered." };
@@ -432,7 +464,13 @@ function OverviewTab({
   const hourly = useMemo(() => hourlySnapshot(batch), [batch]);
   const ctor = rate(met.clicks, met.opens);
   const complaint = rate(met.complaints, met.delivered);
-  const lastOpened = batch.sentAt ? new Date(new Date(batch.sentAt).getTime() + 26 * 3_600_000).toISOString() : undefined;
+  // The latest open and click in the Recipients tab, so both tabs agree.
+  const [lastOpened, lastClicked] = useMemo(() => {
+    const rows = recipientRows(batch);
+    const latest = (on: "opened" | "clicked") =>
+      rows.reduce<string | undefined>((x, r) => (r[on] && r.lastActivity && r.lastActivity > (x ?? "") ? r.lastActivity : x), undefined);
+    return [latest("opened"), latest("clicked")];
+  }, [batch]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -505,7 +543,8 @@ function OverviewTab({
             <CardTitle>Top links</CardTitle>
             <CardDescription>By total clicks</CardDescription>
             <CardAction>
-              <Button variant="link" size="sm" className="px-0" onClick={onOpenClicks}>
+              {/* Quiet like the rate cards' "… delivered →" links beside it. */}
+              <Button variant="link" size="sm" className="px-0 text-muted-foreground hover:text-foreground" onClick={onOpenClicks}>
                 All links
                 <ArrowRightIcon data-icon="inline-end" />
               </Button>
@@ -531,7 +570,8 @@ function OverviewTab({
                       <Progress
                         value={share * 100}
                         aria-label={`${Math.round(share * 100)}% of clicks`}
-                        className="h-1.5 *:data-[slot=progress-indicator]:bg-brand"
+                        // Clicks in the chart's colour for clicks (Opens teal, Clicks gold), not the brand orange.
+                        className="h-1.5 *:data-[slot=progress-indicator]:bg-(--chart-5)"
                       />
                     </li>
                   );
@@ -551,7 +591,7 @@ function OverviewTab({
             More details
           </h2>
           {/* Machine traffic (AC-EC-K-07) is a footnote to every number, not a number to act on. */}
-          <Hint label={`${n(met.botOpens + met.botClicks)} machine opens and clicks are left out of every number.`}>
+          <Hint label={`${n(met.botOpens + met.botClicks)} bot opens and clicks are excluded.`}>
             <Button variant="ghost" size="icon-xs" aria-label="About these numbers" className="text-muted-foreground">
               <InfoIcon />
             </Button>
@@ -562,8 +602,8 @@ function OverviewTab({
           <Detail label="Total clicks" value={n(met.totalClicks)} />
           <Detail label="Clicks per unique open" value={ctor?.text ?? "–"} />
           <Detail label="Forwarded" value={n(met.forwarded)} />
-          <Detail label="Last opened" value={met.opens && lastOpened ? formatDateTime(lastOpened) : "–"} />
-          <Detail label="Last clicked" value={met.clicks && lastOpened ? formatDateTime(lastOpened) : "–"} />
+          <Detail label="Last opened" value={lastOpened ? formatDateTime(lastOpened) : "–"} />
+          <Detail label="Last clicked" value={lastClicked ? formatDateTime(lastClicked) : "–"} />
           <Detail label="Spam complaints" value={`${n(met.complaints)}${complaint && met.complaints ? ` (${complaint.text})` : ""}`} />
         </dl>
       </section>
@@ -571,12 +611,14 @@ function OverviewTab({
   );
 }
 
-// The email as sent (AC-EC-O-03, B-07 snapshot; live app preview beside Top links). Merge tags stay as chips:
-// each recipient got their own values.
+// The email as sent (AC-EC-O-03, B-07 snapshot; live app preview beside Top links). Merge tags filled with the sample
+// recipient, as the template preview does; From is the batch's own sender.
 function SentEmailDialog({ batch }: { batch: ReportBatch }) {
-  const details = detailsFor(batch.templateId);
-  const subject = SUBJECTS[batch.templateId] ?? details.subject;
+  const details = sentEmail(batch);
+  // A draft or a scheduled batch hasn't gone out yet.
+  const went = batch.sent > 0 || batch.status === "sending";
   const sender = senderById(batch.senderId);
+  const values = { ...SAMPLE_VALUES, ...(sender ? { sender_name: sender.name, sender_email: sender.email } : {}) };
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -587,19 +629,21 @@ function SentEmailDialog({ batch }: { batch: ReportBatch }) {
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Email as sent</DialogTitle>
-          <DialogDescription>Merge tags were filled in for each recipient.</DialogDescription>
+          <DialogTitle>{went ? "Email as sent" : "Email"}</DialogTitle>
+          <DialogDescription>
+            As {SAMPLE_VALUES.recipient_name} at {SAMPLE_VALUES.company_name} {went ? "got" : "will see"} it
+          </DialogDescription>
         </DialogHeader>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">From</dt>
           <dd className="truncate">{sender ? `${sender.name} <${sender.email}>` : "–"}</dd>
           <dt className="text-muted-foreground">Subject</dt>
           <dd className="font-medium">
-            <TagText text={subject} mode="edit" />
+            <TagText text={details.subject} mode="preview" values={values} />
           </dd>
         </dl>
         <div className="email-canvas max-h-112 overflow-y-auto rounded-lg border p-6">
-          <EmailBody blocks={details.blocks} html={details.html} kind={details.kind} mode="edit" />
+          <EmailBody blocks={details.blocks} html={details.html} kind={details.kind} mode="preview" values={values} />
         </div>
       </DialogContent>
     </Dialog>
@@ -646,7 +690,7 @@ function OtherBatches({ batch }: { batch: ReportBatch }) {
                     {current ? (
                       <span className="font-medium">This batch</span>
                     ) : (
-                      <Link href={`/batches/${b.id}/report`} className="truncate text-primary underline-offset-4 hover:underline">
+                      <Link href={`/batches/${b.id}/report`} className="-mx-0.5 truncate rounded-sm px-0.5 font-medium text-foreground hover:bg-muted">
                         {batchTitle(b)}
                       </Link>
                     )}

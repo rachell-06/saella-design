@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, ClockIcon, ListIcon, LockIcon, MailIcon, PencilIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, ClockIcon, ListIcon, LockIcon, MailIcon, PencilIcon, TriangleAlertIcon } from "lucide-react";
+import { Hint } from "@/components/saella/hint";
+import { rateInfo } from "@/components/saella/rate-meter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { CAMPAIGN_NAME, type EmailDraft, FIRST_REPLY, WITH_EMAIL, emailsFor, leadEmail, maskedEmail } from "@/lib/mock/agent-run";
+import { type EmailDraft, emailsFor, leadEmail, maskedEmail } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
 import { AGENT_MSG, BUBBLE_SECTION, SystemRow } from "./choice-card";
 import { CHIP_LINK, DecidedBox, INLINE_LINK, OpenLink, useShowCard } from "./gate-card";
-import { type CardKind, type Entry, type Points, type RunState, n, resultsIn, scopeOf } from "./run-model";
-import { listCounts } from "./list-edits";
+import { type CardKind, type Entry, type Points, type RunState, batchRows, campaignName, firstReply, n, planTotal, replyWords, resultsIn, target } from "./run-model";
 import { editedBody, editedSubject, editedWho } from "./email-edits";
 
 // What the agent made and what it reports (boss 2026-12-02: the chat isn't an analytics tool): the objects open in full
@@ -69,12 +70,14 @@ export function ResultShell({
   );
 }
 
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 /** The header of each object, shared by its line in the thread and its modal. */
 export function headOf(card: CardKind, s: RunState): Head {
-  if (card === "list") return { kind: card, view: "Open list", title: "Hotels with email", object: "Hotels", result: `${n(listCounts(s.startedAt, scopeOf(s), false).total)} with email` };
+  if (card === "list") return { kind: card, view: "Open list", title: `${cap(target(s))} with email`, object: cap(target(s)), result: `${n(planTotal(s))} with email` };
   if (card === "emails") return { kind: card, view: "Open emails", title: "Email sequence", object: "Emails", result: "3-email sequence" };
-  if (card === "campaign") return { kind: card, view: "Open campaign", title: CAMPAIGN_NAME, object: "Campaign", result: campaignStatus(s).status };
-  return { kind: card, view: "Open results", title: "Results so far", object: "Email 1", result: `sent to ${n(s.sent)} hotels` };
+  if (card === "campaign") return { kind: card, view: "Open campaign", title: campaignName(s), object: "Campaign", result: campaignStatus(s).status };
+  return { kind: card, view: "Open results", title: "Results", object: "Email 1", result: `sent to ${n(s.sent)} ${target(s)}` };
 }
 
 // ---------- the list ----------
@@ -92,18 +95,20 @@ export function EmailCell({ r, open, quiet = "text-muted-foreground" }: { r: { n
 
 // ---------- the emails ----------
 
+/** Whom the emails are shown as written for: the first one on the plan. */
+export const sampleName = (s: RunState) => batchRows(s, 1)[0].name;
+
 /** The sequence as written for one hotel, with the rewrites accepted from the selection toolbar (email-edits.ts; `raw`:
  *  without those, the text they were made on). `subjectB`: the subject the next batch uses (it got more opens). */
 export function emailList(s: RunState, { raw = false, subjectB = s.batch > 1 }: { raw?: boolean; subjectB?: boolean } = {}): EmailDraft[] {
-  const hotel = WITH_EMAIL[0].name;
-  return emailsFor(hotel, { short: s.short, noPrice: s.noPrice, product: s.brief?.product, subjectB }).map((e) =>
+  return emailsFor(sampleName(s), { short: s.short, noPrice: s.noPrice, product: s.brief?.product, subjectB }).map((e) =>
     raw ? e : { ...e, who: editedWho(s.startedAt, e.day, e.who), subject: editedSubject(s.startedAt, e.day, e.subject), body: editedBody(s.startedAt, e.day, e.body) }
   );
 }
 
 /** The emails as one recipient gets them: their hotel's name and their contact's (`null`: "Hi team"). */
 export function emailFor(s: RunState, name: string, greet: string | null, subjectB?: boolean): EmailDraft[] {
-  const hotel = WITH_EMAIL[0].name;
+  const hotel = sampleName(s);
   const fill = (t: string) => t.replaceAll(hotel, name).replace(/^Hi [^,\n]+,/, `Hi ${greet ?? "team"},`);
   return emailList(s, { subjectB }).map((e) => ({ ...e, subject: fill(e.subject), body: fill(e.body) }));
 }
@@ -164,7 +169,7 @@ export function SequenceSteps({
               {meta && (
                 <span className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
                   {e.wait && <ClockIcon aria-hidden className="size-3.5" />}
-                  <span>{e.wait ? `${e.wait} days after step ${i} · ${e.when.charAt(0).toLowerCase() + e.when.slice(1)}` : "To every hotel"}</span>
+                  <span>{e.wait ? `${e.wait} days after step ${i} · ${e.when.charAt(0).toLowerCase() + e.when.slice(1)}` : "To everyone on the list"}</span>
                   {states?.[i]}
                 </span>
               )}
@@ -196,13 +201,34 @@ export function SequenceSteps({
 function EmailEditor({ email, onSave, onCancel }: { email: EmailDraft; onSave: (subject: string, body: string) => void; onCancel: () => void }) {
   const [subject, setSubject] = useState(email.subject);
   const [body, setBody] = useState(email.body);
+  const [tried, setTried] = useState(false);
   const changed = subject.trim() !== email.subject || body !== email.body;
+  // An empty subject or body is said, not a silently disabled Save (PATTERNS 9.11, 9.12).
+  const missing = !subject.trim() ? "Add a subject." : !body.trim() ? "Write the email." : null;
   return (
     <div className="flex flex-col gap-2">
-      <Input aria-label={`${email.day} subject`} value={subject} onChange={(ev) => setSubject(ev.target.value)} className="text-[15px] font-medium md:text-[15px]" autoFocus />
-      <Textarea aria-label={`${email.day} body`} value={body} onChange={(ev) => setBody(ev.target.value)} className="min-h-56 text-[15px] leading-relaxed md:text-[15px]" />
+      <Input
+        aria-label={`${email.day} subject`}
+        value={subject}
+        onChange={(ev) => setSubject(ev.target.value)}
+        aria-invalid={(tried && !subject.trim()) || undefined}
+        className="text-[15px] font-medium md:text-[15px]"
+        autoFocus
+      />
+      <Textarea
+        aria-label={`${email.day} body`}
+        value={body}
+        onChange={(ev) => setBody(ev.target.value)}
+        aria-invalid={(tried && !!subject.trim() && !body.trim()) || undefined}
+        className="min-h-56 text-[15px] leading-relaxed md:text-[15px]"
+      />
+      {tried && missing && (
+        <p role="alert" className="text-sm text-destructive-soft-foreground">
+          {missing}
+        </p>
+      )}
       <div className="flex gap-2">
-        <Button size="sm" disabled={!changed || !subject.trim() || !body.trim()} onClick={() => onSave(subject.trim(), body)}>
+        <Button size="sm" disabled={!changed} onClick={() => (missing ? setTried(true) : onSave(subject.trim(), body))}>
           Save
         </Button>
         <Button size="sm" variant="outline" onClick={onCancel}>
@@ -216,7 +242,9 @@ function EmailEditor({ email, onSave, onCancel }: { email: EmailDraft; onSave: (
 // ---------- the campaign ----------
 
 export function campaignStatus(s: RunState): { status: "draft" | "sending" | "sent" | "paused"; label?: string } {
-  if (s.work === "send") return { status: s.stopped || s.halt ? "paused" : "sending" };
+  // In Send's Undo window nothing has gone out: still a draft.
+  if (s.work === "send" && !s.pending) return { status: s.stopped || s.halt ? "paused" : "sending" };
+  if (s.paused) return { status: "paused" };
   if (resultsIn(s)) return { status: "sent" };
   if (s.step === "review") return { status: "draft", label: "Waiting for your OK" };
   return { status: "draft" };
@@ -228,12 +256,14 @@ export function campaignStatus(s: RunState): { status: "draft" | "sending" | "se
  * The agent's draft of an answer to the reply, opened from "Review reply": a section at the bottom of the update's
  * bubble (designer 2026-12-02: one area). Who it goes to, their words quoted, the draft on white with a dashed edge (an
  * agent draft), capped with a fade and "Show full reply" when long; Send reply and Edit (the draft becomes editable in
- * place). Once sent (`sent`) the draft stays as it went, the buttons give way to a quiet "✓ Sent".
+ * place; the run keeps the words, so leaving the page loses nothing). An empty reply isn't sent: the reason shows under
+ * the field. Once sent (`sent`) the draft stays as it went, the buttons give way to a quiet "✓ Sent".
  */
-function ReplyDraft({ sent, onSend }: { sent: boolean; onSend: () => void }) {
+function ReplyDraft({ asked, text, sent, onEdit, onSend }: { asked: string; text: string; sent: boolean; onEdit: (text: string) => void; onSend: () => void }) {
   const [full, setFull] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(FIRST_REPLY.draft);
+  const empty = !text.trim();
+  const [editing, setEditing] = useState(empty);
+  const [tried, setTried] = useState(false);
   const [long, setLong] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -242,10 +272,18 @@ function ReplyDraft({ sent, onSend }: { sent: boolean; onSend: () => void }) {
   }, []);
   return (
     <section aria-label="Reply draft" data-wide className={BUBBLE_SECTION}>
-      <blockquote className="border-l-2 border-foreground/15 pl-3 text-[15px] text-muted-foreground">{FIRST_REPLY.text}</blockquote>
+      <blockquote className="border-l-2 border-foreground/15 pl-3 text-[15px] text-muted-foreground">{asked}</blockquote>
       <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-foreground/20 bg-card px-4 py-3">
         {editing && !sent ? (
-          <Textarea aria-label="Your reply" value={text} onChange={(ev) => setText(ev.target.value)} className="min-h-40 text-[15px] md:text-[15px]" autoFocus />
+          <Textarea
+            aria-label="Your reply"
+            value={text}
+            onChange={(ev) => onEdit(ev.target.value)}
+            aria-invalid={(tried && empty) || undefined}
+            aria-describedby={tried && empty ? "reply-empty" : undefined}
+            className="min-h-40 text-[15px] md:text-[15px]"
+            autoFocus
+          />
         ) : (
           <p
             ref={ref}
@@ -263,6 +301,11 @@ function ReplyDraft({ sent, onSend }: { sent: boolean; onSend: () => void }) {
           </Button>
         )}
       </div>
+      {tried && empty && !sent && (
+        <p id="reply-empty" role="alert" className="text-sm text-destructive-soft-foreground">
+          Write the reply first.
+        </p>
+      )}
       {sent ? (
         // Green: it went out (designer 2026-12-02). success-soft-foreground reads ≥4.5:1 on the bubble in both themes.
         <p className="flex items-center gap-1.5 text-sm font-medium text-success-soft-foreground">
@@ -271,7 +314,7 @@ function ReplyDraft({ sent, onSend }: { sent: boolean; onSend: () => void }) {
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={onSend}>
+          <Button size="sm" onClick={() => (empty ? setTried(true) : onSend())}>
             Send reply
           </Button>
           {!editing && (
@@ -286,7 +329,37 @@ function ReplyDraft({ sent, onSend }: { sent: boolean; onSend: () => void }) {
 }
 
 /**
- * An update of step 4 (storyboard 2026-12-02): its time as a centred system row ("Tue 17:00"), then the message as one
+ * Bounces past the warning band (≥5%, DESIGN.md §2 "Metrics"; RATE_BANDS): the app's warning treatment (icon, warning
+ * text, the threshold in a tooltip) and one plain line on what it means: at 10% sending is paused (run-model pauseOnBounces).
+ * Nothing under the band, or under 20 sent (too few to judge).
+ */
+function BounceWarning({ part, whole }: { part: number; whole: number }) {
+  const i = rateInfo("bounce", part, whole);
+  if (!i.flag) return null;
+  const Icon = i.flag === "danger" ? CircleAlertIcon : TriangleAlertIcon;
+  return (
+    <p
+      className={cn(
+        "flex items-start gap-1.5 text-[15px] text-pretty tabular-nums",
+        i.flag === "danger" ? "text-destructive-soft-foreground" : "text-warning-soft-foreground"
+      )}
+    >
+      <Icon aria-hidden className="mt-1 size-4 shrink-0" />
+      <span>
+        <Hint label={i.flag === "danger" ? "Danger: 10% or more" : "Warning: 5% or more"}>
+          <span tabIndex={0} className="rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {i.text} bounced.
+          </span>
+        </Hint>
+        {/* Danger: the notice right under it says sending is paused (run-model pauseOnBounces). */}
+        {i.flag !== "danger" && " If it reaches 10%, sending pauses."}
+      </span>
+    </p>
+  );
+}
+
+/**
+ * An update of step 4 (storyboard 2026-12-02): its time as a centred system row ("Tue 5:00 PM"), then the message as one
  * bubble. Info has no button ("Details" opens the results); a message that needs the user has its one button (Review
  * reply) in the bubble, and the draft opens in the same bubble. Done ("Reply sent…") is a system row with a check.
  * Only Saella orange is an accent: the one button.
@@ -295,11 +368,13 @@ export function UpdateView({
   e,
   s,
   onReview,
+  onEditReply,
   onSendReply,
 }: {
   e: Extract<Entry, { t: "update" }>;
   s: RunState;
   onReview: () => void;
+  onEditReply: (text: string) => void;
   onSendReply: () => void;
 }) {
   const show = useShowCard();
@@ -323,6 +398,7 @@ export function UpdateView({
         ) : (
           <p className="text-pretty tabular-nums">{e.text}</p>
         )}
+        {e.bounce && <BounceWarning part={e.bounce.part} whole={e.bounce.whole} />}
         {/* "Details" as a small pill under the words, like Grok's sources (designer 2026-12-02, option 1). */}
         {e.tone !== "action" && e.details && (
           <Button
@@ -343,7 +419,7 @@ export function UpdateView({
             Review reply
           </Button>
         )}
-        {e.reply && s.replyDraft && <ReplyDraft sent={s.replySent} onSend={onSendReply} />}
+        {e.reply && s.replyDraft && <ReplyDraft asked={firstReply(s).text} text={replyWords(s)} sent={s.replySent} onEdit={onEditReply} onSend={onSendReply} />}
       </div>
     </>
   );

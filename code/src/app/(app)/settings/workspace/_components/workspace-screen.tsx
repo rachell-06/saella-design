@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CircleAlertIcon, FileTextIcon, FileUpIcon, SparklesIcon, TrashIcon, UploadIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { COUNTRIES } from "@/lib/mock/constants";
@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { WORKSPACE_TZ } from "@/lib/time";
+import { focusField } from "@/lib/use-focus-return";
 import { cn } from "@/lib/utils";
 import {
   AGENT_INSTRUCTIONS_MAX,
@@ -33,7 +34,9 @@ import {
   initialInstructions,
   normaliseDomain,
 } from "../../_components/data";
-import { useUnsavedGuard } from "../../_components/unsaved-guard";
+import { setupActions } from "@/lib/mock/setup-progress";
+import { LOGO_TYPES, readLogo, saveCompany, useSavedCompany } from "../../_components/company-store";
+import { UnsavedGuard } from "../../_components/unsaved-guard";
 
 // Settings → Company: the workspace's profile and the agent's standing instructions on one page. Live app
 // CompanyProfileSection.tsx + AgentSettingsSection.tsx, api/email/company,
@@ -101,7 +104,10 @@ function applyDraft(form: Profile, prev: Draft | null, values: Partial<Record<Dr
 const START: Profile = { ...initialCompany, instructions: initialInstructions, timeZone: WORKSPACE_TZ };
 
 export function WorkspaceScreen() {
-  const preview = useSearchParams().get("state") ?? "";
+  const params = useSearchParams();
+  const preview = params.get("state") ?? "";
+  // The agent's website draft, opened from Getting started's "Edit in Settings": in the fields, marked, not saved.
+  const fromAgent = params.get("draft") === "website";
   const [loading, setLoading] = useState(preview === "loading");
   const [loadError, setLoadError] = useState(preview === "error");
   const [saved, setSaved] = useState<Profile>(START);
@@ -124,7 +130,32 @@ export function WorkspaceScreen() {
   const [uploading, setUploading] = useState(false);
   const logoFile = useRef<HTMLInputElement>(null);
   const sourceFile = useRef<HTMLInputElement>(null);
-  const nameRef = useRef<HTMLInputElement>(null);
+  // What is saved lives in the company store, shared with the agent (its website draft saves there on Confirm): shown
+  // here, the form too unless it has unsaved edits.
+  const stored = useSavedCompany();
+  const [seenStored, setSeenStored] = useState<typeof stored | null>(null);
+  const [draftSeen, setDraftSeen] = useState(false);
+  let base = form;
+  if (stored !== seenStored) {
+    setSeenStored(stored);
+    const next = { ...saved, ...stored };
+    if (same(form, saved)) setForm((base = next));
+    setSaved(next);
+  }
+  // The agent's draft goes into the fields when it arrives, also with this page already open beside the dock.
+  if (fromAgent !== draftSeen) {
+    setDraftSeen(fromAgent);
+    if (fromAgent) {
+      const r = applyDraft(base, draft, WEBSITE_DRAFT);
+      setForm(r.form);
+      setDraft(r.draft);
+    }
+  }
+  // The draft is in the fields once; a reload starts from what is saved.
+  const router = useRouter();
+  useEffect(() => {
+    if (fromAgent) router.replace("/settings/workspace", { scroll: false });
+  }, [fromAgent, router]);
 
   const dirty = !same(form, saved);
   const over = form.instructions.length - AGENT_INSTRUCTIONS_MAX;
@@ -133,7 +164,8 @@ export function WorkspaceScreen() {
   function save(): Promise<boolean> {
     if (!form.name.trim()) {
       setNameError("Enter the company name.");
-      nameRef.current?.focus();
+      // Waits for the "Save your changes?" dialog when the save came from there.
+      focusField("co-name");
       return Promise.resolve(false);
     }
     if (over > 0) return Promise.resolve(false);
@@ -152,8 +184,18 @@ export function WorkspaceScreen() {
           slogan: form.slogan.trim(),
           address: form.address.trim(),
         };
-        setForm(clean);
+        // Text typed while it saved stays, as a change that isn't saved yet.
+        setForm((now) => {
+          const merged = { ...clean };
+          for (const k of Object.keys(form) as (keyof Profile)[]) {
+            if (now[k] !== form[k]) Object.assign(merged, { [k]: now[k] });
+          }
+          return merged;
+        });
         setSaved(clean);
+        saveCompany(clean);
+        // Getting started's step 1 is proven by saved Company details.
+        setupActions.companySaved();
         setDraft(null);
         toast.success("Company profile saved");
         resolve(true);
@@ -167,13 +209,18 @@ export function WorkspaceScreen() {
     setNameError(null);
   }
 
-  useUnsavedGuard({ section: "Company", dirty, save, discard: discardAll });
-
   function generate() {
     if (file) return draftFrom();
     const host = normaliseDomain(url);
-    if (!host) return setUrlError("Enter your website.");
-    if (!DOMAIN_RE.test(host)) return setUrlError("That doesn't look like a website. Try yourcompany.com.");
+    const wrong = !host
+      ? "Enter your website."
+      : !DOMAIN_RE.test(host)
+        ? "That doesn't look like a website. Try yourcompany.com."
+        : null;
+    if (wrong) {
+      setUrlError(wrong);
+      return focusField("co-url");
+    }
     if (host.endsWith(".invalid")) {
       setGenerating(true);
       setTimeout(() => {
@@ -185,12 +232,17 @@ export function WorkspaceScreen() {
     draftFrom();
   }
 
+  // The form as it is when the draft arrives: a logo or time zone changed meanwhile stays.
+  const formNow = useRef({ form, draft });
+  useEffect(() => {
+    formNow.current = { form, draft };
+  });
   function draftFrom() {
     setUrlError(null);
     setGenerating(true);
     setTimeout(() => {
       setGenerating(false);
-      const r = applyDraft(form, draft, WEBSITE_DRAFT);
+      const r = applyDraft(formNow.current.form, formNow.current.draft, WEBSITE_DRAFT);
       setForm(r.form);
       setDraft(r.draft);
       if (r.count === 0) toast("Nothing new to draft", { description: "Your details already match it." });
@@ -205,10 +257,14 @@ export function WorkspaceScreen() {
 
 
   function uploadLogo(f: File) {
-    if (!["image/png", "image/jpeg", "image/webp"].includes(f.type)) return toast.error("Use a PNG, JPG or WebP image.");
+    if (!LOGO_TYPES.includes(f.type)) return toast.error("Use a PNG, JPG or WebP image.");
     setUploading(true);
-    const src = URL.createObjectURL(f);
-    setTimeout(() => {
+    setTimeout(async () => {
+      const src = await readLogo(f).catch(() => null);
+      if (!src) {
+        setUploading(false);
+        return toast.error("Couldn't read that image. Try another one.");
+      }
       set("logo", src);
       setUploading(false);
       toast("Logo uploaded", { description: "Save changes to use it." });
@@ -306,10 +362,14 @@ export function WorkspaceScreen() {
               <Input
                 id="co-url"
                 className="flex-1"
+                inputMode="url"
+                autoComplete="url"
+                spellCheck={false}
                 placeholder="yourcompany.com"
                 value={url}
                 disabled={generating}
                 aria-invalid={urlError ? true : undefined}
+                aria-describedby={urlError ? "co-url-error" : undefined}
                 onChange={(e) => {
                   setUrl(e.target.value);
                   setUrlError(null);
@@ -327,7 +387,7 @@ export function WorkspaceScreen() {
               {generating ? "Drafting…" : "Generate"}
             </Button>
           </div>
-          {urlError && <FieldError>{urlError}</FieldError>}
+          {urlError && <FieldError id="co-url-error">{urlError}</FieldError>}
           {!file && (
             <div className="flex items-center">
               <input
@@ -396,11 +456,11 @@ export function WorkspaceScreen() {
           {busy(
             <Input
               id="co-name"
-              ref={nameRef}
               value={form.name}
               maxLength={COMPANY_LIMITS.name}
               placeholder="e.g. Northwind Ceramics"
               aria-invalid={nameError ? true : undefined}
+              aria-describedby={nameError ? "co-name-error" : undefined}
               className={brandBorder("name")}
               onChange={(e) => {
                 set("name", e.target.value);
@@ -409,7 +469,7 @@ export function WorkspaceScreen() {
               onBlur={() => !form.name.trim() && setNameError("Enter the company name.")}
             />
           )}
-          {nameError && <FieldError>{nameError}</FieldError>}
+          {nameError && <FieldError id="co-name-error">{nameError}</FieldError>}
         </SettingsRow>
 
         <SettingsRow label="Target countries" htmlFor="co-countries" labelAside={drafted("countries")}>
@@ -560,11 +620,12 @@ export function WorkspaceScreen() {
                 · Review, then save
               </span>
             </span>
-          ) : (
-            dirty && <span className="text-sm text-muted-foreground">Unsaved changes</span>
-          )}
+          ) : null}
+          {/* No "Unsaved changes" beside Save / Discard: they show only when there is something to save (designer
+              2026-12-10). */}
           </span>
         </div>
+        <UnsavedGuard section="Company" dirty={dirty} save={save} discard={discardAll} />
     </form>
   );
 }

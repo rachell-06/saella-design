@@ -18,12 +18,14 @@ import {
   VERDICT_MESSAGE,
   WRONG_CODE,
   checkEmail,
+  clearSession,
   domainOwner,
   lookupAccount,
   saveSession,
 } from "../../_components/auth-data";
 import { AuthFrame } from "../../_components/auth-frame";
 import { SaellaCharacter } from "../../_components/saella-character";
+import { focusField } from "@/lib/use-focus-return";
 
 // Sign-in and sign-up (PRD Authentication; live app components/auth/LoginForm.tsx on origin/master).
 // Layout: Studio Admin auth v2 login (title, provider buttons, "or" divider, labelled form, full-width submit); the
@@ -143,6 +145,7 @@ export function LoginScreen() {
   const [nameTouched, setNameTouched] = useState(false);
   const [email, setEmail] = useState(PREVIEW_EMAIL[preview] ?? "");
   const [touched, setTouched] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(
     preview === "no-account" ? "No account with that email." : null
   );
@@ -168,7 +171,13 @@ export function LoginScreen() {
   const signup = intent === "signup";
   const verdict = checkEmail(email);
   // Format only, shown after blur or submit.
-  const emailError = email.trim() !== "" && touched && !verdict.ok ? VERDICT_MESSAGE[verdict.reason] : null;
+  // An empty box says so only after Send code (not on blur): a click on Send code never does nothing.
+  const emailError =
+    touched && !verdict.ok && (email.trim() !== "" || submitted)
+      ? email.trim()
+        ? VERDICT_MESSAGE[verdict.reason]
+        : "Enter your email."
+      : null;
   const nameError = signup && nameTouched && !name.trim() ? "Enter your full name." : null;
 
   function switchIntent(next: Intent) {
@@ -177,11 +186,13 @@ export function LoginScreen() {
     setFormError(null);
     setBanner(null);
     setNameTouched(false);
+    setSubmitted(false);
   }
 
   function submitEmail(e: React.FormEvent) {
     e.preventDefault();
     setTouched(true);
+    setSubmitted(true);
     setFormError(null);
     if (signup) setNameTouched(true);
     // Focus the first field with an error (PATTERNS.md §9.11).
@@ -224,14 +235,33 @@ export function LoginScreen() {
     router.push("/agent");
   }
 
+  /** From a lock screen: signed out, the form empty for the next person. */
+  function signOut() {
+    clearSession();
+    setLock(null);
+    switchIntent("signin");
+    setName("");
+    setEmail("");
+    setTouched(false);
+    setCode("");
+    setCodeError(null);
+    setResendIn(0);
+    // A ?state= preview would bring the lock screen back on reload.
+    if (preview) router.replace("/login");
+    focusField("login-email");
+  }
+
   function verify(value = code) {
     if (value.length < 6) return;
     setBusy("verify");
     setCodeError(null);
     setTimeout(() => {
       setBusy(null);
-      if (value === WRONG_CODE) return setCodeError("wrong");
-      if (value === EXPIRED_CODE) return setCodeError("expired");
+      if (value === WRONG_CODE || value === EXPIRED_CODE) {
+        setCodeError(value === WRONG_CODE ? "wrong" : "expired");
+        // The box was disabled while checking, which dropped its focus.
+        return focusField("login-code");
+      }
       enter(intent, email.trim().toLowerCase());
     }, 600);
   }
@@ -260,7 +290,7 @@ export function LoginScreen() {
   if (lock) {
     return (
       <AuthFrame locale={locale} onLocaleChange={setLocale}>
-        <AccountStatePanel initial={lock} email={email.trim() || undefined} />
+        <AccountStatePanel initial={lock} email={email.trim() || undefined} onSignOut={signOut} />
       </AuthFrame>
     );
   }
@@ -374,8 +404,9 @@ export function LoginScreen() {
                           onChange={(e) => setName(e.target.value)}
                           onBlur={() => setNameTouched(true)}
                           aria-invalid={nameError ? true : undefined}
+                          aria-describedby={nameError ? "login-name-error" : undefined}
                         />
-                        {nameError && <FieldError>{nameError}</FieldError>}
+                        {nameError && <FieldError id="login-name-error">{nameError}</FieldError>}
                       </Field>
                     )}
                     <Field className="gap-1.5" data-invalid={emailError || formError ? true : undefined}>
@@ -385,6 +416,7 @@ export function LoginScreen() {
                         id="login-email"
                         type="email"
                         autoComplete="email"
+                        spellCheck={false}
                         placeholder="you@example.com"
                         value={email}
                         onChange={(e) => {
@@ -491,6 +523,7 @@ function CodeStep({
             disabled={verifying}
             autoFocus
             aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "login-code-error" : undefined}
             containerClassName="justify-center"
           >
             <InputOTPGroup>
@@ -500,9 +533,14 @@ function CodeStep({
             </InputOTPGroup>
           </InputOTP>
           {error === "wrong" && (
-            <FieldError className="text-center">That code isn&apos;t right. Check the latest email.</FieldError>
+            <FieldError id="login-code-error" className="text-center">That code isn&apos;t right. Check the latest email.</FieldError>
           )}
-          {error === "expired" && <FieldError className="text-center">This code has expired. Send a new one.</FieldError>}
+          {error === "expired" && (
+            <FieldError id="login-code-error" className="text-center">
+              {/* While Resend counts down there is nothing to send yet; the line below says when. */}
+              This code has expired.{resendIn > 0 ? "" : " Send a new one."}
+            </FieldError>
+          )}
         </Field>
         <Button type="submit" className="w-full" disabled={verifying || code.length < 6} aria-busy={verifying || undefined}>
           {verifying && <Spinner data-icon="inline-start" />}

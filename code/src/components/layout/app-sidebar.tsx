@@ -7,9 +7,12 @@ import { usePathname } from "next/navigation";
 import {
   BellIcon,
   Building2Icon,
+  ChartLineIcon,
   ChevronsUpDownIcon,
+  ClapperboardIcon,
   CreditCardIcon,
   GlobeIcon,
+  InboxIcon,
   LanguagesIcon,
   LockOpenIcon,
   PanelLeftCloseIcon,
@@ -31,9 +34,11 @@ import {
   SunIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { SaellaMini } from "@/components/saella/saella-mini";
+import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { Spinner } from "@/components/ui/spinner";
-import { type LiveAgent, openAgentDock, useAgentDock, useLiveAgents } from "@/lib/mock/agent-status";
+import { waitingCounts } from "@/lib/mock/social";
+import { useSocial } from "@/lib/mock/social-store";
+import { openAgentDock, useAgentDock, useLiveAgents } from "@/lib/mock/agent-status";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -55,11 +60,9 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Hint } from "@/components/saella/hint";
@@ -90,13 +93,10 @@ const groups: { label?: string; items: NavItem[] }[] = [
   // Grouped by product area: email outreach (campaigns, templates and the CRM they go to) and social posting. The
   // agent has its own page above Overview; the launcher opens it in place elsewhere.
   {
-    items: [
-      { href: "/overview", label: "Overview", icon: LineChartIcon, keywords: ["Home", "Dashboard"] },
-    ],
-  },
-  {
     label: "Email outreach",
     items: [
+      // Overview sits with email (designer 2026-12-09): its numbers are the email outreach's.
+      { href: "/overview", label: "Overview", icon: LineChartIcon, keywords: ["Home", "Dashboard"] },
       // Campaigns always first (boss, 2026-11-26), then Templates, then CRM. Companies and Contacts are one "CRM"
       // entry with tabs (leads-tabs.tsx); "Leads" stays a search word for the old name.
       { href: "/campaigns", label: "Campaigns", icon: MailIcon, keywords: ["Email campaigns"] },
@@ -117,23 +117,31 @@ const groups: { label?: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: "Social",
+    label: "Social Media",
     items: [
-      // Social posting (live app origin/development: nav.social → /dashboard/social).
-      // Two entries, "Posts" (not "Campaigns", so it doesn't read like the email campaigns above) and Accounts.
-      { href: "/social", label: "Posts", icon: Share2Icon, exact: true, match: ["/social/campaigns"], keywords: ["Social"] },
-      { href: "/social/accounts", label: "Accounts", icon: AtSignIcon, keywords: ["Social accounts", "Connections"] },
+      // Insights first (designer 2026-12-09). Insights: per-page numbers (PRD-12 AC-SOC-M-03/04/05); where they live is still open with the PO (decisions.md).
+      { href: "/social/insights", label: "Insights", icon: ChartLineIcon, keywords: ["Analytics", "Followers", "Reach", "Engagement", "Reply time", "Stats"] },
+      // Social posting (live app origin/development: nav.social → /dashboard/social). Posts (not "Campaigns", so it
+      // doesn't read like the email campaigns above) · Inbox · Accounts (designer 2026-12-04).
+      { href: "/social", label: "Posts", icon: Share2Icon, exact: true, match: ["/social/new", "/social/campaigns"], keywords: ["Social", "New post", "Collections"] },
+      { href: "/social/inbox", label: "Inbox", icon: InboxIcon, keywords: ["Comments", "Messages", "Replies"] },
+      { href: "/social/accounts", label: "Accounts", icon: AtSignIcon, keywords: ["Social accounts", "Connections", "Posting slots"] },
     ],
   },
+  {
+    // AI clips for social posts (designer 2026-12-14): its own group, more kinds of content may join it later.
+    label: "Create",
+    items: [{ href: "/create/videos", label: "Videos", icon: ClapperboardIcon, keywords: ["Video", "AI video", "Clips", "Reels", "TikTok"] }],
+  },
 ];
-export const navGroups = SOCIAL_IN_MENU ? groups : groups.filter((g) => g.label !== "Social");
+export const navGroups = SOCIAL_IN_MENU ? groups : groups.filter((g) => g.label !== "Social Media");
 // The agent's own page: one prompt runs the whole outreach job (decisions.md). It sits above the nav as its own
 // button (Rox "New Command", Unify "New chat"), not as one more row; the floating launcher still opens the agent in
 // place on every other screen (PRD-03 AC-AG-C: panel + full tab).
-// The agent's icon is Saella mini, as on "Ask the agent" (designer 2026-11-30): 20px (size-5!, over the menu button's
-// 16px icons) so her face reads.
-function AgentIcon(props: React.ComponentProps<"svg">) {
-  return <SaellaMini size={20} badge={false} {...props} className="size-5!" />;
+// The agent's icon in lists (Ctrl K, help) is her avatar at 20px, over the 16px icons so her face reads (designer
+// 2026-12-10: the new face everywhere). The sidebar's own Agent item draws it too (AgentButton below).
+function AgentIcon() {
+  return <SaellaAvatar variant="nav" size={20} className="-mx-0.5" />;
 }
 const AGENT_ITEM: NavItem = { href: "/agent", label: "Agent", icon: AgentIcon, keywords: ["Ask the agent", "AI", "Tasks"] };
 // Settings lives in the account menu, not the nav; search (Ctrl K) still lists it.
@@ -178,10 +186,9 @@ function RouteNavGroups() {
 }
 
 /**
- * The way into the agent, set apart from the nav: a bordered button with the agent's face (Saella mini). No orange
- * fill, so it doesn't compete with the selected nav row. Under it, one small row per agent that is live right now
- * (working: spinner; waiting for you: dot), only while something is live. Collapsed to icons, only the face's
- * "thinking" state and the tooltip say it.
+ * The way into the agent, set apart from the nav: Saella's face (saella-avatar.tsx), no outline at rest. No orange
+ * fill, so it doesn't compete with the selected nav row. While an agent is live, a badge on its right: an orange count
+ * when something needs you, else a spinner. Collapsed to icons, the tooltip says it.
  */
 /**
  * With an /agent run going and the user on another page, the Agent button and its live row open the run docked beside
@@ -199,25 +206,30 @@ function useOpenRunDock(current: string) {
 function AgentButton({ current }: { current: string }) {
   const live = useLiveAgents();
   const openDock = useOpenRunDock(current);
-  const working = live.some((a) => a.state === "working");
-  const waiting = !working && live.some((a) => a.state === "needs-you");
+  // One quiet status on the Agent row instead of a list of chats (designer 2026-12-04: the list repeated the Agent
+  // page's Recents and pushed the menu down): an orange count when something needs you, a spinner while working.
+  const needs = live.filter((a) => a.state === "needs-you").length;
+  const running = live.filter((a) => a.state === "working").length;
+  const status = [needs ? `${needs} need${needs === 1 ? "s" : ""} you` : null, running ? `${running} running` : null].filter(Boolean).join(" · ");
+  const isCurrent = current === AGENT_ITEM.href;
   return (
     <SidebarGroup className="pt-0">
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton
             asChild
-            isActive={current === AGENT_ITEM.href}
-            tooltip={working ? "Agent · working" : waiting ? "Agent · needs you" : AGENT_ITEM.label}
-            // A primary outline, no fill, black text (designer 2026-11-28; was a peach fill with primary text), with the
-            // landing page CTA's effects: the streak (btn-shine, here in a primary tint so it shows on white) and the label
-            // that rolls up on hover, its copy sliding in from below (LP ui/Button.tsx). No fill at rest, on /agent too
-            // (designer 2026-11-28); the peach tint only on hover.
-            className="group/agent btn-shine btn-shine-primary h-10 border border-transparent bg-transparent data-active:border-primary font-medium text-foreground group-data-[collapsible=icon]:p-1.5! hover:bg-primary-subtle hover:text-foreground data-active:bg-transparent data-active:text-foreground data-active:hover:bg-primary-subtle data-active:hover:text-foreground"
+            isActive={isCurrent}
+            tooltip={status ? `Agent · ${status}` : AGENT_ITEM.label}
+            // Her portrait in the old item's look (designer 2026-12-10: no outline, keep the old motion): 22px, centred on
+            // the nav icons' column with "Agent" lined up with the other labels (designer 2026-12-10: it sat 12px off);
+            // no border, peach tint on hover and on /agent; the
+            // landing page CTA's effects: the streak (btn-shine, primary tint so it shows on white) once on open and
+            // on each hover / focus, and the label that rolls up on hover (LP ui/Button.tsx). Plus her head tilt.
+            className="group/agent saella-nav-item btn-shine btn-shine-primary h-10 gap-[5px] bg-transparent pl-[5px] font-medium text-foreground group-data-[collapsible=icon]:mt-1 group-data-[collapsible=icon]:overflow-visible group-data-[collapsible=icon]:p-[5px]! group-data-[collapsible=icon]:after:hidden hover:bg-primary-subtle hover:text-foreground data-active:bg-primary-subtle data-active:text-foreground data-active:hover:bg-primary-subtle data-active:hover:text-foreground"
           >
-            <Link href={AGENT_ITEM.href} onClick={openDock}>
-              {/* The same 16px line icon in the text colour as the other rows (designer 2026-11-28; was the orange mascot). */}
-              <AGENT_ITEM.icon aria-hidden />
+            <Link href={AGENT_ITEM.href} onClick={openDock} aria-current={isCurrent ? "page" : undefined}>
+              {/* Her portrait: no arm; on hover she tilts her head and the tuft wiggles (globals.css .saella-nav-item). */}
+              <SaellaAvatar variant="nav" size={22} />
               <span className="relative flex flex-col justify-center overflow-hidden py-1">
                 <span className="transition-[translate,opacity] duration-200 ease-out group-hover/agent:-translate-y-full group-hover/agent:opacity-0 group-focus-visible/agent:-translate-y-full group-focus-visible/agent:opacity-0 motion-reduce:transition-none motion-reduce:translate-y-0! motion-reduce:opacity-100!">
                   {AGENT_ITEM.label}
@@ -231,13 +243,22 @@ function AgentButton({ current }: { current: string }) {
               </span>
             </Link>
           </SidebarMenuButton>
-          {/* The rows carry the status (the button no longer has its own spinner or dot). */}
-          {live.length > 0 && (
-            <SidebarMenuSub aria-label="Live agents" className="mt-1">
-              {live.map((a) => (
-                <LiveAgentRow key={a.id} agent={a} onClick={a.id === "agent-page" ? openDock : undefined} />
-              ))}
-            </SidebarMenuSub>
+          {/* Centred on the 40px row (the badge's own top-1.5 is for 32px rows). */}
+          {(needs > 0 || running > 0) && (
+            <SidebarMenuBadge className="pointer-events-auto top-1/2! right-2 -translate-y-1/2">
+              <Hint label={status}>
+                <span tabIndex={0} className="flex items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {needs > 0 ? (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">
+                      {needs}
+                    </span>
+                  ) : (
+                    <Spinner className="size-3.5 text-muted-foreground" />
+                  )}
+                  <span className="sr-only">{status}</span>
+                </span>
+              </Hint>
+            </SidebarMenuBadge>
           )}
         </SidebarMenuItem>
       </SidebarMenu>
@@ -245,35 +266,12 @@ function AgentButton({ current }: { current: string }) {
   );
 }
 
-/** "Email hotels about the new tiles" with a spinner (working) or a dot (needs you); the state is said in words to
- *  screen readers and with the full name on hover. Opens where the agent works. */
-function LiveAgentRow({ agent, onClick }: { agent: LiveAgent; onClick?: (e: React.MouseEvent) => void }) {
-  const state = agent.state === "working" ? "Working" : "Needs you";
-  return (
-    <SidebarMenuSubItem>
-      <SidebarMenuSubButton asChild size="sm" className="text-muted-foreground hover:text-foreground">
-        <Link href={agent.href} onClick={onClick}>
-          {agent.state === "working" ? (
-            <Spinner aria-hidden className="size-3! text-muted-foreground" />
-          ) : (
-            <span aria-hidden className="flex size-3 shrink-0 items-center justify-center">
-              <span className="size-2 rounded-full bg-brand" />
-            </span>
-          )}
-          <span className="min-w-0 flex-1 truncate" title={`${agent.title} · ${state}`}>
-            {agent.title}
-            <span className="sr-only"> · {state}</span>
-          </span>
-        </Link>
-      </SidebarMenuSubButton>
-    </SidebarMenuSubItem>
-  );
-}
-
 function NavGroups({ current }: { current: string }) {
   return navGroups.map((group) => (
     <SidebarGroup key={group.label ?? "home"} className="py-0">
-      {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
+      {group.label && (
+        <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+      )}
       <SidebarGroupContent>
         <SidebarMenu>
           <NavItems items={group.items} current={current} />
@@ -284,6 +282,10 @@ function NavGroups({ current }: { current: string }) {
 }
 
 function NavItems({ items, current }: { items: NavItem[]; current: string }) {
+  // Social Inbox shows its unanswered count (designer 2026-12-04: moved here from the Posts week line, so it's seen on
+  // every page, next to where it's answered).
+  const { inbox } = useSocial();
+  const counts: Record<string, number> = { "/social/inbox": waitingCounts(inbox).total };
   return items.map((item) => (
     <SidebarMenuItem key={item.href}>
       <SidebarMenuButton
@@ -301,6 +303,11 @@ function NavItems({ items, current }: { items: NavItem[]; current: string }) {
           <span>{item.label}</span>
         </Link>
       </SidebarMenuButton>
+      {counts[item.href] > 0 && (
+        <SidebarMenuBadge className="text-muted-foreground tabular-nums" aria-label={`${counts[item.href]} unanswered`}>
+          {counts[item.href] > 99 ? "99+" : counts[item.href]}
+        </SidebarMenuBadge>
+      )}
     </SidebarMenuItem>
   ));
 }
@@ -318,7 +325,14 @@ export function AppSidebar({
 }: React.ComponentProps<typeof Sidebar> & {
   user: AppSidebarUser;
 }) {
-  const { setOpen, toggleSidebar } = useSidebar();
+  const { setOpen } = useSidebar();
+  // Open and Close swap places: the focus goes from the one that hides to the one that shows.
+  const swap = (open: boolean) => {
+    setOpen(open);
+    window.setTimeout(() =>
+      document.querySelector<HTMLElement>(`[data-sidebar] button[aria-label="${open ? "Close" : "Open"} sidebar"]`)?.focus()
+    );
+  };
   return (
     <Sidebar {...props}>
       {/* Header (designer 2026-12-02: back to the open/close button, sidebar open by default). Expanded: the logo home
@@ -337,7 +351,7 @@ export function AppSidebar({
             </SidebarMenuButton>
           </SidebarMenuItem>
           <Hint label="Close sidebar">
-            <Button variant="ghost" size="icon-sm" aria-label="Close sidebar" onClick={toggleSidebar} className="text-muted-foreground">
+            <Button variant="ghost" size="icon-sm" aria-label="Close sidebar" onClick={() => swap(false)} className="text-muted-foreground">
               <PanelLeftCloseIcon />
             </Button>
           </Hint>
@@ -348,7 +362,7 @@ export function AppSidebar({
               size="lg"
               tooltip="Open sidebar"
               aria-label="Open sidebar"
-              onClick={() => setOpen(true)}
+              onClick={() => swap(true)}
               className="group/logo justify-center"
             >
               <Image

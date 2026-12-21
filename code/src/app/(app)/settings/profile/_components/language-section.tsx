@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { LOCALES, type Locale, localeLabel } from "@/components/saella/language-picker";
 import { SettingsRow } from "@/components/saella/settings-row";
 import { SettingsInfo, SettingsSection } from "@/components/saella/settings-section";
+import { languageStore, useSetting } from "../../_components/settings-store";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 // Settings → Profile & preferences → Language (PRD-07 Language, read 2026-10-28 and 2026-12-01; live app
@@ -26,7 +26,7 @@ const BROWSER_LOCALE: Locale = "en"; // what this browser reports, for the previ
 
 export function LanguageSection() {
   const preview = useSearchParams().get("state") ?? "";
-  const [choice, setChoice] = useState<Choice>("browser");
+  const [choice, setChoice] = useSetting(languageStore, preview ? "browser" : undefined);
 
   function change(v: string) {
     const next = v as Choice;
@@ -38,7 +38,7 @@ export function LanguageSection() {
       });
       return;
     }
-    toast.success(`Saella now uses ${name}`, { description: "This prototype keeps its English copy." });
+    toast.success(`Language set to ${name}`, { description: "Saella still shows in English for now." });
   }
 
   return (

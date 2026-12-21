@@ -27,13 +27,16 @@ import { useFocusReturn } from "@/lib/use-focus-return";
 // - Keyboard shortcuts: only the keys the app really has.
 // - Contact support: ContactSupportDialog (components/features/support-dialog.tsx), mounted here once for the app.
 // - What's new: the releases (WhatsNewSheet); an orange dot here and on the item until the current one is opened.
+// - Replay tour: the main product tour again; on a section with its own tour, also "Replay this page's tour"
+//   (product-tours.tsx).
 const HELP_OPENER = "How do I ";
 
 export function HelpMenu() {
   const [shortcuts, setShortcuts] = useState(false);
   const [whatsNew, setWhatsNew] = useState(false);
   const unread = useWhatsNewUnread();
-  const onAgentPage = usePathname() === "/agent";
+  const pathname = usePathname();
+  const onAgentPage = pathname === "/agent";
   // The menu hands focus back to "?" when it closes; after Ask about Saella it goes to the composer instead, the caret
   // after "How do I ".
   const toComposer = useRef(false);

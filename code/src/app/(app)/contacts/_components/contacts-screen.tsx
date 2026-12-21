@@ -26,7 +26,7 @@ import { type DataTableColumn, revealOnRowHover } from "@/components/saella/data
 import { Hint } from "@/components/saella/hint";
 import { FilterChips } from "@/components/saella/filter-popover";
 import { UpdatedIndicator } from "@/components/saella/loading-status";
-import { SectionLoader, combineLoads, useSectionLoad } from "@/components/saella/section-loader";
+import { SectionLoadNote, SectionLoader, combineLoads, useSectionLoad } from "@/components/saella/section-loader";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -51,12 +51,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { type Contact, contactKey, fmt, formatDate, getContacts } from "@/lib/mock/contacts";
+import { type Contact, contactKey, formatDate, getContacts } from "@/lib/mock/contacts";
 import { rememberUpload } from "@/lib/mock/lead-agent";
 import { LeadsAgentButton } from "@/components/features/leads-agent-button";
 import { slowDelay, slowModeOf } from "@/lib/mock/delay";
 import { ImportDialog } from "@/components/features/import-dialog";
 import { type BookContact, addContact, deleteContact, editContact, invalidReason, isInvalid, useContactBook } from "./contact-book";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { ContactDialog } from "./contact-dialog";
 import { type ActivityState, ContactSheet } from "./contact-sheet";
 import { CONTACT_SKELETON_ROWS, contactSkeletonCell } from "./contacts-skeleton";
@@ -132,6 +133,8 @@ export function ContactsScreen() {
     return () => window.clearTimeout(t);
   }, [openAsk, router]);
   const [toDelete, setToDelete] = useState<BookContact | null>(null);
+  // The deleted row's menu is gone.
+  const deleteFocus = useFocusReturn(() => document.querySelector<HTMLElement>("#page-content input[type=search]"));
   const [viewingId, setViewingId] = useState<string | null>(params.get("contact"));
   const activityState = (["loading", "empty", "error"] as const).find((s) => s === params.get("activity")) as ActivityState | undefined;
 
@@ -146,7 +149,7 @@ export function ContactsScreen() {
     delayMs: slowDelay(slow, "table"),
     fail: slow === "fail" ? "error" : undefined,
     forceLoading,
-    // Rows arrive page by page, so the count gives real progress (PATTERNS.md §9.17).
+    // Rows arrive page by page, so the note counts them: "Loading · 1,500 of 4,675" (PATTERNS.md §9.17).
     total: summaryReady ? { count: all.length, unit: "contacts" } : undefined,
   });
   const viewing = all.find((c) => c.id === viewingId) ?? null;
@@ -337,7 +340,7 @@ export function ContactsScreen() {
 
   return (
     // Full height like Find companies (companies-screen.tsx); only the table scrolls.
-    <div className="-mb-8 flex h-[calc(100svh-8rem)] min-h-[560px] flex-col gap-4 md:gap-6">
+    <div className="-mb-8 flex h-[calc(100svh-8rem)] min-h-[35rem] flex-col gap-4 md:gap-6">
       {/* An empty book shows the main actions in its empty state instead, so the page keeps one solid button. */}
       <PageHeader
         title={LEADS_TITLE}
@@ -388,6 +391,8 @@ export function ContactsScreen() {
               <UpdatedIndicator {...combineLoads([summaryLoad, tableLoad])} />
             </CardDescription>
             <CardAction className="col-start-1 row-start-auto flex w-full flex-wrap justify-start gap-2 justify-self-stretch md:col-start-2 md:row-span-2 md:row-start-1 md:w-auto md:flex-nowrap md:justify-end md:justify-self-end">
+              {/* The table's note sits here: its sticky header row covers the table's own corner (PATTERNS.md §9.17). */}
+              <SectionLoadNote load={tableLoad} label="Contacts table" className="mr-1 self-center" />
               <InputGroup className="h-7 w-full md:w-64">
                 <InputGroupAddon align="inline-start">
                   <SearchIcon className="size-3.5" />
@@ -420,14 +425,10 @@ export function ContactsScreen() {
             <SectionLoader
               load={tableLoad}
               label="Contacts table"
+              note="placed"
               className="flex min-h-0 flex-1 flex-col"
               errorTitle="Contacts didn't load"
               alertClassName="m-4 w-auto"
-              status={
-                summaryReady
-                  ? `Loading ${fmt(all.length)} contacts…`
-                  : "Loading contacts…"
-              }
               skeleton={
                 <ContactsTableView
                   table={table}
@@ -487,7 +488,10 @@ export function ContactsScreen() {
             .map((c) => c.id);
           rememberUpload(ids);
         }}
-        onViewContacts={(t) => applyFilters({ ...NO_CONTACT_FILTERS, tags: t })}
+        onViewContacts={(t) => {
+          setQuery("");
+          applyFilters({ ...NO_CONTACT_FILTERS, tags: t });
+        }}
       />
       <ContactSheet
         contact={viewing}
@@ -524,7 +528,7 @@ export function ContactsScreen() {
         }}
       />
       <AlertDialog open={toDelete !== null} onOpenChange={(o) => !o && setToDelete(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent {...deleteFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {toDelete?.email}?</AlertDialogTitle>
             <AlertDialogDescription>

@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TagInput } from "@/components/saella/tag-input";
+import { useAskBeforeClose } from "@/components/saella/unsaved-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { type Contact, normalizeTags } from "@/lib/mock/contacts";
+import { useFocusReturn } from "@/lib/use-focus-return";
 
 // Add or edit one contact (PRD Contacts AC-CON-M-01 name, email, company, position; AC-CON-M-03 edit any
 // field). Email is the only required field (CON-SEQ-004). On edit, tags are replaced, not merged (CON-SEQ-003).
@@ -31,20 +33,32 @@ export function ContactDialog({
   onOpenChange: (open: boolean) => void;
   onSave: (draft: ContactDraft) => void;
 }) {
+  const focus = useFocusReturn(() => document.querySelector<HTMLElement>("#page-content input[type=search]"));
+  const changed = useRef(false);
+  const guard = useAskBeforeClose({
+    filled: () => changed.current,
+    title: contact ? "Discard your changes?" : "Discard this contact?",
+    description: contact ? "They aren't saved yet." : "It hasn't been added yet.",
+    close: () => onOpenChange(false),
+  });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+    <Dialog open={open} onOpenChange={guard.onOpenChange}>
+      <DialogContent className="sm:max-w-xl" {...focus}>
         {open && (
           <ContactForm
             key={contact?.id ?? "new"}
             contact={contact}
             tagSuggestions={tagSuggestions}
             takenBy={takenBy}
-            onCancel={() => onOpenChange(false)}
+            onCancel={() => guard.onOpenChange(false)}
+            onChanged={(on) => {
+              changed.current = on;
+            }}
             onSave={onSave}
           />
         )}
       </DialogContent>
+      {guard.ask}
     </Dialog>
   );
 }
@@ -54,15 +68,18 @@ function ContactForm({
   tagSuggestions,
   takenBy,
   onCancel,
+  onChanged,
   onSave,
 }: {
   contact?: Contact;
   tagSuggestions: string[];
   takenBy?: (draft: Pick<Contact, "email" | "company">) => Contact | undefined;
   onCancel: () => void;
+  /** Whether the form differs from how it opened. */
+  onChanged: (on: boolean) => void;
   onSave: (draft: ContactDraft) => void;
 }) {
-  const [d, setD] = useState<ContactDraft>({
+  const [start] = useState<ContactDraft>({
     firstName: contact?.firstName ?? "",
     lastName: contact?.lastName ?? "",
     email: contact?.email ?? "",
@@ -71,6 +88,8 @@ function ContactForm({
     phone: contact?.phone ?? "",
     tags: contact?.tags ?? [],
   });
+  const [d, setD] = useState(start);
+  useEffect(() => onChanged(JSON.stringify(d) !== JSON.stringify(start)));
   const [touched, setTouched] = useState(false);
   const taken = contact && EMAIL_RE.test(d.email.trim()) ? takenBy?.({ email: d.email.trim(), company: d.company.trim() }) : undefined;
   const emailError = !d.email.trim()
@@ -89,7 +108,8 @@ function ContactForm({
       onSubmit={(e) => {
         e.preventDefault();
         setTouched(true);
-        if (emailError) return;
+        // Focus the field with the error (PATTERNS.md §9.11).
+        if (emailError) return document.getElementById("ct-email")?.focus();
         onSave({
           ...d,
           email: d.email.trim().toLowerCase(),
@@ -112,7 +132,7 @@ function ContactForm({
         <div className="grid gap-6 sm:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="ct-first">First name</FieldLabel>
-            <Input id="ct-first" value={d.firstName} onChange={set("firstName")} autoFocus />
+            <Input id="ct-first" value={d.firstName} onChange={set("firstName")} />
           </Field>
           <Field>
             <FieldLabel htmlFor="ct-last">Last name</FieldLabel>
@@ -121,8 +141,8 @@ function ContactForm({
         </div>
         <Field data-invalid={(touched && emailError) || undefined}>
           <FieldLabel htmlFor="ct-email">Email</FieldLabel>
-          <Input id="ct-email" type="email" placeholder="name@company.com" value={d.email} onChange={set("email")} onBlur={() => setTouched(true)} aria-invalid={(touched && Boolean(emailError)) || undefined} />
-          {touched && emailError && <FieldError>{emailError}</FieldError>}
+          <Input id="ct-email" type="email" spellCheck={false} autoComplete="off" placeholder="name@company.com" value={d.email} onChange={set("email")} onBlur={() => setTouched(true)} aria-invalid={(touched && Boolean(emailError)) || undefined} aria-describedby={touched && emailError ? "ct-email-error" : undefined} />
+          {touched && emailError && <FieldError id="ct-email-error">{emailError}</FieldError>}
         </Field>
         <div className="grid gap-6 sm:grid-cols-2">
           <Field>

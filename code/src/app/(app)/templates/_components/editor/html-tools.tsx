@@ -254,7 +254,7 @@ function HtmlBlockDialog({ open, onOpenChange, initial, onApply }: { open: boole
                   <ChipRemove label={`Remove ${reference}`} onClick={() => setReference(null)} disabled={writing} />
                 </Badge>
               ) : (
-                <Hint label="Attach or paste a design image for the AI to recreate">
+                <Hint label="A design image for the AI to recreate">
                   <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => fileRef.current?.click()} disabled={writing}>
                     <ImageIcon data-icon="inline-start" />
                     Design reference

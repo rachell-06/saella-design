@@ -1,7 +1,7 @@
 "use client";
 
 import { SCROLL_DIALOG_TABLE } from "@/lib/scroll";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeftIcon, CircleCheckIcon, DownloadIcon, FileSpreadsheetIcon, TriangleAlertIcon, UploadIcon } from "lucide-react";
 import { TagInput } from "@/components/saella/tag-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -19,6 +19,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { cn } from "@/lib/utils";
 import { fmt, normalizeTags, tagsOf, upsertContacts, useContactsStore } from "@/lib/mock/contacts";
 import {
@@ -62,12 +63,15 @@ const VERDICT: Partial<Record<RowVerdict, { label: string; variant: "info" | "de
 export function ImportDialog({
   open,
   onOpenChange,
+  file,
   preview: openOn,
   onImported,
   onViewContacts,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** A file already picked somewhere else (attached in the agent chat): the dialog opens with it chosen. */
+  file?: File;
   /** Called once the contacts are written; the dialog then shows the result screen. */
   onImported: (result: ImportResult) => void;
   /** "View contacts" on the result screen, with the upload's tags. Without it the button reads "Done". */
@@ -77,6 +81,7 @@ export function ImportDialog({
 }) {
   const { contacts } = useContactsStore();
   const fileRef = useRef<HTMLInputElement>(null);
+  const focus = useFocusReturn();
   // Preview start (?import=…): the sample file, columns guessed.
   const [sample] = useState(() => {
     if (!openOn) return undefined;
@@ -120,11 +125,18 @@ export function ImportDialog({
     setResult(undefined);
   }
 
+  /** The error stands for the file just picked, so the one before it goes: Continue can't go on with that one. */
+  function refuse(message: string) {
+    setFileName(undefined);
+    setRows([]);
+    setMapping([]);
+    setFileError(message);
+  }
+
   function load(name: string, text: string) {
     const parsed = parseCsv(text).filter((r, i) => i === 0 || r.length > 1 || r[0]?.trim());
     if (parsed.length < 2) {
-      setFileError("This file has no rows under the header. Use the downloaded template.");
-      return;
+      return refuse("This file has no rows under the header. Use the downloaded template.");
     }
     setFileName(name);
     setFileError(undefined);
@@ -135,16 +147,22 @@ export function ImportDialog({
   function pickFile(file: File) {
     // Refused before parsing (EC-CON-04).
     if (file.size > MAX_FILE_BYTES) {
-      setFileError(`“${file.name}” is ${(file.size / 1024 / 1024).toFixed(1)} MB. Files can be up to 5 MB.`);
-      return;
+      return refuse(`“${file.name}” is ${(file.size / 1024 / 1024).toFixed(1)} MB. Files can be up to 5 MB.`);
     }
+    if (!/\.(csv|xlsx?)$/i.test(file.name)) return refuse(`“${file.name}” isn't a CSV or Excel file.`);
     if (/\.xlsx?$/i.test(file.name)) {
       // Excel is parsed on the server in the live app; this mock has no parser, so it previews sample rows.
       load(file.name, SAMPLE_FILE.text);
       return;
     }
-    file.text().then((t) => load(file.name, t), () => setFileError("We couldn't read this file. Try saving it again as CSV."));
+    file.text().then((t) => load(file.name, t), () => refuse("We couldn't read this file. Try saving it again as CSV."));
   }
+
+  useEffect(() => {
+    if (open && file) void Promise.resolve().then(() => pickFile(file));
+    // Once each time it opens; pickFile is a new function each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, file]);
 
   function download(name: string, text: string) {
     const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
@@ -158,7 +176,10 @@ export function ImportDialog({
 
   function next() {
     if (step === "file") {
-      if (!fileName) return setShowErrors(true);
+      if (!fileName) {
+        setShowErrors(true);
+        return document.getElementById("imp-choose")?.focus();
+      }
       setShowErrors(false);
       setStep("map");
     } else if (step === "map") {
@@ -187,6 +208,11 @@ export function ImportDialog({
     }, 700);
   }
 
+  function close() {
+    onOpenChange(false);
+    reset();
+  }
+
   const stepIndex = step === "file" ? 1 : step === "map" ? 2 : 3;
   const errorFileName = `${(fileName ?? "contacts").replace(/\.(csv|xlsx?|txt)$/i, "")}-errors.csv`;
 
@@ -196,14 +222,15 @@ export function ImportDialog({
       onOpenChange={(o) => {
         // Not while rows are being written: closing would hide whether the import finished (PATTERNS 9.14).
         if (!o && importing) return;
-        onOpenChange(o);
-        if (!o) reset();
+        if (o) onOpenChange(o);
+        else close();
       }}
     >
       {/* Review needs the 5-column table in full, so that step is wider. */}
       <DialogContent
         className={cn(step === "review" ? "sm:max-w-4xl" : "sm:max-w-3xl")}
         showCloseButton={!importing}
+        {...focus}
         onEscapeKeyDown={(e) => importing && e.preventDefault()}
         onInteractOutside={(e) => importing && e.preventDefault()}
       >
@@ -254,24 +281,24 @@ export function ImportDialog({
                 <FileSpreadsheetIcon className="size-6 text-muted-foreground" aria-hidden />
                 {fileName ? (
                   <p className="font-medium">
-                    {fileName} <span className="font-normal text-muted-foreground tabular-nums">· {fmt(rows.length - 1)} rows</span>
+                    {fileName} <span className="font-normal text-muted-foreground tabular-nums">· {fmt(rows.length - 1)} {rows.length === 2 ? "row" : "rows"}</span>
                   </p>
                 ) : (
                   <p className="text-muted-foreground">Drop a file here, or choose one. CSV or Excel, up to 5 MB and 1,000 rows.</p>
                 )}
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}>
+                  <Button id="imp-choose" type="button" variant="outline" aria-describedby="imp-help" onClick={() => fileRef.current?.click()}>
                     <UploadIcon data-icon="inline-start" />
                     {fileName ? "Choose another file" : "Choose file"}
                   </Button>
                 </div>
               </div>
               {fileError ? (
-                <FieldError>{fileError}</FieldError>
+                <FieldError id="imp-help">{fileError}</FieldError>
               ) : showErrors && !fileName ? (
-                <FieldError>Choose a file to upload</FieldError>
+                <FieldError id="imp-help">Choose a file to upload</FieldError>
               ) : (
-                <FieldDescription>
+                <FieldDescription id="imp-help">
                   Not sure about the format?{" "}
                   <Button type="button" variant="link" className="h-auto p-0" onClick={downloadTemplate}>
                     <DownloadIcon data-icon="inline-start" />
@@ -441,9 +468,8 @@ export function ImportDialog({
               </Button>
               <Button
                 onClick={() => {
-                  onOpenChange(false);
+                  close();
                   if (onViewContacts && result) onViewContacts(result.tags);
-                  reset();
                 }}
               >
                 {onViewContacts ? "View contacts" : "Done"}
@@ -452,7 +478,7 @@ export function ImportDialog({
           ) : (
             <>
               {/* Three buttons: Cancel alone on the far left, Back next to the main action (PATTERNS 9.10). */}
-              <Button variant="outline" className={cn(step !== "file" && "sm:mr-auto")} onClick={() => onOpenChange(false)} disabled={importing}>
+              <Button variant="outline" className={cn(step !== "file" && "sm:mr-auto")} onClick={close} disabled={importing}>
                 Cancel
               </Button>
               {step !== "file" && (
@@ -464,7 +490,7 @@ export function ImportDialog({
               {step === "review" ? (
                 <Button onClick={confirm} disabled={importing || !preview || toImport === 0}>
                   {importing && <Spinner data-icon="inline-start" />}
-                  {importing ? "Importing" : `Import ${fmt(toImport)} contacts`}
+                  {importing ? "Importing" : `Import ${fmt(toImport)} ${toImport === 1 ? "contact" : "contacts"}`}
                 </Button>
               ) : (
                 <Button onClick={next}>Continue</Button>

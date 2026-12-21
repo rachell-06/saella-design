@@ -1,18 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { delay } from "@/lib/mock/delay";
 import { cn } from "@/lib/utils";
 import { LoadingStatus, SectionError, SectionStalled } from "./loading-status";
 
 // Loading one data section of a page on its own (PATTERNS.md §9.17). The page frame (PageHeader, toolbar, card
 // headers) renders at once; each section (KPI strip, chart, table) waits on its own, so fast ones show first.
-//   0s     skeleton shaped like the real section (same count, size, columns), aria-busy on the region
-//   1s     a status line over the skeleton: the step, a progress bar with its percent, and how long it takes
-//          (designer 2026-11-14: real data loads slower than the demo; say how long to wait). Real percent when the
-//          work can be counted (rows arriving page by page), else an estimate from the usual duration that stops
-//          at 95% until the data is in (LoadingStatus)
-//   15s    an Alert with Retry over the skeleton; the request may still finish
+//   0s     the section's real frame (labels, grid, dates, column headers), only the numbers missing: "—" values,
+//          empty funnel tracks, a flat chart line, light table bars. Those placeholders pulse slowly; aria-busy on
+//          the region. No spinner (designer 2026-12-18)
+//   1s     a small grey note in the top-right corner, "Loading · ~4s" (or "Loading · 1,500 of 4,675" when the rows
+//          can be counted), then "Taking longer than usual" past the usual duration (LoadingStatus)
+//   15s    an Alert with Retry over the frame; the request may still finish
 //   error  an Alert with Retry in place of the section; sections that loaded stay
 //   revisit in the same session: the section shows at once, with "Updating… · Updated 2 min ago" (UpdatedIndicator)
 // The demo computes mock data at once; this hook only times the wait. In production `load` would fetch and the
@@ -21,7 +21,7 @@ import { LoadingStatus, SectionError, SectionStalled } from "./loading-status";
 export const SLOW_AFTER_MS = 1000;
 export const STALLED_AFTER_MS = 15000;
 
-/** waiting: under 1s · slow: 1–15s, show the status line and progress · stalled: over 15s, offer Retry. */
+/** waiting: under 1s · slow: 1–15s, show the note · stalled: over 15s, offer Retry. */
 export type LoadStage = "waiting" | "slow" | "stalled";
 
 export type SectionLoad = {
@@ -33,11 +33,11 @@ export type SectionLoad = {
   /** When the copy on screen arrived (ms), for "Updated 2 min ago". */
   updatedAt: number | null;
   retry: () => void;
-  /** Changes on every try, so the progress restarts on Retry. */
+  /** Changes on every try, so the note restarts on Retry. */
   attemptKey: string;
-  /** How long this load usually takes (ms), for the estimated progress and "usually ~8s". */
+  /** How long this load usually takes (ms), for "Loading · ~8s". */
   estimateMs: number;
-  /** What is being counted, when the load can be counted (rows arriving page by page): real progress. */
+  /** What is being counted, when the load can be counted (rows arriving page by page): "1,500 of 4,675". */
   total?: LoadTotal;
 };
 
@@ -68,7 +68,7 @@ export function useSectionLoad(
     forceLoading?: boolean;
     /** How long it usually takes. In production: from past loads of this section; the demo uses the delay. */
     estimateMs?: number;
-    /** Set when the rows can be counted as they arrive: the status shows "1,500 / 4,675 contacts" and a real percent. */
+    /** Set when the rows can be counted as they arrive: the note shows "Loading · 1,500 of 4,675". */
     total?: LoadTotal;
   } = {}
 ): SectionLoad {
@@ -101,9 +101,9 @@ export function useSectionLoad(
     };
   }, [key, attempt, delayMs, fail, instant, forceLoading]);
 
-  // Stage timers while the request is out.
+  // Stage timers while the request is out (also for the held preview, so ?state=loading shows the note).
   useEffect(() => {
-    if (instant || settled) return;
+    if ((instant && !forceLoading) || settled) return;
     const t = `${key}#${attempt}`;
     const slow = window.setTimeout(() => setStageOf({ token: t, stage: "slow" }), SLOW_AFTER_MS);
     const stalled = window.setTimeout(() => setStageOf({ token: t, stage: "stalled" }), STALLED_AFTER_MS);
@@ -111,7 +111,7 @@ export function useSectionLoad(
       window.clearTimeout(slow);
       window.clearTimeout(stalled);
     };
-  }, [key, attempt, instant, settled]);
+  }, [key, attempt, instant, settled, forceLoading]);
 
   const retry = useCallback(() => setAttempt((a) => a + 1), []);
   const stage = stageOf?.token === token ? stageOf.stage : "waiting";
@@ -135,60 +135,87 @@ export function combineLoads(loads: SectionLoad[]) {
   return { refreshing: refreshing.length > 0, updatedAt: times.length ? Math.min(...times) : null };
 }
 
+// The note, handed to a frame that places it itself (SectionLoader note="placed").
+const NoteContext = createContext<React.ReactNode>(null);
+
+function noteFor(load: SectionLoad, label: string, className?: string) {
+  return (
+    <LoadingStatus
+      key={load.attemptKey}
+      show={load.stage === "slow"}
+      estimateMs={load.estimateMs}
+      total={load.total}
+      label={label}
+      className={className}
+    />
+  );
+}
+
 /**
- * One section's region: the skeleton while loading (status line with progress after 1s, Alert + Retry after 15s), an Alert
- * in place of the section on error, the section itself when ready. The skeleton must match the real section's
- * size so nothing moves when the data arrives.
+ * The "Loading · ~4s" note where the page places it, for a section whose top-right corner is taken (a card header
+ * with controls, a sticky table header). Use with SectionLoader note="placed".
+ * - inside the frame, no props: e.g. in a board's header, before its controls.
+ * - outside the region, with `load` and `label`: e.g. in the card header above a table.
+ * Renders nothing once the section has loaded.
+ */
+export function SectionLoadNote({ load, label, className }: { load?: SectionLoad; label?: string; className?: string }) {
+  const fromFrame = useContext(NoteContext);
+  if (!load) return fromFrame;
+  return load.status === "loading" ? noteFor(load, label ?? "", className) : null;
+}
+
+/**
+ * One section's region: its real frame while loading (the note after 1s, Alert + Retry after 15s), an Alert in place
+ * of the section on error, the section itself when ready. The frame must match the real section's size so nothing
+ * moves when the data arrives.
  */
 export function SectionLoader({
   load,
   label,
   skeleton,
-  status,
   errorTitle,
   className,
   alertClassName,
-  statusAt = "center",
+  note = "corner",
+  noteClassName,
+  stalledAt = "center",
   children,
 }: {
   load: SectionLoad;
-  /** What the section is, for the region's name and the Alerts, e.g. "Send volume". */
+  /** What the section is, for the region's name, the note (screen readers) and the Alerts, e.g. "Send volume". */
   label: string;
-  /** Same layout as the loaded section: same cells, height, columns and rows. */
+  /** The section's real frame with the numbers missing: same cells, labels, height, columns and rows. */
   skeleton: React.ReactNode;
-  /** The status line after 1s: the step being done (the bar, percent and time are added). */
-  status: string;
   /** Alert title on error; default "<label> didn't load". */
   errorTitle?: string;
   className?: string;
-  /** Where the status line and the 15s Alert sit over the skeleton: centre, or near the top of a tall group. */
-  statusAt?: "center" | "top";
   /** Extra classes for the error Alert, e.g. side margins inside a flush card. */
   alertClassName?: string;
+  /** corner: over the frame's top-right corner (noteClassName lines it up with the frame's padding) · placed: the
+   *  page puts <SectionLoadNote /> where it fits. */
+  note?: "corner" | "placed";
+  /** Moves the corner note; default lines up with a KPI cell's label. */
+  noteClassName?: string;
+  /** Where the 15s Alert sits over the frame: centre, or near the top of a tall group. */
+  stalledAt?: "center" | "top";
   children: React.ReactNode;
 }) {
   const loading = load.status === "loading";
+  const placed = note === "placed";
+  const noteEl = noteFor(load, label, placed ? undefined : cn("pointer-events-none absolute top-3.5 right-4", noteClassName));
   return (
     <div role="region" aria-label={label} aria-busy={loading || load.refreshing || undefined} className={cn("min-w-0", className)}>
       {load.status === "error" ? (
         <SectionError title={errorTitle ?? `${label} didn't load`} onRetry={load.retry} className={alertClassName} />
       ) : loading ? (
         <div className="relative">
-          {skeleton}
-          <div className={cn("pointer-events-none absolute inset-0 flex justify-center p-3", statusAt === "top" ? "items-start pt-28" : "items-center")}>
-            {load.stage === "stalled" ? (
+          <NoteContext.Provider value={placed ? noteEl : null}>{skeleton}</NoteContext.Provider>
+          {!placed && noteEl}
+          {load.stage === "stalled" && (
+            <div className={cn("pointer-events-none absolute inset-0 flex justify-center p-3", stalledAt === "top" ? "items-start pt-28" : "items-center")}>
               <SectionStalled label={label} onRetry={load.retry} className="pointer-events-auto" />
-            ) : (
-              <LoadingStatus
-                key={load.attemptKey}
-                show={load.stage === "slow"}
-                estimateMs={load.estimateMs}
-                total={load.total}
-              >
-                {status}
-              </LoadingStatus>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       ) : (
         children

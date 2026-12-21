@@ -15,7 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { campaignStatus, emailList } from "./result-cards";
 import { saveEmailWho, useEmailEdits } from "./email-edits";
-import { type RunState, batchSize, n, resultsIn } from "./run-model";
+import { type RunState, batchSize, n, resultsIn, target } from "./run-model";
 
 /** Who a follow-up can go to: what the campaign can measure about each recipient. */
 const CONDITIONS = ["Didn't open email 1", "Opened, didn't reply", "Clicked, didn't reply", "Didn't reply yet"];
@@ -36,6 +36,7 @@ export function day1State(s: RunState): React.ReactNode {
 
 /** Emails 2 and 3 go out on the plan's rhythm with no further OK (storyboard 2026-12-02). */
 export function followState(s: RunState): React.ReactNode {
+  if (s.paused) return <StatusBadge status="paused" />;
   return <Badge variant="secondary">{resultsIn(s) ? "Goes out on its own" : "After email 1"}</Badge>;
 }
 
@@ -108,7 +109,7 @@ export function SequenceFlow({
     const day = i === 0 ? null : i === 1 ? 4 : 8;
     // Three levels (designer 2026-12-02): which email and when (bold, the day at the right), its subject (muted), and
     // only once email 1 has gone out, a green "Sent". No icon tiles, no "Waiting for your OK" / "After email 1" badges.
-    const when = day === null ? `Day 1 · ${n(batchSize(s, Math.max(1, s.batch)))} hotels` : `Day ${day}`;
+    const when = day === null ? `Day 1 · ${n(batchSize(s, Math.max(1, s.batch)))} ${target(s)}` : `Day ${day}`;
     const sent = day === null && resultsIn(s);
     const on = selected === i;
     return (

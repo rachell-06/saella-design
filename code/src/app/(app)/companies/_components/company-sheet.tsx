@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { CompanyStatusBadge } from "./companies-columns";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { type Company, countryLabel, formatDate, isicLabel, maskEmail, maskPhone, maskWebsite } from "@/lib/mock/companies";
 
 // Company detail in a Sheet (DESIGN.md §8.1). Contact details first (what the user unlocks for), masked until
@@ -31,6 +32,7 @@ export function CompanySheet({
   onUnlock: (company: Company) => void;
 }) {
   const c = company;
+  const focus = useFocusReturn();
   const canUnlock = c !== null && !unlocked && Boolean(c.email);
   return (
     <Sheet open={c !== null} onOpenChange={onOpenChange}>
@@ -38,9 +40,11 @@ export function CompanySheet({
         className="flex w-full flex-col gap-0 sm:max-w-md"
         // Focus the panel, not its first control: otherwise the email's copy tooltip opens by itself.
         onOpenAutoFocus={(e) => {
+          focus.onOpenAutoFocus();
           e.preventDefault();
           (e.currentTarget as HTMLElement).focus();
         }}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
       >
         {c && (
           <>
@@ -181,7 +185,7 @@ function Contact({ value, masked, link }: { value?: string; masked?: string; lin
   if (link) {
     const href = /^https?:\/\//i.test(value) ? value : `https://${value}`;
     return (
-      // Body colour, underline on hover: an outside link, not a Saella action.
+      // Body colour and a ↗: an outside link, not a Saella action.
       <Hint label={value}>
         <Button
           variant="link"

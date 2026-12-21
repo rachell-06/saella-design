@@ -16,7 +16,7 @@ export const emptyMeta: ComponentMeta = {
     usedIn: ["DataTable emptyState", "Campaigns board", "Leads", "Batch report (no results)", "New batch › Recipients", "Settings sections"],
     preferInstead: {
       "a lasting problem the user must fix": "Alert",
-      "data still loading": "SectionLoader skeleton",
+      "data still loading": "SectionLoader (the section's real frame)",
     },
   },
   tokens: ["--muted", "--foreground", "--muted-foreground", "--primary"],

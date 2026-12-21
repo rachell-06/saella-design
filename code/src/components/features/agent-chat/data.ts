@@ -150,8 +150,9 @@ export type Part =
 /** A file sent with one user turn (PRD-03 AC-AG-A-01/02): at most one image and one document, as in the live
  * composer. `url` is a local preview of an image. The thread history does not keep them (PRD-03 §Attachments are
  * turn-scoped), so seeded threads have none. */
-export type FileKind = "image" | "pdf" | "word" | "excel";
-export type SentFile = { name: string; kind: FileKind; bytes: number; url?: string };
+export type FileKind = "image" | "pdf" | "word" | "excel" | "csv";
+/** `raw`: the file itself, for a contact list the user goes on to upload. */
+export type SentFile = { name: string; kind: FileKind; bytes: number; url?: string; raw?: File };
 export type Message = { id: string; role: "user" | "agent"; parts: Part[]; attachments?: SentFile[]; at: string };
 
 export type Thread = {
@@ -268,7 +269,7 @@ export function performanceParts(found: Found = findHotel()): Part[] {
   const bounces = results.map((t) => rate(t.bounces, t.sent)!.text).join(" and ");
   const sending = results.find((t) => t.sending);
   const sendingNote = sending
-    ? ` “${sending.name}” is still sending (${sending.sending!.sent.toLocaleString("en-US")} of ${sending.sending!.recipients.toLocaleString("en-US")} so far), so its numbers will move.`
+    ? ` “${sending.name}” is still sending (${sending.sending!.sent.toLocaleString("en-US")} of ${sending.sending!.recipients.toLocaleString("en-US")} sent), so its numbers will move.`
     : "";
   const above = results.every((t) => pct(t.opens, t.delivered) >= BENCH.open && pct(t.clicks, t.delivered) >= BENCH.click);
   const which = results.length === 1 ? "its template" : results.length === 2 ? "both templates" : `all ${results.length} templates`;
@@ -327,8 +328,8 @@ const HOTEL_SAMPLE = { sample: { first_name: "Minh", company: "Lotus Hotel Co., 
 
 const LOOKBOOK_PREVIEW: DraftPreview = {
   from: SENDER,
-  subject: "A tile range made for tropical facades",
-  body: "Hi {{first_name}},\n\nOur new lookbook shows glazed tiles tested for Singapore's heat and rain, with project photos from three facades.\n\nWould a printed copy be useful for {{company}}?\n\nLinh Tran\nNorthwind Ceramics",
+  subject: "Song Hong tiles, the 2026 lookbook",
+  body: "Hi {{first_name}},\n\nI'm Linh from Northwind Ceramics, a tile workshop in Bat Trang, Vietnam. Our new lookbook shows the Song Hong range in all eight glazes, photographed in hotel bathrooms and lobbies we tiled this year.\n\nI can post a printed copy to {{company}}, with a few loose tiles so you can check the glaze in daylight.\n\nLinh Tran\nNorthwind Ceramics",
   sample: { first_name: "Wei Ling", company: "Kallang Studio Pte. Ltd." },
   sampleLabel: "Shown for Wei Ling Tan, Kallang Studio Pte. Ltd.",
 };
@@ -354,8 +355,8 @@ function sendApproval(id = uid("ap")): Extract<Part, { kind: "approval" }> {
     preview: {
       from: SENDER,
       to: "752 people tagged “hotel”",
-      subject: "Our 2027 tile catalog, in case you missed it",
-      body: "Hi {{first_name}},\n\nLast week I sent our 2027 ceramics catalog. If {{company}} is planning room or lobby work next year, pages 12–19 show the glazed tiles most hotels pick.\n\nShall I send prices for your region?\n\nLinh Tran\nNorthwind Ceramics",
+      subject: "Who buys tiles at {{company}}?",
+      body: "Hi {{first_name}},\n\nI sent our tile catalog last week. Pages 12–19 are the Song Hong wall tiles, the ones hotels order most for bathrooms.\n\nIf someone else at {{company}} handles this, a forward is all I need.\n\nLinh",
       ...HOTEL_SAMPLE,
     },
     editHref: "/templates/t2/edit",
@@ -711,7 +712,7 @@ const done = (title: string, duration: string, detail?: string): AgentStep => ({
 const FU_STEPS: ScriptStep[] = [
   { title: "Find campaign “Hotel buyers – Vietnam”", ms: 600 },
   { title: "Write Follow-up 2 and Follow-up 3", ms: 1600, detail: "Same tone as the intro; each one shorter than the last." },
-  { title: "Check dates in “Holiday pricing note”", ms: 500 },
+  { title: "Check the price deadline in “Holiday pricing note”", ms: 500 },
   { title: "Check the Da Nang audience", ms: 1100, detail: "191 matched · 5 unreachable left out · 186 to send. Nothing is sent yet." },
 ];
 
@@ -722,15 +723,15 @@ const FOLLOW_UPS = [
     key: "fu2",
     name: "Follow-up 2 – samples offer",
     when: "4 days after Follow-up 1, to people who haven't replied",
-    subject: "Free tile samples for {{company}}?",
-    body: "Hi {{first_name}},\n\nIf it helps your team decide, we can send {{company}} a box of six glazed tile samples at no cost, so you can check colour and finish on site.\n\nReply with a delivery address and they ship this week.\n\nLinh Tran\nNorthwind Ceramics",
+    subject: "Six glazes to try on site",
+    body: "Hi {{first_name}},\n\nWe've packed a sample box for {{company}}: six Song Hong glazes, so your team can check the colour against your own walls and lighting.\n\nHotels don't pay for samples. Reply with a delivery address and they ship this week.\n\nLinh",
   },
   {
     key: "fu3",
     name: "Follow-up 3 – last note",
     when: "6 days after Follow-up 2, to people who haven't replied",
-    subject: "Closing the loop, {{first_name}}",
-    body: "Hi {{first_name}},\n\nI won't keep writing. If tiles for {{company}} come up next year, the catalog and samples offer stand; just reply to this email.\n\nLinh Tran\nNorthwind Ceramics",
+    subject: "Tiles for next year",
+    body: "Hi {{first_name}},\n\nThis is my last note for now. If {{company}} plans a refit in 2027, a reply to this email reaches me directly and the samples are still yours.\n\nLinh",
   },
 ];
 
@@ -781,8 +782,8 @@ export function followUpParts(gates: FlowStep[], id: (key: string) => string = u
 
   const holiday: DraftPreview = {
     from: SENDER,
-    subject: "2027 prices hold until January 15",
-    body: "Hi {{first_name}},\n\nA short note before the holidays: orders placed by January 15 keep this year's prices, including delivery to {{company}}.\n\nLinh Tran\nNorthwind Ceramics",
+    subject: "2026 prices end December 15",
+    body: "Hi {{first_name}},\n\nOrders confirmed by December 15 keep this year's prices, delivery to {{company}} included. Our 2027 price list starts on January 1.\n\nLinh",
     ...HOTEL_SAMPLE,
   };
   if (gates.includes("edit")) {
@@ -792,7 +793,7 @@ export function followUpParts(gates: FlowStep[], id: (key: string) => string = u
       step: "edit",
       action: "Edit “Holiday pricing note”",
       details: [
-        { label: "Change", value: "Price deadline moved from December 31 to January 15" },
+        { label: "Change", value: "Price deadline set to December 15, as in the price list" },
         { label: "Subject", value: holiday.subject },
       ],
       note: "The template stays inactive.",
@@ -826,8 +827,8 @@ export function followUpParts(gates: FlowStep[], id: (key: string) => string = u
     preview: {
       from: SENDER,
       to: "186 people tagged “resort”",
-      subject: "Ceramic tiles for hotel and resort projects",
-      body: "Hi {{first_name}},\n\nNorthwind Ceramics makes glazed wall and floor tiles for hotels across Vietnam. Our 2027 catalog is attached, with lobby, bathroom and pool ranges.\n\nWould it help if I sent prices for {{company}}?\n\nLinh Tran\nNorthwind Ceramics",
+      subject: "The 2026 tile catalog for {{company}}",
+      body: "Hi {{first_name}},\n\nI'm Linh from Northwind Ceramics. We make glazed wall and floor tiles at our workshop in Bat Trang, mostly for hotels and resorts, plus the matching bathroom pieces.\n\nOur catalog shows the Song Hong range in eight glazes, with hotel prices from 280,000 VND per m². If {{company}} has a refit planned in Da Nang, samples cost you nothing.\n\nLinh Tran\nNorthwind Ceramics",
       sample: { first_name: "Thu", company: "Mekong Resort Co., Ltd." },
       sampleLabel: "Shown for Thu Le, Mekong Resort Co., Ltd.",
     },
@@ -842,7 +843,7 @@ export function followUpParts(gates: FlowStep[], id: (key: string) => string = u
     ...(steps.length ? [{ kind: "steps" as const, steps }] : []),
     {
       kind: "text",
-      text: "I wrote Follow-up 2 and Follow-up 3, moved the price deadline in “Holiday pricing note” and got the Da Nang send ready.",
+      text: "I wrote Follow-up 2 and Follow-up 3, set the price deadline in “Holiday pricing note” to December 15 and got the Da Nang send ready.",
     },
     { kind: "queue", count: approvals.length },
     ...approvals,

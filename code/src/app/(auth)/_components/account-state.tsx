@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClockIcon, LockIcon, MailOpenIcon, TriangleAlertIcon, UserXIcon, UsersIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -38,10 +38,28 @@ const PREVIEW_EMAIL: Record<AccountState, string> = {
   disabled: `thu@${DOMAIN}`,
 };
 
-export function AccountStatePanel({ initial, email }: { initial: AccountState; email?: string }) {
+export function AccountStatePanel({
+  initial,
+  email,
+  onSignOut,
+}: {
+  initial: AccountState;
+  email?: string;
+  /** Back to an empty sign-in form: these screens are /login itself, so a link there would change nothing. */
+  onSignOut: () => void;
+}) {
   const router = useRouter();
   const [state, setState] = useState<AccountState>(initial);
+  // Where the user asked to join from, to go back there when they cancel the request.
+  const [askedFrom, setAskedFrom] = useState<AccountState>("claimed");
   const [busy, setBusy] = useState<string | null>(null);
+  // Asked to join or cancelled: the button pressed is gone, so focus goes to the new title.
+  const title = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(state);
+  useEffect(() => {
+    if (shown.current !== state) title.current?.focus();
+    shown.current = state;
+  }, [state]);
   const address = email || PREVIEW_EMAIL[initial];
 
   // Mock round trip so the buttons show their loading state.
@@ -54,7 +72,7 @@ export function AccountStatePanel({ initial, email }: { initial: AccountState; e
   };
 
   const signOut = (
-    <Button variant="outline" onClick={() => router.push("/login")}>
+    <Button variant="outline" disabled={busy !== null} onClick={onSignOut}>
       Sign out
     </Button>
   );
@@ -65,6 +83,7 @@ export function AccountStatePanel({ initial, email }: { initial: AccountState; e
       aria-busy={busy === "ask" || undefined}
       onClick={() =>
         run("ask", () => {
+          setAskedFrom(state);
           setState("requested");
           toast.success("Request sent", { description: "The workspace admin has been notified." });
         })
@@ -91,7 +110,7 @@ export function AccountStatePanel({ initial, email }: { initial: AccountState; e
             aria-busy={busy === "cancel" || undefined}
             onClick={() =>
               run("cancel", () => {
-                setState("none");
+                setState(askedFrom);
                 toast("Request cancelled");
               })
             }
@@ -173,7 +192,7 @@ export function AccountStatePanel({ initial, email }: { initial: AccountState; e
     <div className="flex w-full max-w-md flex-col items-center gap-6 text-center">
       <div className="flex flex-col items-center gap-4">
         <v.icon className="size-12 text-brand" aria-hidden />
-        <h1 className="font-heading text-3xl font-medium tracking-title">{v.title}</h1>
+        <h1 ref={title} tabIndex={-1} className="font-heading text-3xl font-medium tracking-title outline-none">{v.title}</h1>
         <p className="text-muted-foreground">{v.body}</p>
       </div>
       {v.extra}

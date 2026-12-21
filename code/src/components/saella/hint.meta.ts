@@ -6,7 +6,7 @@ export const hintMeta: ComponentMeta = {
   description:
     "Hint: a short tooltip on hover or keyboard focus, on the shadcn Tooltip; replaces native title= (PATTERNS.md §9.13). LockedTip (components/saella/locked-tip.tsx): the reason on a disabled control, through a focusable span because a disabled button gets no pointer events (PATTERNS.md §9.12).",
   variants: {
-    "Hint label=": "One sentence, ~12 words max. No label renders the child alone, so pass undefined when there is nothing to say.",
+    "Hint label=": "Read at a glance: 10 words max (lint saella/short-hint), what the user gets or must do, nothing already visible (names, labels). No label renders the child alone, so pass undefined when there is nothing to say.",
     "Hint side=": "Only when the default (top) would cover what the user is reading.",
     "Hint on a non-interactive element": "Give the child tabIndex={0} when the hint carries information the user needs (e.g. the 'Email on file' icon).",
     "LockedTip reason=": "Wrap the disabled control; no reason renders the child alone, so one markup serves both states.",
@@ -30,7 +30,7 @@ export const hintMeta: ComponentMeta = {
     "Native title= anywhere but truncated text (lint: saella/no-native-title).",
     "Hint straight on a disabled Button (never opens): use LockedTip.",
     "A tooltip on every number or cell, or one repeating the visible label.",
-    "Paragraphs, lists or headings in a tooltip; anything past ~12 words.",
+    "Paragraphs, lists or headings in a tooltip; anything past 10 words; how the system works; pleasantries ('I'll tell you when…').",
     "A business rule written as text on the page instead of a locked control + reason (PATTERNS.md §9.15).",
     "A local tooltip wrapper or LockedTip copy inside a screen.",
   ],

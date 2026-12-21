@@ -6,11 +6,13 @@ import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { type Company, STATUSES, formatDate, isicLabel } from "@/lib/mock/companies";
 import { spendCredits } from "@/lib/mock/credits";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
+import { ignoreSecondClick } from "@/lib/second-click";
+import { useFocusReturn } from "@/lib/use-focus-return";
 
 // Export from Leads › Unlocked, after the live app's CompaniesExportButton.tsx + api/export/companies (#116):
 // - One file, one row per company, the live columns: Company Name, Representative, Phone, Email, Status, Date Founded,
@@ -40,9 +42,10 @@ export function ExportDialog({
   balance: number;
   onOpenChange: (open: boolean) => void;
 }) {
+  const focus = useFocusReturn();
   return (
     <Dialog open={rows !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" {...focus}>
         {rows && <ExportForm rows={rows} selection={selection} balance={balance} onDone={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
@@ -108,12 +111,18 @@ function ExportForm({
             step={100}
             value={draft}
             aria-invalid={invalid || undefined}
+            aria-describedby="export-rows-help"
             onChange={(e) => setDraft(e.target.value)}
             className="tabular-nums"
           />
-          <FieldDescription>
-            {invalid ? `Enter 1 to ${n(cap)}.` : `Up to ${n(cap)}${cap === EXPORT_MAX_ROWS ? " per export" : ""}.`}
-          </FieldDescription>
+          {invalid ? (
+            <FieldError id="export-rows-help">Enter 1 to {n(cap)}.</FieldError>
+          ) : (
+            <FieldDescription id="export-rows-help">
+              Up to {n(cap)}
+              {cap === EXPORT_MAX_ROWS ? " per export" : ""}.
+            </FieldDescription>
+          )}
         </Field>
       )}
       <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 rounded-lg border px-4 py-3 text-sm tabular-nums">
@@ -129,7 +138,7 @@ function ExportForm({
             <Button
               type="button"
               variant="link"
-              className="h-auto border-0 p-0 text-inherit underline underline-offset-3"
+              className="-mx-0.5 h-auto rounded-sm border-0 px-0.5 py-0 font-medium text-inherit hover:bg-foreground/5"
               onClick={() => setTopUp(true)}
             >
               Top up credits
@@ -141,7 +150,7 @@ function ExportForm({
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" disabled={invalid || short || count === 0}>
+        <Button type="submit" disabled={invalid || short || count === 0} onClick={ignoreSecondClick}>
           <DownloadIcon data-icon="inline-start" />
           Export for {credits(cost)}
         </Button>

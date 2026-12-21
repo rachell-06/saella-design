@@ -26,6 +26,8 @@ import { FileAttachment } from "@/components/features/agent-chat/file-attachment
 import type { SentFile } from "@/components/features/agent-chat/data";
 import { Spinner } from "@/components/ui/spinner";
 import { Hint } from "@/components/saella/hint";
+import { UnsavedDialog } from "@/components/saella/unsaved-dialog";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { EmailBody } from "@/components/features/email-body";
 import { type Block, SAMPLE_VALUES, type TemplateKind, newBlockId, resolveTags } from "@/lib/mock/templates";
 
@@ -44,8 +46,8 @@ import { type Block, SAMPLE_VALUES, type TemplateKind, newBlockId, resolveTags }
 const REFINES = ["Make it shorter", "Make it friendlier", "Make it more formal", "End with a clear question"];
 /** Starting points for an empty email: they fill the brief, for the user to finish. */
 const STARTERS = [
-  "Introduce our products to purchasing managers",
-  "Offer free samples, no strings attached",
+  "Introduce our tiles to hotel buyers",
+  "Offer samples to hotels",
   "Invite them to our trade fair booth",
 ];
 
@@ -102,6 +104,11 @@ export function WriteWithSaellaDialog({
   const [reference, setReference] = useState<SentFile | null>(null);
   /** The brief box is open over a draft (Edit) or instead of changing the email ("Write a new email instead"). */
   const [briefOpen, setBriefOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const focus = useFocusReturn();
+  // The first box gets its focus from the dialog, so the button that opened it can get it back; a box swapped in
+  // later takes it itself.
+  const [shown, setShown] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -120,9 +127,16 @@ export function WriteWithSaellaDialog({
       setChange("");
       setBriefOpen(false);
       if (fresh)
-        setDraft({ name: nameFrom(prompt), subject: SUBJECT_FOR[kind], preheader: PREHEADER_FOR[kind], blocks: newEmail(kind, prompt) });
+        setDraft({ name: nameFrom(prompt), subject: cannedFor(kind, prompt).subject, preheader: cannedFor(kind, prompt).preheader, blocks: newEmail(kind, prompt) });
       else setDraft((d) => (d ? { ...d, blocks: refine(d.blocks) } : { blocks: refine(current) }));
     }, 1400);
+  }
+
+  /** Esc, outside, the X or Cancel: a draft or a typed change asks first (designer 2026-12-16). The brief needs no
+   *  question: it is still there next time. */
+  function requestClose(next: boolean) {
+    if (!next && !writing && (draft || change.trim())) setAsking(true);
+    else close(next);
   }
 
   function close(next: boolean) {
@@ -133,6 +147,7 @@ export function WriteWithSaellaDialog({
       setPhase("idle");
       setChange("");
       setBriefOpen(false);
+      setShown(false);
     }
   }
 
@@ -142,8 +157,16 @@ export function WriteWithSaellaDialog({
   const box: "brief" | "change" = briefOpen || (!draft && !editing) ? "brief" : "change";
 
   return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="sm:max-w-5xl" showCloseButton={!writing}>
+    <Dialog open={open} onOpenChange={requestClose}>
+      <DialogContent
+        className="sm:max-w-5xl"
+        showCloseButton={!writing}
+        onOpenAutoFocus={() => {
+          focus.onOpenAutoFocus();
+          setShown(true);
+        }}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <SparklesIcon className="size-4 text-brand" aria-hidden />
@@ -154,7 +177,7 @@ export function WriteWithSaellaDialog({
               ? draft
                 ? "Change one thing at a time, or use the draft as it is."
                 : "Say what to change, or pick a quick fix. Your subject stays as it is."
-              : "Say who it's for and what you offer. Saella writes the subject and the email; you check it before it goes in."}
+              : "Say who it's for and what you offer. You check the draft before it goes in."}
           </DialogDescription>
         </DialogHeader>
 
@@ -165,13 +188,14 @@ export function WriteWithSaellaDialog({
               <>
                 <Composer
                   id="ws-brief"
+                  takeFocus={shown}
                   label="What should the email say?"
                   value={prompt}
                   onChange={setPrompt}
                   placeholder={
                     kind === "design"
                       ? "e.g. A poster for our new celadon tile range, aimed at hotel designers"
-                      : "e.g. Introduce our hotel tableware to purchasing managers in Vietnam, friendly and short"
+                      : "e.g. Introduce our Song Hong tiles to hotel buyers in Da Nang, short and friendly"
                   }
                   disabled={writing}
                   reference={reference}
@@ -204,10 +228,11 @@ export function WriteWithSaellaDialog({
                 )}
                 <Composer
                   id="ws-change"
+                  takeFocus={shown}
                   label={draft ? "Change one thing" : "What should change?"}
                   value={change}
                   onChange={setChange}
-                  placeholder={draft ? "e.g. Shorten the intro, or mention free samples" : "e.g. Shorter and warmer, and mention free samples"}
+                  placeholder={draft ? "e.g. Shorten the intro, or mention samples" : "e.g. Shorter and warmer, and mention samples"}
                   disabled={writing}
                   reference={reference}
                   onReference={setReference}
@@ -271,7 +296,7 @@ export function WriteWithSaellaDialog({
                   {draft ? "Back to the draft" : "Change this email instead"}
                 </Button>
               )}
-              <Button variant="outline" onClick={() => close(false)} disabled={writing}>
+              <Button variant="outline" onClick={() => requestClose(false)} disabled={writing}>
                 Cancel
               </Button>
               {/* An AI action: variant ai, never solid (button.meta.ts). */}
@@ -310,7 +335,7 @@ export function WriteWithSaellaDialog({
               <Button variant="ghost" className="sm:mr-auto" onClick={() => setBriefOpen(true)} disabled={writing}>
                 Write a new email instead
               </Button>
-              <Button variant="outline" onClick={() => close(false)} disabled={writing}>
+              <Button variant="outline" onClick={() => requestClose(false)} disabled={writing}>
                 Cancel
               </Button>
               <Button variant="ai" onClick={() => write(false)} disabled={writing || !change.trim()}>
@@ -321,6 +346,16 @@ export function WriteWithSaellaDialog({
           )}
         </DialogFooter>
       </DialogContent>
+      <UnsavedDialog
+        open={asking}
+        title={draft ? "Discard this draft?" : "Discard what you typed?"}
+        description={draft ? "It isn't in your email yet." : "Your email stays as it is."}
+        onKeepEditing={() => setAsking(false)}
+        onDiscard={() => {
+          setAsking(false);
+          close(false);
+        }}
+      />
     </Dialog>
   );
 }
@@ -332,6 +367,7 @@ export function WriteWithSaellaDialog({
  */
 function Composer({
   id,
+  takeFocus,
   label,
   value,
   onChange,
@@ -341,6 +377,8 @@ function Composer({
   onReference,
 }: {
   id: string;
+  /** Focus it as it comes on screen. */
+  takeFocus: boolean;
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -420,7 +458,7 @@ function Composer({
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           disabled={disabled}
-          autoFocus
+          autoFocus={takeFocus}
           aria-invalid={Boolean(error) || undefined}
           // A pasted image becomes the style reference, as in the live app and the agent composer.
           onPaste={(e) => {
@@ -432,7 +470,7 @@ function Composer({
           className="max-h-48 min-h-24"
         />
         <InputGroupAddon align="block-end">
-          <Hint label="Add a style reference: Saella matches its look. Or paste or drop an image here.">
+          <Hint label="Saella matches its look. Paste or drop works too.">
             <InputGroupButton size="icon-sm" aria-label="Add a style reference image" disabled={disabled} onClick={() => fileRef.current?.click()}>
               <ImageIcon />
             </InputGroupButton>
@@ -445,42 +483,65 @@ function Composer({
   );
 }
 
-const SUBJECT_FOR: Record<TemplateKind, string> = {
-  letter: "{{recipient_first_name}}, samples for {{company_name}}?",
-  design: "New celadon tiles for {{company_name}}",
-};
-const PREHEADER_FOR: Record<TemplateKind, string> = {
-  letter: "A few pieces to try, sent free, no follow-up calls",
-  design: "Eight glazes, samples at your door in five days",
-};
+// Canned drafts, one per kind of brief (samples, a fair, or an introduction). The brief picks the draft; its words are
+// never pasted into a sentence. Copy rules: PATTERNS 9.27. Real output comes from the generator and honours saved
+// agent instructions (AC-EC-G-06).
+type Canned = { subject: string; preheader: string; body: string[]; button: { label: string; url: string } };
 
-// Canned drafts. Real output comes from the generator and honours saved agent instructions (AC-EC-G-06).
+const LETTERS: Record<"samples" | "fair" | "intro", Canned> = {
+  samples: {
+    subject: "Tile samples for {{company_name}}",
+    preheader: "Pick up to six Song Hong glazes",
+    body: [
+      "I'm Linh from Northwind Ceramics. We make glazed wall and floor tiles for hotels at our workshop in Bat Trang.",
+      "If {{company_name}} has rooms or a lobby to redo next year, I can send you samples of our Song Hong range at no cost. Pick up to six glazes and they reach you within a week.",
+    ],
+    button: { label: "Pick your samples", url: "https://northwind-ceramics.com/samples" },
+  },
+  fair: {
+    subject: "Our tiles at booth B12",
+    preheader: "All eight Song Hong glazes, laid out as full wall panels",
+    body: [
+      "We're bringing all eight Song Hong glazes to the trade fair this month, laid out as full wall panels so you can see them at room scale. You'll find us at booth B12.",
+      "If you're going, tell me a time that suits you and I'll keep 20 minutes for {{company_name}}.",
+    ],
+    button: { label: "See the range", url: "https://northwind-ceramics.com/song-hong" },
+  },
+  intro: {
+    subject: "Wall tiles for {{company_name}}",
+    preheader: "Song Hong tiles from Bat Trang, from 280,000 VND per m²",
+    body: [
+      "I'm Linh from Northwind Ceramics, a tile workshop in Bat Trang. We make glazed wall and floor tiles for hotels and resorts, with matching bathroom pieces.",
+      "Our Song Hong range comes in eight glazes and starts at 280,000 VND per m². Hotels get samples at no cost, so you can check a glaze on site before you decide.",
+    ],
+    button: { label: "See the Song Hong range", url: "https://northwind-ceramics.com/song-hong" },
+  },
+};
+const DESIGN: Omit<Canned, "body"> = { subject: "Song Hong tiles for {{company_name}}", preheader: "Eight glazes from Bat Trang, samples at no cost for hotels", button: { label: "See all eight glazes", url: "https://northwind-ceramics.com/song-hong" } };
+
+const SIGNATURE = "Linh Tran\nNorthwind Ceramics";
+const letterFor = (prompt: string) => (/sample/i.test(prompt) ? LETTERS.samples : /\b(fair|booth|expo|exhibition)\b/i.test(prompt) ? LETTERS.fair : LETTERS.intro);
+const cannedFor = (kind: TemplateKind, prompt: string) => (kind === "design" ? DESIGN : letterFor(prompt));
+
 function newEmail(kind: TemplateKind, prompt: string): Block[] {
-  const topic = prompt.trim().replace(/\.$/, "");
   const p = (text: string): Block => ({ id: newBlockId(), type: "paragraph", text });
-  const signature = p("Best regards,\nLinh Tran\nNorthwind Ceramics · northwind-ceramics.com");
   if (kind === "design")
     return [
       // The logo comes from the website named in the brief (G-04); a photo is left for the user to upload (EC-EC-29).
       ...(mentionsWebsite(prompt) ? [{ id: newBlockId(), type: "image" as const, file: "logo.png", alt: "Northwind Ceramics logo" }] : []),
-      { id: newBlockId(), type: "hero", headline: "Made for {{company_name}}", subline: topic || "Hand-glazed in Bat Trang", tone: "soft" },
-      { id: newBlockId(), type: "image", alt: "Close-up of hand-glazed tiles in soft green" },
-      p("Eight glazes, three formats, and samples at your door in five days."),
-      { id: newBlockId(), type: "button", label: "See the range", url: "https://northwind-ceramics.com" },
-      signature,
+      { id: newBlockId(), type: "hero", headline: "Song Hong tiles", subline: "Eight glazes, made in Bat Trang", tone: "soft" },
+      { id: newBlockId(), type: "image", alt: "Close-up of glazed tiles in soft green" },
+      p("Wall and floor tiles for hotels, from 280,000 VND per m². Samples cost nothing and reach you within a week."),
+      { id: newBlockId(), type: "button", label: DESIGN.button.label, url: DESIGN.button.url },
+      p(SIGNATURE),
     ];
-  return [
-    p("Hi {{recipient_first_name}},"),
-    p(`I'm Linh from Northwind Ceramics. ${topic ? `You came to mind because of ${topic.toLowerCase()}.` : ""} We make glazed tableware for hotels and restaurants, in small batches.`),
-    p("Would it help if I sent a few samples to {{company_name}} next week? No cost, and no follow-up calls unless you ask."),
-    { id: newBlockId(), type: "button", label: "Pick your samples", url: "https://northwind-ceramics.com/samples" },
-    signature,
-  ];
+  const c = letterFor(prompt);
+  return [p("Hi {{recipient_first_name}},"), ...c.body.map(p), { id: newBlockId(), type: "button", label: c.button.label, url: c.button.url }, p(SIGNATURE)];
 }
 
 function refine(current: Block[]): Block[] {
   return current.map((b) =>
-    b.type === "paragraph" && !b.text.startsWith("Best regards") && !b.text.startsWith("Hi ")
+    b.type === "paragraph" && b.text !== SIGNATURE && !b.text.startsWith("Hi ")
       ? { ...b, id: newBlockId(), text: shorten(b.text) }
       : { ...b, id: newBlockId() }
   );

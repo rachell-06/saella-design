@@ -12,6 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
 import { formatDate } from "@/lib/mock/campaigns";
 import { SIGNED_IN_NAME, cycleStart, useCreditStanding, useCycleSpend } from "@/lib/mock/credits";
+import { useNextRenewal } from "@/lib/mock/pricing";
 import { WORKSPACE } from "@/lib/mock/workspace";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +20,8 @@ import { cn } from "@/lib/utils";
 // (redesign 2026-12-01, refs: Klaviyo Composer usage, hilos usage, Unify plan credits on Mobbin):
 // 1. How much is left: "820 credits left", the balance only (PATTERNS 9.7), with a bar for the share of this cycle's
 //    credits used (drawn to the exact value; cycle = plan grant + carried over + packs, so never past 100%).
-// 2. When more arrives: "+600 on Nov 12", the next monthly grant (PRD-05 BILL-SEQ-002). Nothing expires while
+// 2. When more arrives: "+600 on Nov 12", the next monthly grant of the plan in use then (PRD-05 BILL-SEQ-002;
+//    "Free from Nov 12" when it ends then, decisions.md "Settings"). Nothing expires while
 //    subscribed (PRD-05: plan credits roll over, bought packs never expire), so that sits in a hint, not a line.
 // 3. What it goes on: spent since the cycle began, by kind (live app api/credits/usage categories), largest first; a
 //    member sees only their own spending, as on Billing › Usage. Shown only with two or more kinds (PATTERNS 9.15).
@@ -61,13 +63,14 @@ export function TopbarCredits() {
 function CreditsSummary({ onNavigate }: { onNavigate: () => void }) {
   // Live balance: drops the moment a screen spends credits (unlock, export, agent).
   const { balance, share, low } = useCreditStanding();
-  const { monthlyGrant, renewsOn } = WORKSPACE.credits;
+  const { renewsOn } = WORKSPACE.credits;
+  const renewal = useNextRenewal();
   // Mounts on each open, so the preview param is read fresh (client only: the content never server-renders).
   const [member] = useState(() => new URLSearchParams(window.location.search).get("role") === "member");
   const spend = useCycleSpend(member ? SIGNED_IN_NAME : undefined);
   const [topUp, setTopUp] = useState(false);
   const out = balance === 0;
-  const next = `+${fmt(monthlyGrant)} on ${formatDate(renewsOn)}`;
+  const next = renewal.credits > 0 ? `+${fmt(renewal.credits)} on ${formatDate(renewsOn)}` : renewal.changes ? `${renewal.plan} from ${formatDate(renewsOn)}` : "No monthly credits";
   const leftPct = Math.round(share * 100);
 
   return (
@@ -76,7 +79,7 @@ function CreditsSummary({ onNavigate }: { onNavigate: () => void }) {
         <Alert variant="destructive">
           <CircleAlertIcon />
           <AlertTitle>{out ? "You're out of credits" : "Running low on credits"}</AlertTitle>
-          <AlertDescription>Top up, or wait for {next}.</AlertDescription>
+          <AlertDescription>{renewal.credits > 0 ? `Top up, or wait for ${next}.` : `Top up to keep going. ${next}.`}</AlertDescription>
         </Alert>
       )}
 
@@ -96,7 +99,13 @@ function CreditsSummary({ onNavigate }: { onNavigate: () => void }) {
         {!low && (
           <div className="flex items-center gap-1 text-sm text-muted-foreground tabular-nums">
             <span>{next}</span>
-            <Hint label="Unused credits roll over. Bought credits never expire.">
+            <Hint
+              label={
+                renewal.changes
+                  ? `Plan credits end ${formatDate(renewsOn)}. Bought credits never expire.`
+                  : "Unused credits roll over. Bought credits never expire."
+              }
+            >
               <span tabIndex={0} aria-label="Do credits expire?" className="inline-flex rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <InfoIcon className="size-3.5" aria-hidden />
               </span>

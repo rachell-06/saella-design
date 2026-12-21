@@ -12,16 +12,6 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group";
 import { Hint } from "@/components/saella/hint";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { SentFile } from "./data";
 import { FileAttachment, kindOf } from "./file-attachment";
@@ -35,14 +25,14 @@ import {
   splitMentions,
 } from "./prompt-menu";
 
-// The agent's composer, in the side panel and on the /agent page: sending, Stop and attachments. Images, PDF, Word and Excel up to 5 MB, for this turn only
+// The agent's composer, in the side panel and on the /agent page: sending, Stop and attachments. Images, PDF, Word, Excel and CSV up to 5 MB, for this turn only
 // (PRD-03 AC-AG-A-01/02/04); a pasted image attaches too. Enter sends, Shift+Enter adds a line. With `menus`, `/` opens
 // the commands and `@` the mentions (prompt-menu.tsx).
 // The agent's own composers (with `menus`) follow Beautiful UI's PromptBar (MIT): a picked "@Name" shows as a chip in the
 // text, a mic dictates where the browser can (Web
 // Speech API), and Send stays neutral until there is something to send. No model picker: Saella has one agent.
 const MAX_BYTES = 5 * 1024 * 1024;
-const ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx";
+const ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv";
 
 export function ChatComposer({
   busy,
@@ -99,14 +89,14 @@ export function ChatComposer({
     const kind = kindOf(f);
     if (!kind || f.size > MAX_BYTES) {
       toast.error(kind ? `“${f.name}” is over 5 MB` : `The agent can't read “${f.name}”`, {
-        description: "Attach an image, PDF, Word or Excel file up to 5 MB.",
+        description: "Attach an image, PDF, Word, Excel or CSV file up to 5 MB.",
       });
       return;
     }
     if (kind === "image") {
       revoke(image);
       setImage({ name: f.name, kind, bytes: f.size, url: URL.createObjectURL(f) });
-    } else setDoc({ name: f.name, kind, bytes: f.size });
+    } else setDoc({ name: f.name, kind, bytes: f.size, raw: f });
   };
 
   const remove = (f: SentFile) => {
@@ -120,9 +110,6 @@ export function ChatComposer({
   const taId = useId();
   const menuId = useId();
   const getTa = () => document.getElementById(taId) as HTMLTextAreaElement | null;
-  // + : a short menu like Claude's and ChatGPT's (designer 2026-11-30): Attach a file, then one row per kind to mention
-  // (Lists, Campaigns, Templates), each opening its items to the side. The `@` menu in the text is separate.
-  const [plusOpen, setPlusOpen] = useState(false);
   const [caret, setCaret] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState<number | null>(null);
@@ -139,15 +126,13 @@ export function ChatComposer({
     const next = flat[(flat.indexOf(active) + d + flat.length) % flat.length];
     setHl({ key: menuKey, value: next.value });
   };
-  // `fromPlus`: picked in the + menu, it goes in at the caret (a space before it if the word there isn't done); from
-  // the `@` / `/` menu it replaces the token being typed.
-  const pick = (item: PromptMenuItem, fromPlus = false) => {
-    const at = fromPlus ? (caret ?? text.length) : token?.start;
-    if (at === undefined || (!fromPlus && caret === null)) return;
+  // Picked in the `@` / `/` menu: it replaces the token being typed.
+  const pick = (item: PromptMenuItem) => {
+    const at = token?.start;
+    if (at === undefined || caret === null) return;
     const before = text.slice(0, at);
-    const after = text.slice(fromPlus ? at : caret!);
-    const lead = fromPlus && before && !/\s$/.test(before) ? " " : "";
-    const insert = lead + (after.startsWith(" ") ? item.insert.trimEnd() : item.insert);
+    const after = text.slice(caret);
+    const insert = after.startsWith(" ") ? item.insert.trimEnd() : item.insert;
     const pos = at + insert.length;
     setText(before + insert + after);
     setCaret(pos);
@@ -212,8 +197,10 @@ export function ChatComposer({
     return () => cancelAnimationFrame(f);
   }, [menuOpen, menuId, menuKey, active?.value]);
 
+  // A file on its own is a message too (designer 2026-12-16).
+  const ready = !!text.trim() || files.length > 0;
   const send = () => {
-    if (!text.trim() || busy || disabled) return;
+    if (!ready || busy || disabled) return;
     onSend(text.trim(), files.length ? files : undefined); // the sent message now shows the preview, so it is not revoked here
     setText("");
     // Attachments apply to this turn only (AC-AG-A-04).
@@ -221,50 +208,22 @@ export function ChatComposer({
     setDoc(undefined);
   };
 
+  // + opens the file picker straight away (designer 2026-12-18; before: a menu with Attach a file, Lists, Campaigns,
+  // Templates). Lists, campaigns and templates are mentioned with `@` in the text.
   const attachButton = menus ? (
-    <DropdownMenu open={plusOpen} onOpenChange={setPlusOpen}>
-      <DropdownMenuTrigger asChild>
-        <InputGroupButton
-          size="icon-sm"
-          aria-label="Add a file or something to mention"
-          disabled={busy || Boolean(disabled)}
-          className={cn("text-subtle-foreground hover:text-foreground", plusOpen && "bg-muted text-foreground")}
-        >
-          <PlusIcon className={cn("transition-transform duration-200 ease-emphasized motion-reduce:transition-none", plusOpen && "rotate-45")} />
-        </InputGroupButton>
-      </DropdownMenuTrigger>
-      {/* Back to the text after a pick (pick() puts the caret after the mention), not to the + button. */}
-      <DropdownMenuContent align="start" className="w-56" onCloseAutoFocus={(e) => e.preventDefault()}>
-        <DropdownMenuItem onSelect={() => fileRef.current?.click()}>
-          <PaperclipIcon />
-          Attach a file
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {menus.mentions.map((g) => {
-          const Icon = g.items[0]?.icon;
-          return (
-            <DropdownMenuSub key={g.heading}>
-              <DropdownMenuSubTrigger disabled={!g.items.length}>
-                {Icon && <Icon />}
-                {g.heading}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="max-h-72 w-60 overflow-y-auto">
-                {g.items.map((i) => (
-                  <DropdownMenuItem key={i.value} onSelect={() => pick(i, true)}>
-                    {i.icon && <i.icon />}
-                    <span className="truncate">{i.label}</span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <InputGroupButton
+      size="icon-sm"
+      aria-label="Attach file (image, PDF, Word, Excel or CSV, up to 5 MB)"
+      onClick={() => fileRef.current?.click()}
+      disabled={busy || Boolean(disabled)}
+      className="text-subtle-foreground hover:text-foreground"
+    >
+      <PlusIcon />
+    </InputGroupButton>
   ) : (
     <InputGroupButton
       size="icon-sm"
-      aria-label="Attach file (image, PDF, Word or Excel, up to 5 MB)"
+      aria-label="Attach file (image, PDF, Word, Excel or CSV, up to 5 MB)"
       onClick={() => fileRef.current?.click()}
       disabled={busy || Boolean(disabled)}
     >
@@ -288,7 +247,7 @@ export function ChatComposer({
       <SquareIcon data-icon="inline-start" />
       Stop
     </InputGroupButton>
-  ) : stoppable && !text.trim() && !disabled ? (
+  ) : stoppable && !ready && !disabled ? (
     <Hint label="Stop">
       <InputGroupButton
         size="icon-sm"
@@ -315,7 +274,7 @@ export function ChatComposer({
         micButton && "ml-0"
       )}
       aria-label="Send"
-      disabled={!text.trim() || Boolean(disabled)}
+      disabled={!ready || Boolean(disabled)}
       onClick={send}
     >
       <ArrowUpIcon />

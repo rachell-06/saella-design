@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -15,6 +15,7 @@ import {
   TrashIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { RESEND_AFTER_S } from "@/app/(auth)/_components/auth-data";
 import { Hint } from "@/components/saella/hint";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -37,11 +38,10 @@ import {
   SHARED_MONTHLY_CAP,
   SHARED_USED_THIS_MONTH,
   type SenderRow,
-  domainForState,
   domainOf,
   initialMembers,
-  initialSenders,
 } from "../../_components/data";
+import { promoteDefault, sendersStore, useDomain, useSetting } from "../../_components/settings-store";
 import { SettingsRow } from "@/components/saella/settings-row";
 import { SettingsCard, SettingsSection } from "@/components/saella/settings-section";
 import { configOf } from "../../_components/health-score";
@@ -64,6 +64,34 @@ import { AddSenderDialog, type NewSender } from "./sending-dialogs";
 // paused | few (under 20 sends)
 const ADMIN = initialMembers.find((m) => m.role === "admin");
 
+/** Resend, then a countdown before the next one, as with the sign-in code. */
+function ResendButton({ onSend }: { onSend: () => void }) {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = setTimeout(() => setLeft(left - 1), 1000);
+    return () => clearTimeout(t);
+  }, [left]);
+  const waiting = left > 0;
+  return (
+    // aria-disabled, not disabled: the focus stays on it.
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-disabled={waiting || undefined}
+      className={waiting ? "font-normal text-muted-foreground tabular-nums hover:bg-transparent hover:text-muted-foreground" : undefined}
+      onClick={() => {
+        if (waiting) return;
+        setLeft(RESEND_AFTER_S);
+        onSend();
+      }}
+    >
+      {!waiting && <RefreshCwIcon data-icon="inline-start" />}
+      {waiting ? `Resend in ${left}s` : "Resend"}
+    </Button>
+  );
+}
+
 export function SendingScreen() {
   const preview = useSearchParams().get("state") ?? "";
   // No admin yet → anyone may set sending up (live app may_manage); a member of a claimed workspace can't.
@@ -71,7 +99,7 @@ export function SendingScreen() {
 
   const [loading, setLoading] = useState(preview === "loading");
   const [loadError, setLoadError] = useState(preview === "error");
-  const [senders, setSenders] = useState<SenderRow[]>(() => (preview === "empty" ? [] : initialSenders));
+  const [senders, setSenders] = useSetting(sendersStore, preview === "empty" ? [] : preview ? sendersStore.initial : undefined);
   const [addingSender, setAddingSender] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [checkingSenders, setCheckingSenders] = useState(false);
@@ -85,7 +113,7 @@ export function SendingScreen() {
   // Auto-paused: only Saella lifts it, so nothing on this screen changes it.
   const paused = preview === "paused";
 
-  const domain = domainForState(preview);
+  const [domain] = useDomain(preview);
   const verifiedDomains = domain?.status === "verified" ? [domain.domain] : [];
   // Verified once, then a record went missing (?state=unverified): the senders still exist and stay listed; only
   // adding one waits for the domain. Never verified: there is nothing to list yet.
@@ -249,7 +277,8 @@ export function SendingScreen() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Sender</TableHead>
-                  <TableHead className="w-56">Status</TableHead>
+                  {/* Fits "Pending confirmation"; wider squeezed the sender line at 1280 (DESIGN §10). */}
+                  <TableHead className="w-44">Status</TableHead>
                   <TableHead className="w-28">
                     <span className="sr-only">Actions</span>
                   </TableHead>
@@ -258,13 +287,24 @@ export function SendingScreen() {
               <TableBody>
                 {senders.map((s) => {
                   const pending = s.status === "unconfirmed";
+                  const meta = [
+                    s.name ? s.email : "",
+                    s.replyTo ? `reply-to ${s.replyTo}` : "",
+                    s.shared ? `${sharedLeft.toLocaleString("en-US")} of ${SHARED_MONTHLY_CAP.toLocaleString("en-US")} left this month` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
                   return (
                     <TableRow key={s.id}>
-                      <TableCell>
-                        <div className="flex flex-col">
+                      {/* max-w-0: the sender takes what the other columns leave and its lines cut with "…", so the
+                          table never scrolls sideways on a 1280 laptop (DESIGN §10). */}
+                      <TableCell className="max-w-0">
+                        <div className="flex min-w-0 flex-col">
                           {/* Default is a property of the sender, not a status: it sits on the name line. */}
-                          <span className="flex items-center gap-2">
-                            <span className="font-medium">{s.name || s.email}</span>
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="truncate font-medium" title={s.name || s.email}>
+                              {s.name || s.email}
+                            </span>
                             {s.isDefault && (
                               <Badge variant="brand">
                                 <StarIcon data-icon="inline-start" />
@@ -273,14 +313,8 @@ export function SendingScreen() {
                             )}
                             {s.shared && <Badge variant="secondary">Shared</Badge>}
                           </span>
-                          <span className="text-sm text-muted-foreground tabular-nums">
-                            {[
-                              s.name ? s.email : "",
-                              s.replyTo ? `reply-to ${s.replyTo}` : "",
-                              s.shared ? `${sharedLeft.toLocaleString("en-US")} of ${SHARED_MONTHLY_CAP.toLocaleString("en-US")} left this month` : "",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
+                          <span className="truncate text-sm text-muted-foreground tabular-nums" title={meta}>
+                            {meta}
                           </span>
                         </div>
                       </TableCell>
@@ -295,18 +329,13 @@ export function SendingScreen() {
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1">
                           {pending && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
+                            <ResendButton
+                              onSend={() =>
                                 toast.success(`Confirmation sent to ${s.email}`, {
                                   description: "A fresh link; the old one stops working.",
                                 })
                               }
-                            >
-                              <RefreshCwIcon data-icon="inline-start" />
-                              Resend
-                            </Button>
+                            />
                           )}
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -349,11 +378,4 @@ export function SendingScreen() {
       <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
     </>
   );
-}
-
-// Exactly one default among confirmed senders (AC-EC-S-04, AC-EC-D-06); own domain preferred over shared.
-function promoteDefault(list: SenderRow[]): SenderRow[] {
-  if (list.some((s) => s.isDefault && s.status === "confirmed")) return list;
-  const next = list.find((s) => s.status === "confirmed" && !s.shared) ?? list.find((s) => s.status === "confirmed");
-  return list.map((s) => ({ ...s, isDefault: s.id === next?.id }));
 }

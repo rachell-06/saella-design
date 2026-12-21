@@ -34,8 +34,39 @@ function classText(value) {
   return out.join(" ");
 }
 
+// Tooltips are read at a glance (PATTERNS.md 9.13, designer 2026-12-03): one short sentence of what matters, never a
+// paragraph. Static text in Hint label= / LockedTip reason= is counted; each ${…} counts as one word.
+const HINT_MAX_WORDS = 10;
+function hintTexts(n) {
+  if (!n) return [];
+  if (n.type === "JSXExpressionContainer") return hintTexts(n.expression);
+  if (n.type === "Literal" && typeof n.value === "string") return [n.value];
+  if (n.type === "TemplateLiteral") return [n.quasis.map((q) => q.value.cooked).join(" x ")];
+  if (n.type === "ConditionalExpression") return [...hintTexts(n.consequent), ...hintTexts(n.alternate)];
+  if (n.type === "LogicalExpression") return [...hintTexts(n.left), ...hintTexts(n.right)];
+  return [];
+}
+const words = (t) => t.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
 const saella = {
   rules: {
+    "short-hint": {
+      meta: { type: "suggestion", schema: [] },
+      create: (context) => ({
+        JSXOpeningElement(node) {
+          if (node.name.type !== "JSXIdentifier" || !/^(Hint|LockedTip)$/.test(node.name.name)) return;
+          const a = attr(node, node.name.name === "Hint" ? "label" : "reason");
+          for (const t of hintTexts(a?.value)) {
+            const n = words(t);
+            if (n <= HINT_MAX_WORDS) continue;
+            context.report({
+              node: a,
+              message: `Tooltip ${n} từ, tối đa ${HINT_MAX_WORDS}: một câu ngắn, chỉ điều người dùng cần, không lặp chữ đã thấy trên màn (PATTERNS.md 9.13). Dài hơn thì đưa vào ⓘ, sheet hoặc trang con.`,
+            });
+          }
+        },
+      }),
+    },
     "no-raw-control": {
       meta: { type: "problem", schema: [] },
       create: (context) => ({
@@ -82,6 +113,7 @@ const eslintConfig = defineConfig([
     rules: {
       "saella/no-raw-control": "error",
       "saella/no-native-title": "error",
+      "saella/short-hint": "error",
     },
   },
   // Override default ignores of eslint-config-next.

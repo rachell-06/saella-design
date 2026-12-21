@@ -7,10 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { PastTask } from "@/lib/mock/agent-run";
+import { useSetupProgress } from "@/lib/mock/setup-progress";
 import { TODAY } from "@/lib/mock/constants";
+import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { GUIDE_CHAT, GUIDE_TITLE } from "./guide";
 import { RECENT_CHATS, pastChat, pastTask } from "./past-chats";
-import { type RunState, needsYou, threadTitle } from "./run-model";
+import { type RunState, chatName, chatStart, needsYou } from "./run-model";
 import type { AgentRun } from "./use-agent-run";
 
 // The chat switcher (designer 2026-12-01, after a "Copilot · New chat ▾" header): the chat's title in the header is the
@@ -19,6 +22,8 @@ import type { AgentRun } from "./use-agent-run";
 /** `preview`: the last thing the agent said, searched with the title (not shown). */
 type Row = { id: string; title: string; preview?: string; time: string; age: number; dot: boolean; open: boolean };
 
+/** A chat of this session's row id: "live:3". */
+const LIVE = "live:";
 /** Last thing the agent said in a chat, as one plain line (markdown bold dropped). */
 function lastSay(s: RunState | undefined): string | undefined {
   const say = s?.feed.findLast((e) => e.t === "say");
@@ -37,7 +42,8 @@ function ageOf(when: string): number {
   return Number.isNaN(d.getTime()) ? 30 : Math.round((today.getTime() - d.getTime()) / DAY);
 }
 const dateLabel = (age: number) => new Date(today.getTime() - age * DAY).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const timeLabel = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+/** "8:12 AM" in workspace time, like the rest of the app (PATTERNS 9.8, 9.13). */
+const timeLabel = (ms: number) => formatTime(new Date(ms));
 
 const GROUPS: { heading: string; has: (age: number) => boolean }[] = [
   { heading: "Today", has: (a) => a === 0 },
@@ -50,16 +56,18 @@ const pastRow = (t: PastTask, open: boolean): Row => {
   return { id: t.id, title: t.title, preview: lastSay(pastChat(t.id)), time: dateLabel(age), age, dot: Boolean(t.needsYou), open };
 };
 
-/** The open chat's title: the past chat being read, else the live run's. */
+/** The open chat's title: the past chat being read, else the open run's. */
 export function chatTitle(run: AgentRun): string | undefined {
+  if (run.viewing === GUIDE_CHAT) return GUIDE_TITLE;
   if (run.viewing) return pastTask(run.viewing)?.title;
-  return threadTitle(run.s) ?? (run.s.mode === "run" ? "New task" : undefined);
+  return chatName(run.s) ?? (run.s.mode === "run" ? "New task" : undefined);
 }
 
 /**
  * The header's title as a dropdown of every chat: search on top (titles and the agent's last words), Today / Last 7
  * days / Earlier, each row its title and when; the open chat on a grey wash, a dot when it needs the user.
- * Picking one opens it here: the live run back, a past chat as a chat of its own, the rest "Not in this preview."
+ * Picking one opens it here: a chat of this session as it stands now, a past chat as a chat of its own, the rest "Not in
+ * this preview."
  * The trigger is the title alone (designer 2026-12-02: no Saella mini, the sidebar's Agent shows her).
  */
 export function ChatSwitcher({
@@ -78,8 +86,8 @@ export function ChatSwitcher({
   const title = chatTitle(run) ?? fallback;
   const pick = (id: string) => {
     setOpen(false);
-    if (!id) return run.back();
-    if (pastChat(id)) return run.view(id);
+    if (id.startsWith(LIVE)) return run.show(Number(id.slice(LIVE.length)));
+    if (id === GUIDE_CHAT || pastChat(id)) return run.view(id);
     toast("Not in this preview.");
   };
   return (
@@ -110,13 +118,34 @@ export function ChatSwitcher({
 const SHOWN = 10;
 
 function ChatList({ run, onPick, onAllChats }: { run: AgentRun; onPick: (id: string) => void; onAllChats: () => void }) {
-  const s = run.s;
-  // When the list opened: the live chat's time if its run hasn't stamped a start yet.
+  // When the list opened: a chat's time if its run hasn't stamped a start yet.
   const [openedAt] = useState(() => Date.now());
   const [query, setQuery] = useState("");
+  // Getting started (guide.ts), once offered: a chat of today's.
+  const guide = useSetupProgress().log;
+  const guideSaid = guide.findLast((l) => l.t === "say");
   const all: Row[] = [
-    ...(s.mode === "run"
-      ? [{ id: "", title: threadTitle(s) ?? "New task", preview: lastSay(s), time: timeLabel(s.startedAt || openedAt), age: 0, dot: needsYou(s), open: !run.viewing }]
+    ...run.chats.map(({ id, s }) => ({
+      id: `${LIVE}${id}`,
+      title: chatName(s) ?? "New task",
+      preview: lastSay(s),
+      time: timeLabel(chatStart(s) ?? openedAt),
+      age: 0,
+      dot: needsYou(s),
+      open: !run.viewing && id === run.open,
+    })),
+    ...(guide.length
+      ? [
+          {
+            id: GUIDE_CHAT,
+            title: GUIDE_TITLE,
+            preview: guideSaid?.t === "say" ? guideSaid.text : undefined,
+            time: timeLabel(guide[0].at),
+            age: 0,
+            dot: false,
+            open: run.viewing === GUIDE_CHAT,
+          },
+        ]
       : []),
     ...RECENT_CHATS.map((t) => pastRow(t, run.viewing === t.id)).sort((a, b) => a.age - b.age),
   ];
@@ -124,7 +153,7 @@ function ChatList({ run, onPick, onAllChats }: { run: AgentRun; onPick: (id: str
   const q = query.trim().toLowerCase();
   const rows = q ? all.filter((r) => `${r.title} ${r.preview ?? ""}`.toLowerCase().includes(q)) : all.slice(0, SHOWN);
   return (
-    <Command loop shouldFilter={false} label="Switch chat" defaultValue={run.viewing ?? (s.mode === "run" ? "live" : undefined)} className="rounded-card! bg-transparent p-0">
+    <Command loop shouldFilter={false} label="Switch chat" defaultValue={run.viewing ?? `${LIVE}${run.open}`} className="rounded-card! bg-transparent p-0">
       <div className="border-b p-2">
         <CommandInput autoFocus value={query} onValueChange={setQuery} placeholder="Search your chats" aria-label="Search your chats" />
       </div>
@@ -141,7 +170,7 @@ function ChatList({ run, onPick, onAllChats }: { run: AgentRun; onPick: (id: str
               className="mt-3 p-0 first:mt-0 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-1.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground"
             >
               {inGroup.map((r) => (
-                <ChatRow key={r.id || "live"} row={r} onPick={onPick} />
+                <ChatRow key={r.id} row={r} onPick={onPick} />
               ))}
             </CommandGroup>
           );
@@ -163,7 +192,7 @@ function ChatList({ run, onPick, onAllChats }: { run: AgentRun; onPick: (id: str
 function ChatRow({ row: r, onPick }: { row: Row; onPick: (id: string) => void }) {
   return (
     <CommandItem
-      value={r.id || "live"}
+      value={r.id}
       data-current={r.open || undefined}
       onSelect={() => onPick(r.id)}
       // The open chat on a plain grey wash, as Grok's history (designer 2026-12-02: no orange fill or outline).

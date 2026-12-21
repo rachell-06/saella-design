@@ -209,7 +209,8 @@ export function ClicksTab({ batch, fileBase }: { batch: ReportBatch; fileBase: s
 function SortHead({ label, active, onClick, className }: { label: string; active: boolean; onClick: () => void; className?: string }) {
   return (
     <TableHead className={className} aria-sort={active ? "descending" : "none"}>
-      <Button variant="ghost" size="sm" className={cn("-ml-2", !active && "text-muted-foreground")} onClick={onClick}>
+      {/* Same ink as every other header (muted on the table-head tone is under 4.5:1 in dark); the arrow marks the sort. */}
+      <Button variant="ghost" size="sm" className="-ml-2" onClick={onClick}>
         {label}
         {active && <span aria-hidden>↓</span>}
       </Button>
@@ -357,7 +358,6 @@ export function RecipientsTab({ batch, fileBase }: { batch: ReportBatch; fileBas
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <span className="text-sm text-subtle-foreground">Sorted by what the reply says. Check before acting on it.</span>
         </div>
       )}
 
@@ -392,7 +392,7 @@ export function RecipientsTab({ batch, fileBase }: { batch: ReportBatch; fileBas
         </Empty>
       ) : (
         <div className={cn("overflow-hidden rounded-card border", SCROLL_CARD_TABLE)}>
-          <Table aria-label="Recipient activity" className="text-dense">
+          <Table aria-label="Recipient activity" className="text-dense max-[1439px]:[&_td]:px-3 max-[1439px]:[&_th]:px-3">
             <TableHeader>
               <TableRow>
                 <TableHead className={divider}>Recipient</TableHead>
@@ -413,12 +413,21 @@ export function RecipientsTab({ batch, fileBase }: { batch: ReportBatch; fileBas
                 return (
                   <TableRow key={r.id}>
                     <TableCell className={divider}>
-                      <div className="flex flex-col">
-                        <span className="font-medium">{r.name}</span>
-                        <span className="text-muted-foreground">{r.email}</span>
+                      {/* Long names and emails shorten on a narrower screen, so Last activity stays in view. */}
+                      <div className="flex flex-col max-[1439px]:max-w-44">
+                        <span className="truncate font-medium" title={r.name}>
+                          {r.name}
+                        </span>
+                        <span className="truncate text-muted-foreground" title={r.email}>
+                          {r.email}
+                        </span>
                       </div>
                     </TableCell>
-                    <TableCell className={cn(divider, "text-muted-foreground")}>{r.company}</TableCell>
+                    <TableCell className={cn(divider, "text-muted-foreground")}>
+                      <span className="block truncate max-[1439px]:max-w-32" title={r.company}>
+                        {r.company}
+                      </span>
+                    </TableCell>
                     <TableCell className={divider}>
                       <StatusBadge status={RECIPIENT_STATUS[r.status]} label={r.status === "pending" && paused ? "Waiting" : undefined} />
                     </TableCell>

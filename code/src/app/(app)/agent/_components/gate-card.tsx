@@ -6,10 +6,10 @@ import { TopUpDialog } from "@/components/features/top-up-dialog";
 import { Button } from "@/components/ui/button";
 import { openAgentDetail } from "@/lib/mock/agent-status";
 import { useCreditBalance } from "@/lib/mock/credits";
-import { RHYTHM, SEND_AT } from "@/lib/mock/agent-run";
+import { RHYTHM } from "@/lib/mock/agent-run";
 import { cn } from "@/lib/utils";
 import { BUBBLE_SECTION, SystemRow } from "./choice-card";
-import { type CardKind, type PlanEdit, type RunState, batchCost, batchSize, n, nextWho, planRows, target } from "./run-model";
+import { type CardKind, type PlanEdit, type RunState, batchCost, batchSize, n, nextWho, planRows, sendAt, sentBefore, target } from "./run-model";
 import { useListEdits } from "./list-edits";
 
 // The cards that need the user's OK (PATTERNS 9.19, storyboard 2026-12-02), as Grok Bot's approvals: the agent says in
@@ -52,7 +52,7 @@ export function ShortOfCredits({ cost, balance }: { cost: number; balance: numbe
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-warning-soft px-3 py-2 text-[15px] text-warning-soft-foreground">
       <TriangleAlertIcon className="size-4 shrink-0" aria-hidden />
       <span className="tabular-nums">Not enough credits. You have {n(balance)}.</span>
-      <TopUpButton need={cost - balance} variant="link" className="h-auto border-0 p-0 text-warning-soft-foreground underline">
+      <TopUpButton need={cost - balance} variant="link" className="-mx-1 h-auto rounded-sm border-0 px-1 py-0 font-medium text-warning-soft-foreground hover:bg-foreground/5">
         Top up credits
       </TopUpButton>
     </div>
@@ -63,6 +63,19 @@ export const plural = (k: number, one: string) => `${n(k)} ${one}${k === 1 ? "" 
 /** The cost of a spend the user approves, in credits only: no dollar amount in the chat (designer 2026-12-02). */
 export const creditsCost = (k: number) => plural(k, "credit");
 
+/**
+ * A batch's Cost row, saying what the credits buy (designer 2026-12-15): "50 credits · to unlock 50 emails"; with some
+ * already unlocked (free, PATTERNS 9.18) "46 credits · to unlock 46 of the 50 emails". The number is batchCost, the
+ * one Send takes.
+ */
+export function costLine(s: RunState, b: number, fixed?: number) {
+  const size = batchSize(s, b);
+  // A decided card keeps the cost it was decided at (later unlocks in the list don't rewrite it).
+  const cost = fixed ?? batchCost(s, b);
+  if (!cost) return `No credits · all ${n(size)} emails are unlocked`;
+  return `${creditsCost(cost)} · to unlock ${cost === size ? plural(cost, "email") : `${n(cost)} of the ${n(size)} emails`}`;
+}
+
 /** A small pill that opens a result in the modal ("See list", "Details"), Grok's source chip (designer 2026-12-02):
  *  outlined, an icon and a word, muted until hovered. */
 export const CHIP_LINK =
@@ -71,9 +84,10 @@ export const CHIP_LINK =
 /** A text link in the thread: the results are part of the agent's message, so their way in
  *  reads as words, not a button (Grok, designer 2026-12-02). Neutral, not orange (PATTERNS 9.19 "Màu"). */
 export const TEXT_LINK =
-  "h-auto shrink-0 gap-1 rounded-sm border-0 p-0 text-[15px] font-medium text-foreground underline-offset-4 hover:underline aria-pressed:underline [&_svg]:text-subtle-foreground";
-/** The same link inside a sentence: underlined, the sentence's size. */
-export const INLINE_LINK = "h-auto border-0 p-0 align-baseline text-[length:inherit] font-medium text-foreground underline underline-offset-4";
+  "-mx-1 h-auto shrink-0 gap-1 rounded-sm border-0 px-1 py-0 text-[15px] font-medium text-foreground hover:bg-muted aria-pressed:bg-muted [&_svg]:text-subtle-foreground";
+/** The same link inside a sentence: the sentence's size, ink + medium, a light background on hover, never underlined. */
+export const INLINE_LINK =
+  "-mx-0.5 h-auto rounded-sm border-0 px-0.5 py-0 align-baseline text-[length:inherit] font-medium text-foreground hover:bg-muted";
 
 /** "Open list →": shows the object in full in the result modal over the whole app (result-modal.tsx). */
 export function OpenLink({ card, children, className }: { card: CardKind; children: React.ReactNode; className?: string }) {
@@ -185,7 +199,7 @@ export function DecidedBox({
  * `meta` at its right, then `children` (rows, a preview), the actions (the main button solid and first, one outline)
  * and `notes` under them (short of credits). `data-wide` widens the bubble.
  */
-function OkCard({
+export function OkCard({
   label,
   title,
   meta,
@@ -198,7 +212,7 @@ function OkCard({
   meta?: React.ReactNode;
   actions: React.ReactNode;
   notes?: React.ReactNode;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     <section role="group" aria-label={label} data-wide className={BUBBLE_SECTION}>
@@ -224,11 +238,14 @@ export function PlanCard({
   s,
   outcome,
   edit,
+  cost,
   onApprove,
 }: {
   s: RunState;
   outcome?: "ok" | "changed";
   edit?: PlanEdit;
+  /** The cost when it was decided. */
+  cost?: number;
   onApprove: () => void;
 }) {
   // Rows unlocked or removed by hand in the list change the counts.
@@ -253,13 +270,13 @@ export function PlanCard({
         ["Start", r.start],
         ["Pitch", r.pitch],
         ["Rhythm", RHYTHM],
-        ["Cost", `${creditsCost(p.edit.first)} for this first batch`],
+        ["Cost", costLine(p, 1, outcome ? cost : undefined)],
       ]}
     />
   );
   if (outcome)
     return (
-      <DecidedBox icon={MapIcon} title="Plan" meta={`${r.start.replace(/^The /, "")} · ${RHYTHM.split(",")[0]}`} expanded={open} onClick={() => setOpen((v) => !v)}>
+      <DecidedBox icon={MapIcon} title="Plan" meta={`${r.first} · ${RHYTHM.split(",")[0]}`} expanded={open} onClick={() => setOpen((v) => !v)}>
         {rows}
       </DecidedBox>
     );
@@ -279,12 +296,17 @@ export function PlanCard({
   );
 }
 
+/** The review's Send, with who and how many (designer 2026-12-15): "Send to 50 hotels". No credits on it: they are said
+ *  once, on the Plan (PATTERNS 9.18). The user's bubble repeats it. */
+export const sendLabel = (s: RunState, b = s.batch) => `Send to ${n(batchSize(s, b))} ${target(s)}`;
+
 /**
  * Step 3, the only gate (designer 2026-12-02: the chat shows the agent's answer, details are a click away): the bubble
  * says who gets email 1, that each is personal and when it goes; under it only Send and Preview. Preview opens the
  * emails in the modal, to read them as any recipient gets them and edit them. Send unlocks the batch's emails and
- * charges them, all or nothing; emails 2 and 3 follow on the plan's rhythm with no further OK. Sent, it collapses to its
- * box.
+ * charges them, all or nothing, then Undo stays open for 30s on the work line before anything goes out (designer
+ * 2026-12-15); emails 2 and 3 follow on the plan's rhythm with no further OK. Sent, it collapses to its box; undone, to a
+ * muted "not sent" box, with a new review under the agent's answer.
  */
 export function ReviewCard({
   s,
@@ -295,19 +317,22 @@ export function ReviewCard({
 }: {
   s: RunState;
   batch: number;
-  outcome?: "sent";
-  onSend: () => void;
+  outcome?: "sent" | "undone";
+  onSend: (said: string) => void;
   onEdit: () => void;
 }) {
   const balance = useCreditBalance();
   const show = useShowCard();
-  // Sent: one box with who got it and when; it opens the emails, as Preview did.
+  if (outcome === "undone") return <DecidedBox icon={MailIcon} title="Email 1" meta="not sent" muted />;
+  // Sent: one box with who got it and when; it opens the emails, as Preview did. Stopped, or still going: how many.
+  const part = s.batch === batch && ((s.work === "send" && !s.pending) || s.deferred > 0);
+  const out = s.sent - sentBefore(s);
   if (outcome === "sent")
     return (
       <DecidedBox
         icon={MailIcon}
         title="Email 1"
-        meta={`${n(batchSize(s, batch))} ${target(s)} · ${SEND_AT[Math.min(batch, SEND_AT.length) - 1]}`}
+        meta={part ? `${n(out)} of ${n(batchSize(s, batch))} sent` : `${n(batchSize(s, batch))} ${target(s)} · ${sendAt(batch)}`}
         label="Open emails"
         onClick={() => show("emails")}
       />
@@ -315,11 +340,12 @@ export function ReviewCard({
   if (s.step !== "review" || s.batch !== batch) return null;
   const cost = batchCost(s, batch);
   const short = cost > balance;
+  const label = sendLabel(s, batch);
   return (
     <section role="group" aria-label={`Send email 1 to ${n(batchSize(s, batch))} ${target(s)}`} className={BUBBLE_SECTION}>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={short} onClick={onSend}>
-          Send
+        <Button size="sm" disabled={short} onClick={() => onSend(label)}>
+          {label}
         </Button>
         <Button size="sm" variant="outline" onClick={onEdit}>
           Preview
@@ -332,7 +358,7 @@ export function ReviewCard({
 
 /** Step 5: the next batch, what changes from what the first one taught, and its cost. Starting it repeats the review.
  *  Started, it collapses to its box, which opens in place to its rows; "Not now" leaves a muted box. */
-export function NextCard({ s, outcome, onAnswer }: { s: RunState; outcome?: "yes" | "no"; onAnswer: (yes: boolean) => void }) {
+export function NextCard({ s, outcome, cost, onAnswer }: { s: RunState; outcome?: "yes" | "no"; cost?: number; onAnswer: (yes: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const size = batchSize(s, 2);
   if (outcome === "no") return <DecidedBox icon={RotateCwIcon} title="Next batch" meta="not now" muted />;
@@ -341,7 +367,7 @@ export function NextCard({ s, outcome, onAnswer }: { s: RunState; outcome?: "yes
       rows={[
         ["Next", `${n(size)} ${nextWho(s)}, same emails`],
         ["Change", "Subject line B, it got more opens"],
-        ["Cost", creditsCost(batchCost(s, 2))],
+        ["Cost", costLine(s, 2, outcome ? cost : undefined)],
       ]}
     />
   );

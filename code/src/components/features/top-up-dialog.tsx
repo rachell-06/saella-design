@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 import { addCredits, useCreditBalance } from "@/lib/mock/credits";
@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { ignoreSecondClick } from "@/lib/second-click";
 import { useFocusReturn } from "@/lib/use-focus-return";
 import { cn } from "@/lib/utils";
 
@@ -111,7 +112,13 @@ function TopUpBody({
   const wholeQty = runCosts?.length && need > 0 ? Math.ceil(need / biggest) : 0;
   const covered = runCosts ? runsCovered(runCosts, balance + credits) : 0;
 
-  function pay() {
+  // Paid once: the dialog still takes clicks while it closes. The body mounts again on every open, so this resets.
+  const paid = useRef(false);
+
+  function pay(e: React.MouseEvent) {
+    if (paid.current) return;
+    paid.current = true;
+    ignoreSecondClick(e);
     addCredits(credits, { kind: "topup", label: `Bought ${n(credits)} credits`, price: creditsUsd(credits, tier) });
     // "Credits never expire" is said once, in the dialog.
     toast.success(`${n(credits)} credits added`, {

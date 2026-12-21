@@ -34,8 +34,10 @@ import {
   lockReason,
   ownerName,
 } from "@/lib/mock/templates";
-import { type ActivityAction, templateActions } from "@/lib/mock/template-store";
+import { type ActivityAction, type EditedContent, templateActions } from "@/lib/mock/template-store";
 import { useTemplateStore } from "@/lib/mock/use-template-store";
+import { requestLeave } from "@/lib/leave-guard";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { activateBlockedReason, campaignOffReason, liveStatus } from "@/components/features/activation";
 import { currentSchedule, useAutomation } from "@/components/features/automation";
 import { LockedTip } from "@/components/saella/locked-tip";
@@ -75,8 +77,9 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 // Campaigns cards (one menu; one behaviour).
 // Permissions are the live app's four tiers (Repo src/lib/email/template-permissions.ts): Send, Automate, Edit and
 // Mark active/inactive need canEdit; Share, View log and Delete need canManage; Transfer needs an admin; Copy is
-// open to everyone who can see the template (BR-RULE-EC-41). Locked items stay visible, disabled; why is said in
-// one line at the bottom of the menu (a disabled menu item can't hold a tooltip, PATTERNS 9.12).
+// open to everyone who can see the template (BR-RULE-EC-41). Locked items stay visible, disabled, never hidden (PRD
+// Master v1.3.2); why is said at the bottom of the menu, one short line per reason (a disabled menu item takes no
+// hover or focus, so it can't hold a tooltip, PATTERNS 9.12).
 // Every action writes to lib/mock/template-store.ts, so all three screens show the result.
 
 export function sendBlockedReason(template: Template, viewer: Viewer, sendingBlocked?: string) {
@@ -92,14 +95,15 @@ export function sendBlockedReason(template: Template, viewer: Viewer, sendingBlo
 
 export { activateBlockedReason };
 
-/** Copy a template into a campaign: inactive, owned by the copier; toast with Open (to the editor). */
+/** Copy a template into a campaign: inactive, owned by the copier; toast with Open (to the editor). `content`: what the
+ *  editor has on screen, when it's newer than the saved version. */
 export function useCopyTemplate(viewer: Viewer) {
   const router = useRouter();
-  return (template: Template, campaign: Campaign) => {
-    const id = templateActions.copy(template, detailsFor(template.id), campaign, viewer.email);
+  return (template: Template, campaign: Campaign, content?: EditedContent) => {
+    const id = templateActions.copy(template, { ...detailsFor(template.id), ...content }, campaign, viewer.email);
     toast.success(`Copied to ${campaign.name}`, {
       description: "The copy is inactive and yours.",
-      action: { label: "Open", onClick: () => router.push(`/templates/${id}/edit`) },
+      action: { label: "Open", onClick: () => requestLeave(`/templates/${id}/edit`) && router.push(`/templates/${id}/edit`) },
     });
     return id;
   };
@@ -136,6 +140,8 @@ export function TemplateMenu({
   triggerVariant?: "ghost" | "outline";
 }) {
   const [open, setOpen] = useState<Open>(null);
+  // After a delete the row is gone: focus goes to the list's search.
+  const deleteFocus = useFocusReturn(() => document.querySelector<HTMLElement>("#page-content input[type=search]"));
   const copyTo = useCopyTemplate(viewer);
   const templateStore = useTemplateStore();
   const campaignState = useCampaignStore();
@@ -150,16 +156,17 @@ export function TemplateMenu({
   const transfer = canTransfer(access, viewer);
   // Automate only for an active template; Mark active / inactive lives in the editor, not here.
   const inactive = liveStatus(template.id, template.status, templateStore) !== "active";
-  // One line on why the menu is short, since the items the viewer can't use are hidden (not "this" of a grey item).
-  const note = !manage ? `Owned by ${ownerName(template.owner)}. Only they or an admin can share or delete it.` : null;
-  // Why Automate is greyed (a disabled item can't hold a tooltip, PATTERNS 9.12).
+  // Why each greyed item is greyed, in menu order (a disabled item can't hold a tooltip, PATTERNS 9.12): Automate,
+  // then Share / View log / Delete (owner or admin), then Transfer owner (admin only).
   const automateNote =
     inactive && edit && (onAutomate || automateHref)
       ? campaignOffReason(template.id)
         ? `${campaignOffReason(template.id)}.`
         : "Mark it active in the editor to automate it."
       : null;
-  const notes = [automateNote, note].filter((x): x is string => Boolean(x));
+  const notes = [automateNote, manage ? null : lockReason.manage(template.owner), transfer ? null : lockReason.transfer].filter(
+    (x): x is string => Boolean(x)
+  );
 
   return (
     <>
@@ -201,14 +208,12 @@ export function TemplateMenu({
                 </Link>
               </DropdownMenuItem>
             )}
-            {/* Items the viewer has no right to are left out, not greyed: Share, View log, Delete (owner or admin), Transfer
-                owner (admin). */}
-            {manage && (
-              <DropdownMenuItem onSelect={() => setOpen("share")}>
-                <Share2Icon />
-                Share
-              </DropdownMenuItem>
-            )}
+            {/* Items the viewer has no right to stay, greyed, with the reason at the bottom (PRD Master v1.3.2: shown
+                disabled, never hidden): Share, View log, Delete (owner or admin), Transfer owner (admin). */}
+            <DropdownMenuItem disabled={!manage} onSelect={() => setOpen("share")}>
+              <Share2Icon />
+              Share
+            </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <CopyIcon />
@@ -223,30 +228,22 @@ export function TemplateMenu({
                 {copyTargets.length === 0 && <DropdownMenuItem disabled>No open campaigns</DropdownMenuItem>}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            {manage && (
-              <DropdownMenuItem onSelect={() => setOpen("log")}>
-                <HistoryIcon />
-                View log
-              </DropdownMenuItem>
-            )}
-            {transfer && (
-              <DropdownMenuItem onSelect={() => setOpen("transfer")}>
-                <UserRoundCogIcon />
-                Transfer owner
-              </DropdownMenuItem>
-            )}
+            <DropdownMenuItem disabled={!manage} onSelect={() => setOpen("log")}>
+              <HistoryIcon />
+              View log
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!transfer} onSelect={() => setOpen("transfer")}>
+              <UserRoundCogIcon />
+              Transfer owner
+            </DropdownMenuItem>
           </DropdownMenuGroup>
-          {manage && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuItem variant="destructive" onSelect={() => setOpen("delete")}>
-                  <Trash2Icon />
-                  Delete
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </>
-          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem variant="destructive" disabled={!manage} onSelect={() => setOpen("delete")}>
+              <Trash2Icon />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
           {notes.length > 0 && (
             <>
               <DropdownMenuSeparator />
@@ -264,7 +261,7 @@ export function TemplateMenu({
       {open === "transfer" && <TransferDialog template={template} viewer={viewer} onClose={() => setOpen(null)} />}
       {open === "log" && <ActivitySheet template={template} onClose={() => setOpen(null)} />}
       <AlertDialog open={open === "delete"} onOpenChange={(o) => !o && setOpen(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent {...deleteFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{template.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -317,9 +314,10 @@ function ShareDialog({ template, viewer, onClose }: { template: Template; viewer
   useTemplateStore();
   const shared = detailsFor(template.id).sharedWith;
   const people = members.filter((m) => m.status === "active" && m.role !== "admin" && m.email !== template.owner);
+  const focus = useFocusReturn();
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" {...focus}>
         <DialogHeader>
           <DialogTitle>Share “{template.name}”</DialogTitle>
           <DialogDescription>People you share with can edit, send and automate it. Everyone else can view or copy it.</DialogDescription>
@@ -368,9 +366,10 @@ function ShareDialog({ template, viewer, onClose }: { template: Template; viewer
 function TransferDialog({ template, viewer, onClose }: { template: Template; viewer: Viewer; onClose: () => void }) {
   const [to, setTo] = useState("");
   const people = members.filter((m) => m.status === "active" && m.email !== template.owner);
+  const focus = useFocusReturn();
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" {...focus}>
         <DialogHeader>
           <DialogTitle>Transfer “{template.name}”</DialogTitle>
           <DialogDescription>
@@ -431,9 +430,10 @@ const ACTION_LABEL: Record<ActivityAction, string> = {
 function ActivitySheet({ template, onClose }: { template: Template; onClose: () => void }) {
   const store = useTemplateStore();
   const rows = activityFor(template.id, store);
+  const focus = useFocusReturn();
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
+      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md" {...focus}>
         <SheetHeader className="border-b">
           <SheetTitle>Activity</SheetTitle>
           <SheetDescription>{template.name}</SheetDescription>
@@ -540,44 +540,30 @@ export function EditIconButton({ template, viewer }: { template: Template; viewe
 /**
  * The template name cell of every template table (Templates list; Campaigns cards): the name (a link, for the
  * keyboard; the row opens it on a click anywhere, PATTERNS 9.1) and, on line 2, the type (Letter / Design). Owner and
- * the viewer's access sit in the name's tooltip. On a search that matched the subject and not the name, line 2 adds
- * the subject with the match marked.
+ * the viewer's access have their own column (TemplateOwnerCell). On a search that matched the subject and not the
+ * name, line 2 adds the subject with the match marked.
  */
 export function TemplateNameCell({
   template: t,
-  viewer,
   query = "",
 }: {
   template: Template;
-  viewer: Viewer;
   /** Trimmed, lower-case search; the subject shows only when it, not the name, matched. */
   query?: string;
 }) {
-  const access = accessFor(t, viewer);
   const details = detailsFor(t.id);
-  const who =
-    access === "owner"
-      ? "Owner: you"
-      : `Owner: ${ownerName(t.owner)} · ${access === "viewer" ? "view only" : access === "shared" ? "shared with you" : "admin access"}`;
   const subjectHit = query && !t.name.toLowerCase().includes(query) ? details.subject.toLowerCase().indexOf(query) : -1;
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <Hint
-        label={
-          <>
-            <span className="block font-medium">{t.name}</span>
-            {who}
-          </>
-        }
+      {/* Wraps to two lines before it truncates, so a narrow column still shows most of the name; the full name in
+          title= (cut text, PATTERNS 9.13). */}
+      <Link
+        href={`/templates/${t.id}`}
+        title={t.name}
+        className="line-clamp-2 rounded-sm font-medium break-words focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
-        {/* Wraps to two lines before it truncates, so a narrow column still shows most of the name. */}
-        <Link
-          href={`/templates/${t.id}`}
-          className="line-clamp-2 rounded-sm font-medium break-words focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          {t.name}
-        </Link>
-      </Hint>
+        {t.name}
+      </Link>
       <span className="truncate text-sm text-muted-foreground" title={subjectHit >= 0 ? details.subject : undefined}>
         {details.kind === "design" ? "Design" : "Letter"}
         {subjectHit >= 0 && (
@@ -591,6 +577,26 @@ export function TemplateNameCell({
           </>
         )}
       </span>
+    </div>
+  );
+}
+
+/**
+ * The Owner cell of every template table (PRD Master: "the template list shows the owner and your access"; Campaign
+ * board "Owner column"): "You", or the owner's name with, on line 2, the viewer's access when it limits them
+ * ("Can edit": shared with them, so edit, send, automate; "View only": view and copy). An admin may do everything,
+ * so no line 2.
+ */
+export function TemplateOwnerCell({ template: t, viewer }: { template: Template; viewer: Viewer }) {
+  const access = accessFor(t, viewer);
+  const name = access === "owner" ? "You" : ownerName(t.owner);
+  const note = access === "shared" ? "Can edit" : access === "viewer" ? "View only" : null;
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="truncate" title={access === "owner" ? undefined : name}>
+        {name}
+      </span>
+      {note && <span className="truncate text-sm text-muted-foreground">{note}</span>}
     </div>
   );
 }

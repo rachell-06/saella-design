@@ -1,16 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckIcon, ChevronRightIcon, type LucideIcon, PenLineIcon, PlayIcon, SearchIcon, SendIcon, UnplugIcon } from "lucide-react";
-import { Hint } from "@/components/saella/hint";
+import { CheckIcon, type LucideIcon, PenLineIcon, SearchIcon, SendIcon, Undo2Icon, UnplugIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { type Entry, type RunState, WORK_VERB, type WorkKey, batchSize, liveLabel, n, sentBefore, workPhases, workTime, workTools } from "./run-model";
+import { PageLink } from "./leads-cards";
+import { type Entry, type RunState, UNDO_MS, WORK_VERB, type WorkKey, batchSize, liveLabel, n, sentBefore, sentTitle, target, workPhases, workTime, workTools } from "./run-model";
+import { reportHref } from "./run-records";
+import { FoldedLog, LiveHeader, ProgressLine, SPIN, StepList, useElapsed } from "./thread-parts";
 
 // The agent's work in the thread, as Grok Bot shows its thinking (designer 2026-12-02): while it runs, a muted header
 // "Working for 4s" and the live steps under it, one row each; once done it folds to one muted line "Worked for 14s ›"
 // with a hairline under it, then the answer. The line opens the steps in place (and closes them again). Pieces of work
-// that run back to back without the user speaking share one line (one per agent turn).
+// that run back to back without the user speaking share one line (one per agent turn). The log's atoms are the ones
+// every task type shares (thread-parts.tsx).
 
 type Work = Extract<Entry, { t: "work" }>;
 
@@ -18,7 +21,7 @@ type Work = Extract<Entry, { t: "work" }>;
 const WORK_ICON: Record<WorkKey, LucideIcon> = { find: SearchIcon, write: PenLineIcon, send: SendIcon };
 
 const workIsLive = (e: Work, s: RunState) => !e.result && s.work === e.key;
-const doneLabel = (e: Work) => (e.key === "send" ? "Sent email 1" : `${WORK_VERB[e.key]} for ${workTime((e.doneAt ?? e.at ?? 0) - (e.at ?? 0))}`);
+const doneLabel = (e: Work) => (e.sent ? sentTitle(e.sent) : `${WORK_VERB[e.key]} for ${workTime((e.doneAt ?? e.at ?? 0) - (e.at ?? 0))}`);
 /** A turn's pieces of work in one: "Searched for 8s" for one, "Worked for 12s" from the first start to the last end. */
 const groupLabel = (es: Work[]) => {
   if (es.length === 1) return doneLabel(es[0]);
@@ -26,57 +29,70 @@ const groupLabel = (es: Work[]) => {
   return `Worked for ${workTime((last.doneAt ?? last.at ?? 0) - (es[0].at ?? 0))}`;
 };
 
-/** How long since `at`, ticking every second while `on`. */
-function useElapsed(at: number | undefined, on: boolean) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [on]);
-  return workTime(Math.max(0, now - (at ?? now)));
-}
-
 /** Minutes the real send would take per email (paced sending; the mock runs it in seconds). */
 const MIN_PER_EMAIL = 0.6;
 
 /** The send in progress, as one quiet line (designer 2026-12-02: simpler): "Sending · 20 of 50 · ~18 min" in the work
  *  line's grey, a short thin bar after it; why it's slow on hover. */
-function SendProgress({ s }: { s: RunState }) {
+function SendProgress({ s, onResume }: { s: RunState; onResume: () => void }) {
   const total = batchSize(s);
   const done = Math.min(total, Math.max(0, s.sent - sentBefore(s)));
-  const pct = total ? Math.round((done / total) * 100) : 0;
   const left = Math.max(1, Math.round((total - done) * MIN_PER_EMAIL));
   const paused = s.stopped || !!s.halt;
   return (
-    <Hint label="Paced to protect your sender reputation. You can leave this page; I'll tell you when it's done.">
-    <div role="status" aria-live="polite" tabIndex={0} className="flex min-h-7 w-fit items-center gap-3 rounded-sm text-sm text-subtle-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <span className={cn(!paused && "shimmer motion-reduce:shimmer-none")}>
-        {paused ? "Paused" : "Sending"} · {n(done)} of {n(total)}
-        {!paused && ` · ~${left} min`}
+    <ProgressLine
+      verb={paused ? "Paused" : "Sending"}
+      done={done}
+      total={total}
+      eta={paused ? undefined : `~${left} min`}
+      hint="Paced to protect your sending. You can leave this page."
+      label="Emails sent"
+      onResume={s.stopped ? onResume : undefined}
+    />
+  );
+}
+
+/** Whole seconds left until `until`, ticking while shown. */
+function useSecondsLeft(until: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, []);
+  return Math.max(0, Math.ceil((until - now) / 1000));
+}
+
+/**
+ * Send's Undo window (designer 2026-12-15): "Sending to 50 hotels in 28s" in the work line's grey and Undo beside it,
+ * like the line's Continue. Nothing has gone out yet; Undo takes it all back, credits too. Read out once, not each second.
+ */
+function PendingSend({ s, onUndo }: { s: RunState; onUndo: () => void }) {
+  const left = useSecondsLeft((s.pending?.at ?? 0) + UNDO_MS);
+  const who = `${n(batchSize(s))} ${target(s)}`;
+  return (
+    <div className="flex min-h-7 items-center gap-2 text-sm text-subtle-foreground tabular-nums">
+      <SendIcon aria-hidden className="size-3.5 shrink-0" />
+      <span aria-hidden className="shimmer motion-reduce:shimmer-none">
+        Sending to {who} in {left}s
       </span>
-      <div
-        role="progressbar"
-        aria-label="Emails sent"
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={done}
-        className="h-1 w-24 overflow-hidden rounded-full bg-muted"
-      >
-        <div className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${pct}%` }} />
-      </div>
+      <span role="status" className="sr-only">
+        Sending to {who} in {UNDO_MS / 1000} seconds. You can undo it.
+      </span>
+      <Button variant="outline" size="xs" onClick={onUndo}>
+        <Undo2Icon data-icon="inline-start" />
+        Undo
+      </Button>
     </div>
-    </Hint>
   );
 }
 
 /**
  * The agent's work in a turn (`es`: back to back, the last one maybe running). Running: the header and every step so
  * far (Stop is the composer's; Continue beside the header once stopped). Paused on an error (the mailbox demo), the
- * header says what broke, in the error tone. Done: the folded line; a click opens the steps under it.
+ * header says what broke, in the error tone. Done: the folded line; a click opens the steps under it. A send that went
+ * out says so, with the way to its report (designer 2026-12-17: "Sent email 1" in grey was easy to miss).
  */
-export function WorkLog({ es, s, onResume }: { es: Work[]; s: RunState; onResume: () => void }) {
-  const [open, setOpen] = useState(false);
+export function WorkLog({ es, s, onResume, onUndo }: { es: Work[]; s: RunState; onResume: () => void; onUndo: () => void }) {
   const shown = es.filter((x) => x.result || workIsLive(x, s));
   const e = shown.at(-1);
   const live = !!e && workIsLive(e, s);
@@ -94,12 +110,13 @@ export function WorkLog({ es, s, onResume }: { es: Work[]; s: RunState; onResume
 
   // Sending takes long for real (paced to protect the sender's reputation): a progress line instead of the steps
   // (designer 2026-12-02), so the user sees how far along it is and that they needn't wait here.
-  if (live && e.key === "send" && !broke) return <SendProgress s={s} />;
+  if (live && e.key === "send" && s.pending) return <PendingSend s={s} onUndo={onUndo} />;
+  if (live && e.key === "send" && !broke) return <SendProgress s={s} onResume={onResume} />;
 
   if (live)
     return (
       <div className="flex flex-col gap-1" aria-live="off">
-        <div className="flex min-h-7 items-center gap-2 text-sm text-subtle-foreground tabular-nums">
+        <LiveHeader onResume={s.stopped ? onResume : undefined}>
           {broke ? (
             <span className="flex items-center gap-1.5 text-destructive-soft-foreground">
               <UnplugIcon aria-hidden className="size-3.5" />
@@ -108,30 +125,16 @@ export function WorkLog({ es, s, onResume }: { es: Work[]; s: RunState; onResume
           ) : (
             <span>{working ? `Working for ${elapsed}` : s.halt ? "Paused" : "Stopped"}</span>
           )}
-          {s.stopped && (
-            <Button variant="outline" size="xs" onClick={onResume}>
-              <PlayIcon data-icon="inline-start" />
-              Continue
-            </Button>
-          )}
-        </div>
+        </LiveHeader>
         {steps}
       </div>
     );
 
+  const report = shown.length === 1 && e.sent && reportHref(s, e.sent.batch);
   return (
-    <div className="flex flex-col gap-1 border-b border-border/70 pb-2">
-      <Button
-        variant="ghost"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="-mx-1.5 h-auto min-w-0 gap-1 self-start rounded-md px-1.5 py-1 text-sm font-normal text-subtle-foreground tabular-nums hover:bg-foreground/5 hover:text-foreground dark:hover:bg-foreground/5"
-      >
-        <span className="truncate">{groupLabel(shown)}</span>
-        <ChevronRightIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
-      </Button>
-      {open && <div className="animate-in fade-in duration-200 motion-reduce:animate-none">{steps}</div>}
-    </div>
+    <FoldedLog label={groupLabel(shown)} action={report ? <PageLink href={report} className="text-sm">View report</PageLink> : undefined}>
+      {steps}
+    </FoldedLog>
   );
 }
 
@@ -161,7 +164,7 @@ function WorkSteps({ e, s }: { e: Work; s: RunState }) {
     rows.push(
       <>
         {working ? (
-          <span aria-hidden className="mt-0.5 size-3.5 shrink-0 animate-spin rounded-full border-[1.5px] border-border border-t-foreground [animation-duration:700ms] motion-reduce:animate-none" />
+          <span aria-hidden className={cn(SPIN, "mt-0.5")} />
         ) : (
           <span aria-hidden className="mt-0.5 size-3.5 shrink-0 rounded-full border-[1.5px] border-border" />
         )}
@@ -187,13 +190,5 @@ function WorkSteps({ e, s }: { e: Work; s: RunState }) {
         <span>{e.result}</span>
       </>
     );
-  return (
-    <ol className="flex flex-col text-sm text-subtle-foreground tabular-nums">
-      {rows.map((r, i) => (
-        <li key={i} className="flex min-h-7 items-start gap-2 py-1">
-          {r}
-        </li>
-      ))}
-    </ol>
-  );
+  return <StepList rows={rows} />;
 }

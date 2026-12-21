@@ -61,6 +61,14 @@ export function quoteUnlock(rows: Company[], unlocked: ReadonlySet<string>) {
   };
 }
 
+/** Companies an agent job unlocked and paid for at its Send (agent/_components/run-records.ts): shown in Leads › Unlocked
+ *  like any other. */
+export function markUnlocked(ids: string[]) {
+  if (ids.every((id) => state.unlocked.has(id))) return;
+  state = { unlocked: new Set([...state.unlocked, ...ids]) };
+  listeners.forEach((l) => l());
+}
+
 /** Charge and reveal, all or nothing. Returns false when the balance is short (nothing changes). */
 export function unlockCompanies(rows: Company[], balance: number) {
   const { fresh, cost } = quoteUnlock(rows, state.unlocked);

@@ -1,4 +1,7 @@
-import type { AudienceFilters } from "./company-audience";
+import { getBatch, summarizeAudience } from "@/lib/mock/batches";
+import { getContacts } from "@/lib/mock/contacts";
+import { type AudienceFilters, NO_AUDIENCE_FILTERS } from "./company-audience";
+import { DEFAULT_FALLBACK } from "./recipient-check";
 import type { Handling } from "./recipient-checks";
 
 // Review › Edit template: the wizard keeps its picks while the user edits the template, and the editor's Send batch
@@ -26,12 +29,19 @@ export type WizardStash = {
   step?: number;
   /** The draft these picks belong to: Save draft updates it and Send now sends it instead of making a new batch. */
   draftId?: string;
+  /** Picks changed and not saved before the editor opened: leaving the wizard later still asks. */
+  changed?: boolean;
 };
 
 let stash: WizardStash | null = null;
 
 export function stashWizard(s: WizardStash) {
   stash = s;
+}
+
+/** Sent, saved or discarded: nothing left to bring back. */
+export function clearWizard() {
+  stash = null;
 }
 
 /** The kept picks for this template, if any. */
@@ -45,8 +55,29 @@ export function stashDraft(id: string, s: WizardStash) {
   drafts.set(id, { ...s, draftId: id });
 }
 
-/** The picks saved with this draft, if it was made in this session for this template. */
+/** The picks saved with this draft; a sample draft's are the contacts it was saved for (its tags, its count). */
 export function draftWizard(id: string | null, templateId: string | null): WizardStash | null {
-  const s = id ? drafts.get(id) : undefined;
+  const s = (id ? drafts.get(id) : undefined) ?? sampleDraft(id);
   return s && s.templateId === templateId ? s : null;
+}
+
+function sampleDraft(id: string | null): WizardStash | undefined {
+  const b = id ? getBatch(id) : undefined;
+  if (b?.status !== "draft" || b.tags.length === 0) return undefined;
+  const { people } = summarizeAudience(getContacts(), b.tags, [], b.templateId);
+  return {
+    templateId: b.templateId,
+    source: "contacts",
+    companyFilters: NO_AUDIENCE_FILTERS,
+    companyQuery: "",
+    pickedIds: [],
+    unlockIds: [],
+    tagFilter: b.tags,
+    contactIds: people.slice(0, b.recipients).map((c) => c.id),
+    senderId: b.senderId,
+    name: b.name ?? "",
+    handling: {},
+    fallbacks: { ...DEFAULT_FALLBACK },
+    draftId: b.id,
+  };
 }

@@ -15,6 +15,8 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAskBeforeClose } from "@/components/saella/unsaved-dialog";
+import { useFocusReturn } from "@/lib/use-focus-return";
 
 export type NewSender = { name: string; local: string; domain: string; replyTo: string };
 
@@ -37,21 +39,26 @@ export function AddSenderDialog({
   const blank: NewSender = { name: "", local: "", domain: domains[0] ?? "", replyTo: "" };
   const [form, setForm] = useState<NewSender>(blank);
   const [errors, setErrors] = useState<Partial<Record<keyof NewSender, string>>>({});
+  const focus = useFocusReturn();
   const set = (k: keyof NewSender, v: string) => {
     setForm((f) => ({ ...f, [k]: v }));
     setErrors((e) => ({ ...e, [k]: undefined }));
   };
-  const close = (o: boolean) => {
-    onOpenChange(o);
-    if (!o) {
-      setForm(blank);
-      setErrors({});
-    }
+  const close = () => {
+    onOpenChange(false);
+    setForm(blank);
+    setErrors({});
   };
+  const guard = useAskBeforeClose({
+    filled: () => Boolean(form.local.trim() || form.name.trim() || form.replyTo.trim()),
+    title: "Discard this sender?",
+    description: "It hasn't been added yet.",
+    close,
+  });
 
   return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open={open} onOpenChange={guard.onOpenChange}>
+      <DialogContent className="sm:max-w-lg" {...focus}>
         <form
           className="flex flex-col gap-6"
           noValidate
@@ -59,9 +66,13 @@ export function AddSenderDialog({
             e.preventDefault();
             const filled = { ...form, domain: form.domain || domains[0] || "" };
             const errs = validate(filled);
-            if (Object.values(errs).some(Boolean)) return setErrors(errs);
+            if (Object.values(errs).some(Boolean)) {
+              setErrors(errs);
+              document.getElementById(errs.local ? "snd-local" : "snd-reply")?.focus();
+              return;
+            }
             onAdd(filled);
-            close(false);
+            close();
           }}
         >
           <DialogHeader>
@@ -76,10 +87,12 @@ export function AddSenderDialog({
                   <InputGroupInput
                     id="snd-local"
                     placeholder="contact"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={form.local}
                     onChange={(e) => set("local", e.target.value)}
                     aria-invalid={errors.local ? true : undefined}
-                    autoFocus
+                    aria-describedby={errors.local ? "snd-local-error" : undefined}
                   />
                   {/* One domain (the usual case): it reads as part of the address, not a cut-off disabled field. */}
                   <InputGroupAddon align="inline-end">
@@ -103,7 +116,7 @@ export function AddSenderDialog({
                   </Select>
                 ) : null}
               </div>
-              {errors.local && <FieldError>{errors.local}</FieldError>}
+              {errors.local && <FieldError id="snd-local-error">{errors.local}</FieldError>}
             </Field>
             <Field>
               <FieldLabel htmlFor="snd-name">Display name (optional)</FieldLabel>
@@ -115,12 +128,15 @@ export function AddSenderDialog({
               <Input
                 id="snd-reply"
                 type="email"
+                autoComplete="off"
+                spellCheck={false}
                 placeholder="replies@yourcompany.com"
                 value={form.replyTo}
                 onChange={(e) => set("replyTo", e.target.value)}
                 aria-invalid={errors.replyTo ? true : undefined}
+                aria-describedby={errors.replyTo ? "snd-reply-error" : undefined}
               />
-              {errors.replyTo && <FieldError>{errors.replyTo}</FieldError>}
+              {errors.replyTo && <FieldError id="snd-reply-error">{errors.replyTo}</FieldError>}
             </Field>
           </FieldGroup>
           <DialogFooter>
@@ -133,6 +149,7 @@ export function AddSenderDialog({
           </DialogFooter>
         </form>
       </DialogContent>
+      {guard.ask}
     </Dialog>
   );
 }

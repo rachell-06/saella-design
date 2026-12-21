@@ -15,6 +15,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import { Color, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import { Placeholder } from "@tiptap/extensions";
+import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
@@ -166,18 +167,31 @@ export const MergeTagChips = Extension.create({
   },
 });
 
+/** Replaces the whole letter as one undo step, kept apart from what was typed before and after. Returns the HTML the
+ *  editor had and has now. */
+export function replaceLetter(editor: Editor, html: string) {
+  const from = editor.getHTML();
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  editor.commands.setContent(html);
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  return { from, to: editor.getHTML() };
+}
+
 export function LetterEditor({
   value,
   onChange,
+  editorRef,
   disabled,
   onAttach,
   trailing,
   focusImage,
   name,
 }: {
-  /** Read once: remount (key) to load different content, e.g. after Write with Saella or Undo. */
+  /** Read once; afterwards the content changes through `editorRef` (replaceLetter), so Undo keeps its history. */
   value: string;
-  onChange: (html: string) => void;
+  /** `history`: the change came from Undo or Redo. */
+  onChange: (html: string, history: boolean) => void;
+  editorRef?: React.RefObject<Editor | null>;
   disabled?: boolean;
   onAttach?: () => void;
   /** Right end of the toolbar: Write with Saella. */
@@ -207,7 +221,7 @@ export function LetterEditor({
     content: value,
     editable: !disabled,
     immediatelyRender: false,
-    onUpdate: ({ editor: e }) => onChange(e.getHTML()),
+    onUpdate: ({ editor: e, transaction }) => onChange(e.getHTML(), isHistoryTransaction(transaction)),
     editorProps: {
       // Paste or drop an image into the text, as in the live editor (5 MB, png / jpeg / gif / webp).
       handlePaste: (view, event) => {
@@ -232,11 +246,19 @@ export function LetterEditor({
           "min-h-64 outline-none",
           // TipTap's placeholder: an empty first paragraph shows the hint.
           "[&_.is-editor-empty:first-child]:before:pointer-events-none [&_.is-editor-empty:first-child]:before:float-left [&_.is-editor-empty:first-child]:before:h-0",
-          "[&_.is-editor-empty:first-child]:before:text-subtle-foreground [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
+          "[&_.is-editor-empty:first-child]:before:text-placeholder [&_.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
         ),
       },
     },
   });
+
+  useEffect(() => {
+    if (!editorRef) return;
+    editorRef.current = editor;
+    return () => {
+      editorRef.current = null;
+    };
+  }, [editor, editorRef]);
 
   // The content check's "Image 2 has no alt text": select that image and bring it into view.
   useEffect(() => {
@@ -414,9 +436,13 @@ function LinkPopover({ editor, active, href, disabled }: { editor: Editor; activ
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   function apply() {
-    const v = url.trim();
+    // Pasted after the box's own "https://": one is enough.
+    const v = url.trim().replace(/^https?:\/\/(?=https?:\/\/)/, "");
     const chain = editor.chain().focus().extendMarkRange("link");
-    if (!v) chain.unsetLink().run();
+    if (!v || /^https?:\/\/$/.test(v)) chain.unsetLink().run();
+    // Nothing selected: the address itself goes in, linked; what's typed after it isn't part of the link.
+    else if (!active && editor.state.selection.empty)
+      chain.insertContent({ type: "text", text: v, marks: [{ type: "link", attrs: { href: v } }] }).unsetMark("link").run();
     else chain.setLink({ href: v }).run();
     setOpen(false);
   }

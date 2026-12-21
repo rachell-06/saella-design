@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -50,6 +50,7 @@ import {
   formatDay,
   initialMembers,
 } from "../../_components/data";
+import { domainStore, membersStore, sendersStore, useSetting } from "../../_components/settings-store";
 import { SettingsRow } from "@/components/saella/settings-row";
 import { SettingsSection } from "@/components/saella/settings-section";
 
@@ -135,10 +136,14 @@ export function OrganizationScreen() {
   const preview = (useSearchParams().get("state") ?? "") as Preview;
   const [loading, setLoading] = useState(preview === "loading");
   const [loadError, setLoadError] = useState(preview === "error");
-  const [members, setMembers] = useState<OrgMember[]>(() => startMembers(preview));
+  const [members, setMembers] = useSetting(membersStore, preview ? startMembers(preview) : undefined);
+  const [senders] = useSetting(sendersStore, preview ? sendersStore.initial : undefined);
+  const [domain] = useSetting(domainStore, preview ? domainStore.initial : undefined);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [invite, setInvite] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
+  /** An invite just went out and nothing was typed since: the second click of a double click isn't an empty invite. */
+  const justInvited = useRef(false);
   const [reassign, setReassign] = useState<{ from: OrgMember; to: string } | null>(null);
   const [transferTo, setTransferTo] = useState("");
   const [transferTyped, setTransferTyped] = useState("");
@@ -223,12 +228,15 @@ export function OrganizationScreen() {
   function disable(m: OrgMember) {
     setConfirm({
       title: `Disable ${m.email}?`,
-      description: `They can't sign in. Automations on their ${m.templates} template${m.templates === 1 ? "" : "s"} pause; their history stays. You can enable them again.`,
+      description: `They can't sign in.${m.templates > 0 ? ` Automations on their ${m.templates} template${m.templates === 1 ? "" : "s"} pause.` : ""} Their history stays. You can enable them again.`,
       confirmLabel: "Disable",
       destructive: true,
       onConfirm: () => {
         update(m.id, { status: "disabled", sendAs: false, defaultSendAs: false });
-        toast(`Disabled ${m.email}`, { description: "Reassign their templates so the automations can resume." });
+        toast(
+          `Disabled ${m.email}`,
+          m.templates > 0 ? { description: "Reassign their templates so the automations can resume." } : undefined
+        );
       },
     });
   }
@@ -249,6 +257,8 @@ export function OrganizationScreen() {
   function sendInvite(e: React.FormEvent) {
     e.preventDefault();
     const email = invite.trim().toLowerCase();
+    document.getElementById("invite-email")?.focus();
+    if (!email && justInvited.current) return;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setInviteError("Enter a full email address.");
     // Same business-email rule as sign-up (live app api/org/members POST).
     if (FREE_MAIL.includes(email.split("@")[1])) return setInviteError("Use their work email address, not a personal one.");
@@ -259,6 +269,7 @@ export function OrganizationScreen() {
       { id: `u-${Date.now()}`, name: "", email, role: "member", status: "invited", invitedOn: "2026-10-27", sendAs: false, defaultSendAs: false, templates: 0 },
     ]);
     setInvite("");
+    justInvited.current = true;
     toast.success(`Invited ${email}`, { description: "They show as Invited until they first sign in." });
   }
 
@@ -278,6 +289,21 @@ export function OrganizationScreen() {
 
   const activeOthers = members.filter((m) => m.status === "active" && m.role !== "admin");
   const transferTarget = members.find((m) => m.id === transferTo);
+  const transferMatches = transferTarget !== undefined && transferTyped.trim().toLowerCase() === transferTarget.email;
+
+  function closeTransfer() {
+    setTransferOpen(false);
+    setTransferTyped("");
+  }
+
+  function transferAdmin() {
+    if (!transferTarget) return;
+    setMembers((list) =>
+      list.map((x) => (x.id === transferTarget.id ? { ...x, role: "admin" } : x.role === "admin" ? { ...x, role: "member" } : x))
+    );
+    setTransferTo("");
+    toast.success(`${transferTarget.email} is now the admin`, { description: "You both get a notification." });
+  }
 
   // ---- render -------------------------------------------------------------------------------------------
 
@@ -385,9 +411,12 @@ export function OrganizationScreen() {
                   <Input
                     id="invite-email"
                     type="email"
+                    spellCheck={false}
+                    autoComplete="off"
                     placeholder={`colleague@${ORG.domain}`}
                     value={invite}
                     onChange={(e) => {
+                      justInvited.current = false;
                       setInvite(e.target.value);
                       setInviteError(null);
                     }}
@@ -428,8 +457,8 @@ export function OrganizationScreen() {
                 <TableHead>Member</TableHead>
                 {/* The settings column is ~776px (PATTERNS 9.22): side columns stay narrow at every width and Member
                     truncates, so Actions stays in the card. */}
-                <TableHead className="w-24">Role</TableHead>
-                <TableHead className="w-28">Status</TableHead>
+                <TableHead className="w-20">Role</TableHead>
+                <TableHead className="w-24">Status</TableHead>
                 <TableHead className="w-28">
                   <span className="flex items-center gap-1">
                     Send-as
@@ -455,7 +484,7 @@ export function OrganizationScreen() {
               {members
                 .filter((m) => m.status !== "requested")
                 .map((m) => {
-                  const eligible = !noAdmin && m.status === "active" && canSendAs(m);
+                  const eligible = !noAdmin && m.status === "active" && canSendAs(m, senders, domain);
                   return (
                     <TableRow key={m.id}>
                       <TableCell className="max-w-0">
@@ -476,7 +505,7 @@ export function OrganizationScreen() {
                               <TooltipTrigger asChild>
                                 <span tabIndex={eligible ? undefined : 0}>
                                   <Switch
-                                    checked={m.sendAs}
+                                    checked={m.sendAs && (eligible || noAdmin)}
                                     disabled={!eligible}
                                     onCheckedChange={(on) => toggleSendAs(m, on)}
                                     aria-label={`Teammates can send as ${m.name || m.email}`}
@@ -649,23 +678,12 @@ export function OrganizationScreen() {
                 description: `${transferTarget.email} becomes the workspace admin. You become a regular member and cannot undo this yourself.`,
                 confirmLabel: "Transfer admin",
                 destructive: true,
-                onConfirm: () => {
-                  setMembers((list) =>
-                    list.map((x) =>
-                      x.id === transferTarget.id ? { ...x, role: "admin" } : x.role === "admin" ? { ...x, role: "member" } : x
-                    )
-                  );
-                  setTransferTo("");
-                  toast.success(`${transferTarget.email} is now the admin`, { description: "You both get a notification." });
-                },
+                onConfirm: transferAdmin,
               }
             : null
         }
-        onClose={() => {
-          setTransferOpen(false);
-          setTransferTyped("");
-        }}
-        confirmDisabled={transferTyped.trim().toLowerCase() !== transferTarget?.email}
+        onClose={closeTransfer}
+        confirmDisabled={!transferMatches}
       >
         <Field>
           <FieldLabel htmlFor="transfer-confirm">Type {transferTarget?.email} to confirm</FieldLabel>
@@ -673,6 +691,12 @@ export function OrganizationScreen() {
             id="transfer-confirm"
             value={transferTyped}
             onChange={(e) => setTransferTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !transferMatches) return;
+              e.preventDefault();
+              transferAdmin();
+              closeTransfer();
+            }}
             autoComplete="off"
           />
         </Field>

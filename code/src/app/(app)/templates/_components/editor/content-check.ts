@@ -179,7 +179,7 @@ export function checkContent(input: {
       title: `Unknown merge tag {{${tag}}}`,
       detail: "Every recipient would see it as typed. Pick a tag from the list.",
       blockId: block?.id,
-      field: block ? undefined : "subject",
+      field: block ? undefined : splitTags(subject).some((p) => p.tag === tag) ? "subject" : "preheader",
     });
   }
   if (unknown.length === 0) passed.push("Merge tags are valid");

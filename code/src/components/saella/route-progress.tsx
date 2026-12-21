@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { BLOCKED_EVENT } from "@/lib/leave-guard";
 import { cn } from "@/lib/utils";
 
 // Thin bar at the very top while a route loads (PATTERNS.md §9.17): it starts on the click of an in-app link and
@@ -11,6 +12,7 @@ import { cn } from "@/lib/utils";
 // - Reduced motion: a static full-width bar while waiting, no sweep, no fade.
 // - The clicked link gets `data-nav-pending` until the route renders, so the sidebar can mark it selected at once
 //   (globals.css styles the sidebar item from that attribute). `usePendingHref()` gives the same to components.
+// - A page with unsaved work that holds the click back to ask (lib/leave-guard.ts): the bar goes, no sweep to 100%.
 // Programmatic navigation (router.push from a button) does not start the bar.
 
 const SAFETY_MS = 12_000; // a click that never changes the route (e.g. prevented by the page) stops here
@@ -96,9 +98,16 @@ function Bar() {
       }
       timers.current.push(window.setTimeout(finish, SAFETY_MS));
     }
+    function onBlocked() {
+      finish();
+      clearTimers();
+      setBar((b) => ({ ...b, phase: "idle", progress: 0 }));
+    }
     document.addEventListener("click", onClick, true);
+    window.addEventListener(BLOCKED_EVENT, onBlocked);
     return () => {
       document.removeEventListener("click", onClick, true);
+      window.removeEventListener(BLOCKED_EVENT, onBlocked);
       clearTimers();
     };
     // Mounted once: finish() and clearTimers() only touch refs and state setters.

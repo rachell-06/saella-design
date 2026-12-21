@@ -4,7 +4,7 @@ import { cn } from "cn"
 import { Slot } from "radix-ui"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all duration-150 ease-standard outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition duration-150 ease-standard outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -17,7 +17,8 @@ const buttonVariants = cva(
           "hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground",
         destructive:
           "bg-destructive-soft text-destructive-soft-foreground hover:bg-[color-mix(in_oklch,var(--destructive-soft),var(--destructive)_14%)] focus-visible:border-destructive focus-visible:ring-destructive",
-        link: "text-primary underline-offset-4 hover:underline",
+        // Saella: never underlined (designer 2026-12-08); hover dims the text. Links in a sentence add ink + a hover background.
+        link: "text-primary hover:opacity-80",
         // Saella: AI actions (Generate, Write with AI, Suggest…), always with a sparkle icon. Brand tint, never solid:
         // the page's main action keeps the only solid orange button (DESIGN.md mục 2).
         ai: "border-transparent bg-peach text-primary-soft-foreground hover:bg-[color-mix(in_oklch,var(--peach),var(--brand)_16%)] aria-expanded:bg-[color-mix(in_oklch,var(--peach),var(--brand)_16%)] [&_svg]:text-primary-soft-foreground",

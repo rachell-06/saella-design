@@ -1,7 +1,10 @@
 "use client";
 
 import Image from "next/image";
+import { XIcon } from "lucide-react";
+import { Hint } from "@/components/saella/hint";
 import { type Locale, LanguagePicker } from "@/components/saella/language-picker";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { WarpBackground } from "@/components/ui/warp-background";
@@ -26,7 +29,10 @@ export function AuthFrame({
   notes,
   children,
   className,
+  exit,
 }: {
+  /** A way out of a full-screen step (the onboarding welcome): the round outlined × top right, named in its tooltip. */
+  exit?: { label: string; onClick: () => void; disabled?: boolean };
   locale: Locale;
   onLocaleChange: (l: Locale) => void;
   /** Welcome card centred in the panel: a short title and one line (≤10 words, one idea). */
@@ -46,6 +52,13 @@ export function AuthFrame({
             Saella
           </span>
           <LanguagePicker value={locale} onChange={onLocaleChange} />
+          {exit && (
+            <Hint label={exit.label}>
+              <Button variant="outline" size="icon" aria-label={exit.label} className="rounded-full" disabled={exit.disabled} onClick={exit.onClick}>
+                <XIcon />
+              </Button>
+            </Hint>
+          )}
         </header>
         <main className={cn("flex flex-1 flex-col items-center justify-center px-6 pb-14", className)}>{children}</main>
       </div>

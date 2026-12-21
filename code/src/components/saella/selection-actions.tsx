@@ -11,7 +11,7 @@ import {
   SpellCheckIcon,
   WandSparklesIcon,
 } from "lucide-react";
-import { SaellaMini } from "@/components/saella/saella-mini";
+import { SaellaAvatar } from "@/components/saella/saella-avatar";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { RewriteAction } from "@/lib/mock/rewrite";
@@ -169,7 +169,7 @@ export function SelectionActionsBar({
           </Button>
           <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
           <Button variant="ghost" size="sm" className="rounded-full px-2.5 font-normal" onClick={onAsk}>
-            <SaellaMini size={16} badge={false} aria-hidden />
+            <SaellaAvatar variant="nav" size={18} className="-my-px" />
             Ask agent
           </Button>
         </>

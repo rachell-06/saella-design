@@ -368,13 +368,22 @@ export function removeContacts(ids: string[]) {
 }
 
 /** Put these contacts back as they were: edited ones in place, removed ones re-added (Undo of an agent clean-up,
- *  PATTERNS 9.20). Backend: needs a restore endpoint; the live app has no undo for contacts (PATTERNS 9.10). */
-export function restoreContacts(originals: Contact[]) {
+ *  PATTERNS 9.20). `after`: the same ones as the clean-up left them, so only what it changed goes back: a field edited
+ *  since keeps its edit, a contact deleted since stays deleted. Backend: needs a restore endpoint; the live app has no undo for contacts (PATTERNS 9.10). */
+export function restoreContacts(originals: Contact[], after: Contact[]) {
   const byId = new Map(originals.map((c) => [c.id, c]));
+  const left = new Map(after.map((c) => [c.id, c]));
+  const undo = (now: Contact): Contact => {
+    const was = byId.get(now.id);
+    const then = left.get(now.id);
+    if (!was || !then) return now;
+    const changed = (Object.keys({ ...was, ...then }) as (keyof Contact)[]).filter((k) => JSON.stringify(now[k]) === JSON.stringify(then[k]));
+    return { ...now, ...Object.fromEntries(changed.map((k) => [k, was[k]])) };
+  };
   setState((s) => {
     const present = new Set(s.contacts.map((c) => c.id));
-    const back = originals.filter((c) => !present.has(c.id));
-    return { contacts: [...back, ...s.contacts.map((c) => byId.get(c.id) ?? c)].sort(byNewest) };
+    const back = originals.filter((c) => !present.has(c.id) && !left.has(c.id));
+    return { contacts: [...back, ...s.contacts.map(undo)].sort(byNewest) };
   });
 }
 

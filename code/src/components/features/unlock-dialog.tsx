@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { creditsUsd } from "@/lib/mock/pricing";
+import { ignoreSecondClick } from "@/lib/second-click";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { TopUpDialog } from "@/components/features/top-up-dialog";
 import {
   AlertDialog,
@@ -52,7 +53,17 @@ export type UnlockAsk =
 const n = (x: number) => x.toLocaleString("en-US");
 const credits = (x: number) => `${n(x)} ${x === 1 ? "credit" : "credits"}`;
 
-export function UnlockDialog({ ask: asked, onOpenChange }: { ask: UnlockAsk | null; onOpenChange: (open: boolean) => void }) {
+export function UnlockDialog({
+  ask: asked,
+  onOpenChange,
+  focusFallback,
+}: {
+  ask: UnlockAsk | null;
+  onOpenChange: (open: boolean) => void;
+  /** Where focus goes when the unlock took its own button away. */
+  focusFallback?: () => HTMLElement | null;
+}) {
+  const focus = useFocusReturn(focusFallback);
   const [topUp, setTopUp] = useState(false);
   // Credits bought from this ask's top-up, on top of the balance it was made with (a preview balance stays a preview).
   const [added, setAdded] = useState(0);
@@ -71,7 +82,7 @@ export function UnlockDialog({ ask: asked, onOpenChange }: { ask: UnlockAsk | nu
     <>
       {/* Hidden while the top-up dialog is up (one dialog at a time), not closed: the ask is kept. */}
       <AlertDialog open={ask !== null && !topUp} onOpenChange={onOpenChange}>
-        <AlertDialogContent>
+        <AlertDialogContent {...focus}>
           {ask?.kind === "confirm" && (
             <>
               <AlertDialogHeader>
@@ -86,15 +97,19 @@ export function UnlockDialog({ ask: asked, onOpenChange }: { ask: UnlockAsk | nu
               </AlertDialogHeader>
               <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 rounded-lg border px-4 py-3 text-sm tabular-nums">
                 <dt className="text-muted-foreground">Cost</dt>
-                {/* Credits and their worth in dollars at the plan's pack price. */}
-                <dd className="text-right">
-                  <span className="font-medium">{credits(ask.cost)}</span>
-                  <span className="text-muted-foreground"> · {creditsUsd(ask.cost)}</span>
-                </dd>
+                {/* Credits only: money shows only where credits are bought (Top up, Billing; PATTERNS 9.18). */}
+                <dd className="text-right font-medium">{credits(ask.cost)}</dd>
               </dl>
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={ask.onConfirm}>{ask.confirmLabel ?? `Unlock for ${credits(ask.cost)}`}</AlertDialogAction>
+                <AlertDialogAction
+                  onClick={(e) => {
+                    ignoreSecondClick(e);
+                    ask.onConfirm();
+                  }}
+                >
+                  {ask.confirmLabel ?? `Unlock for ${credits(ask.cost)}`}
+                </AlertDialogAction>
               </AlertDialogFooter>
             </>
           )}

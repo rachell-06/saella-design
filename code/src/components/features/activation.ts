@@ -23,6 +23,10 @@ export function campaignOffReason(id: string) {
 /** True for a campaignOffReason reason: nothing to fix in the editor, so no Open editor. */
 export const isCampaignOff = (reason: string | undefined) => reason === CAMPAIGN_ENDED || reason === CAMPAIGN_ARCHIVED;
 
+/** What's still broken in a saved template's email. The template's own sender isn't counted: a batch picks its sender. */
+export const contentErrors = (id: string) =>
+  checkContent(detailsFor(id)).issues.filter((i) => i.severity === "error" && i.field !== "sender");
+
 /** Why "Mark active" is blocked: the editor's content check finds errors (the same rule as its Mark active). */
 export function activateBlockedReason(id: string) {
   const off = campaignOffReason(id);

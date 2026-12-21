@@ -16,6 +16,9 @@ export const WORKSPACE_TIER = WORKSPACE.credits.plan.toLowerCase() as Tier;
 // (Billing's packs, the Top up dialog, "$" next to credit costs), so prices match after an upgrade.
 // Resets on reload. Backend: the workspace's subscription tier.
 let tier: Tier = WORKSPACE_TIER;
+// A lower plan picked in Billing starts at the next renewal (live api/billing/subscribe: an upgrade applies now, a
+// downgrade at the end of the period), so until then the plan, its limits and its prices stay.
+let nextTier: Tier | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => {
   listeners.add(l);
@@ -30,10 +33,47 @@ export function usePlanTier() {
   return useSyncExternalStore(subscribe, () => tier, () => WORKSPACE_TIER);
 }
 
-/** Switch the session's plan (Billing's Upgrade / Switch). */
+/** The lower plan that starts at the next renewal, or null. */
+export function useNextPlanTier() {
+  return useSyncExternalStore(subscribe, () => nextTier, () => null);
+}
+
+/** Switch the session's plan now (Billing's Upgrade). Drops a downgrade that was waiting. */
 export function setPlanTier(next: Tier) {
   tier = next;
+  nextTier = null;
   listeners.forEach((l) => l());
+}
+
+/** Move to a lower plan at the next renewal; null = keep the current plan. */
+export function setNextPlanTier(next: Tier | null) {
+  nextTier = next;
+  listeners.forEach((l) => l());
+}
+
+/** Credits each plan adds at a renewal (PRD-05). Free adds none: its credits come once, at sign-up (live app). */
+const RENEWAL_CREDITS: Record<Tier, number> = {
+  free: 0,
+  starter: 600,
+  business: 2_500,
+  expansion: 12_000,
+  enterprise: WORKSPACE.credits.monthlyGrant,
+};
+
+const PLAN_NAME: Record<Tier, string> = {
+  free: "Free",
+  starter: "Starter",
+  business: "Business",
+  expansion: "Expansion",
+  enterprise: "Enterprise",
+};
+
+/** What the next renewal brings: the plan it starts (the current one unless a lower one is waiting) and its credits. */
+export function useNextRenewal() {
+  const current = usePlanTier();
+  const next = useNextPlanTier();
+  const plan = next ?? current;
+  return { changes: next !== null, plan: PLAN_NAME[plan], credits: RENEWAL_CREDITS[plan] };
 }
 
 /** PRD-05 credit packs, smallest first (live app lib/credits/pricing.ts PACK_SIZES; nothing in between). Free can't buy

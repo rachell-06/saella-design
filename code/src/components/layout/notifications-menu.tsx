@@ -3,9 +3,12 @@
 import { SCROLL_POPOVER_LIST } from "@/lib/scroll";
 import { WORKSPACE_TZ } from "@/lib/time";
 import { NOW as MOCK_NOW } from "@/lib/mock/constants";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { BellIcon, Building2Icon, CoinsIcon, GlobeIcon, MailIcon, Share2Icon, UserPlusIcon } from "lucide-react";
+import { BellIcon, Building2Icon, CoinsIcon, GlobeIcon, MailIcon, MessageSquareWarningIcon, PlugIcon, Share2Icon, UserPlusIcon } from "lucide-react";
+import { reconnectLogin } from "@/app/(app)/social/_components/reconnect";
+import { readNotice, useNotices } from "@/lib/mock/notice-store";
+import { useSocial } from "@/lib/mock/social-store";
 import { type AppNotification, notifications as seed } from "@/lib/mock/workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +32,7 @@ const ICONS: Record<AppNotification["kind"], typeof BellIcon> = {
   domain: GlobeIcon,
   share: Share2Icon,
   credits: CoinsIcon,
+  social: MessageSquareWarningIcon,
 };
 
 // The shared mock clock keeps relative times stable in screenshots.
@@ -45,8 +49,30 @@ function ago(iso: string) {
 }
 
 export function NotificationsMenu({ items: initial = seed }: { items?: AppNotification[] }) {
-  const [items, setItems] = useState(() => [...initial].sort((a, b) => b.at.localeCompare(a.at)));
+  const [seeded, setItems] = useState(() => [...initial].sort((a, b) => b.at.localeCompare(a.at)));
   const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  // A page whose comments and messages stopped coming in (real-time updates off, AC-SOC-C-09; any network with an
+  // Inbox since 2026-12-17): one
+  // notification per Page, with Connect right here (designer 2026-12-10, was a banner on Inbox). Only the case the user
+  // can fix (a permission left out); a fault on Saella's side is not shown. Sent to workspace admins only (backend):
+  // the people who reply in Inbox can't fix it. Gone once the Page is connected again.
+  const { accounts } = useSocial();
+  const [readSocial, setReadSocial] = useState<string[]>([]);
+  const social: AppNotification[] = accounts
+    .filter((a) => a.status === "active" && a.realtime === false)
+    .map((a) => ({
+      id: `rt-${a.id}`,
+      kind: "social",
+      title: `Comments from ${a.name} may be missing`,
+      body: "Connect again and allow all permissions.",
+      at: new Date(NOW - 20 * 60000).toISOString(),
+      read: readSocial.includes(`rt-${a.id}`),
+      action: { label: "Connect", onSelect: () => reconnectLogin(a) },
+    }));
+  // What came in this session (a batch the agent finished sending) is the newest.
+  const incoming = useNotices();
+  const items = [...incoming, ...social, ...seeded];
   const unread = items.filter((n) => !n.read).length;
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const shown = filter === "unread" ? items.filter((n) => !n.read) : items;
@@ -56,8 +82,18 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
     { label: "Earlier", items: shown.filter((n) => n.read) },
   ].filter((g) => g.items.length > 0);
 
-  const markRead = (id: string) => setItems((list) => list.map((n) => (n.id === id ? { ...n, read: true } : n)));
-  const markAll = () => setItems((list) => list.map((n) => ({ ...n, read: true })));
+  const markRead = (id: string) => {
+    if (incoming.some((n) => n.id === id)) readNotice(id);
+    else if (id.startsWith("rt-")) setReadSocial((r) => [...r, id]);
+    else setItems((list) => list.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  };
+  const markAll = () => {
+    readNotice();
+    setReadSocial(social.map((n) => n.id));
+    setItems((list) => list.map((n) => ({ ...n, read: true })));
+    // The button turns off with nothing left to read: keep the focus in the panel.
+    panel.current?.focus();
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -77,6 +113,7 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        ref={panel}
         align="end"
         className="flex w-96 flex-col gap-0 p-0"
         // Focus the panel, not Mark all read: no focus ring on a button nobody picked.
@@ -86,7 +123,8 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
         }}
       >
         {/* A heading, an All / Unread switch, "New" and "Earlier" groups, and per row an icon in a circle, the title, a
-            two-line body and the time; unread rows carry the weight, an orange time and a dot. */}
+            two-line body and the time. Unread rows carry the weight and the one orange mark, the dot (designer 2026-12-03:
+            too much primary); icons, times and the settings link stay neutral. */}
         <div className="flex flex-col gap-3 px-4 pt-3 pb-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-heading text-lg font-semibold tracking-title">Notifications</h2>
@@ -130,8 +168,8 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
                         <span
                           aria-hidden
                           className={cn(
-                            "grid size-9 shrink-0 place-items-center rounded-full",
-                            n.read ? "bg-muted text-muted-foreground" : "bg-primary-soft text-primary-soft-foreground",
+                            "grid size-9 shrink-0 place-items-center rounded-full border bg-card",
+                            n.read ? "text-subtle-foreground" : "text-foreground",
                           )}
                         >
                           <Icon className="size-4" />
@@ -139,16 +177,27 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className={cn("text-sm text-foreground", !n.read && "font-semibold")}>{n.title}</span>
                           <span className="line-clamp-2 text-sm text-muted-foreground">{n.body}</span>
-                          <span
-                            className={cn(
-                              "text-xs tabular-nums",
-                              // 12px metadata is muted-foreground at the faintest (DESIGN §5).
-                              n.read ? "text-muted-foreground" : "font-medium text-primary-soft-foreground",
-                            )}
-                          >
-                            {ago(n.at)}
-                          </span>
+                          {/* 12px metadata is muted-foreground at the faintest (DESIGN §5). */}
+                          <span className="text-xs text-muted-foreground tabular-nums">{ago(n.at)}</span>
                         </span>
+                        {n.action && (
+                          // The fix stands out from the text around it (designer 2026-12-15, was outline): brand tint
+                          // like other "needs you" states, not solid orange (that stays the page's one main action).
+                          // Beside the text, centred on the icon (designer 2026-12-15, was under the text).
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            className="mt-1.5 shrink-0 border-brand/25 bg-primary-subtle font-medium text-primary-soft-foreground hover:bg-[color-mix(in_oklch,var(--primary-subtle),var(--brand)_12%)] hover:text-primary-soft-foreground"
+                            onClick={() => {
+                              n.action!.onSelect();
+                              markRead(n.id);
+                              setOpen(false);
+                            }}
+                          >
+                            {n.kind === "social" && <PlugIcon data-icon="inline-start" />}
+                            {n.action.label}
+                          </Button>
+                        )}
                         {/* Unread is a dot plus weight and the sr-only word, never colour alone. */}
                         {!n.read && <span className="mt-3.5 size-2.5 shrink-0 rounded-full bg-brand" aria-hidden />}
                         {!n.read && <span className="sr-only">Unread</span>}
@@ -160,7 +209,10 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
                     return (
                       <li key={n.id}>
                         <Item asChild className={cls}>
-                          {n.href ? (
+                          {n.action ? (
+                            // Its own button does the fix: the row itself is not a link or a button.
+                            <div className="hover:bg-transparent">{body}</div>
+                          ) : n.href ? (
                             <Link
                               href={n.href}
                               onClick={() => {
@@ -185,7 +237,7 @@ export function NotificationsMenu({ items: initial = seed }: { items?: AppNotifi
           </div>
         )}
         <div className="border-t px-4 py-2.5">
-          <Button variant="link" size="sm" className="h-auto px-0" asChild>
+          <Button variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground hover:text-foreground" asChild>
             <Link href="/settings/profile#notifications" onClick={() => setOpen(false)}>
               Notification settings
             </Link>

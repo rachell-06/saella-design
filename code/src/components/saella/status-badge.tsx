@@ -8,6 +8,10 @@ import { cn } from "@/lib/utils";
 // - schedule: running / waiting for credits / paused / completed, on the schedule cards.
 // - recipient: one recipient of a batch, on every row of the report's Recipients table. Neutral for the plain
 //   outcomes (queued, delivered), soft tones for what the user acts on.
+// - social post: a post or page is Sending (Social › Posts), the warning tone of its yellow page mark (designer
+//   2026-12-09); its other words reuse the batch tones (scheduled, sent, failed, draft).
+// - video (Create › Videos): the two review gates are the warning tone (the seller has to act), making is the running
+//   orange of Sending, ready and published the success of Sent, scheduled (to YouTube) the info of Scheduled.
 export type CampaignStatus = "not-started" | "active" | "ended" | "archived";
 export type TemplateStatus = "template-active" | "template-inactive";
 export type BatchStatus = "draft" | "scheduled" | "sending" | "sent" | "paused" | "failed";
@@ -20,7 +24,9 @@ export type RecipientStatus =
   | "recipient-bounced"
   | "recipient-unsubscribed"
   | "recipient-complained";
-export type Status = CampaignStatus | TemplateStatus | BatchStatus | ScheduleCardStatus | RecipientStatus;
+export type SocialPostStatus = "post-sending";
+export type VideoBadgeStatus = "video-draft" | "video-making" | "video-review-clips" | "video-review" | "video-ready" | "video-published" | "video-scheduled" | "video-failed";
+export type Status = CampaignStatus | TemplateStatus | BatchStatus | ScheduleCardStatus | RecipientStatus | SocialPostStatus | VideoBadgeStatus;
 
 const statusStyles: Record<Status, { label: string; className: string }> = {
   "not-started": { label: "Not started", className: "bg-info-soft text-info-soft-foreground" },
@@ -46,6 +52,15 @@ const statusStyles: Record<Status, { label: string; className: string }> = {
   "recipient-bounced": { label: "Bounced", className: "bg-destructive-soft text-destructive-soft-foreground" },
   "recipient-unsubscribed": { label: "Unsubscribed", className: "bg-warning-soft text-warning-soft-foreground" },
   "recipient-complained": { label: "Marked as spam", className: "bg-destructive-soft text-destructive-soft-foreground" },
+  "post-sending": { label: "Sending", className: "bg-warning-soft text-warning-soft-foreground" },
+  "video-draft": { label: "Draft", className: "bg-status-draft text-status-draft-foreground" },
+  "video-making": { label: "Making", className: "bg-status-sending text-status-sending-foreground" },
+  "video-review-clips": { label: "Review clips", className: "bg-warning-soft text-warning-soft-foreground" },
+  "video-review": { label: "Review video", className: "bg-warning-soft text-warning-soft-foreground" },
+  "video-ready": { label: "Ready", className: "bg-status-sent text-status-sent-foreground" },
+  "video-published": { label: "Published", className: "bg-status-sent text-status-sent-foreground" },
+  "video-scheduled": { label: "Scheduled", className: "bg-status-scheduled text-status-scheduled-foreground" },
+  "video-failed": { label: "Failed", className: "bg-status-failed text-status-failed-foreground" },
 };
 
 export function statusLabel(status: Status) {

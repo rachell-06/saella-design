@@ -19,6 +19,7 @@ export function TagInput({
   id,
   value,
   onChange,
+  onDraft,
   suggestions = [],
   placeholder = "Add tags",
   invalid,
@@ -31,6 +32,8 @@ export function TagInput({
   id?: string;
   value: string[];
   onChange: (tags: string[]) => void;
+  /** The text typed but not added yet, for a button that counts it as a tag. */
+  onDraft?: (text: string) => void;
   /** Existing tags offered in the dropdown. */
   suggestions?: string[];
   placeholder?: string;
@@ -39,7 +42,11 @@ export function TagInput({
   className?: string;
 }) {
   const listId = useId();
-  const [draft, setDraft] = useState("");
+  const [draft, setText] = useState("");
+  const setDraft = (text: string) => {
+    setText(text);
+    onDraft?.(text);
+  };
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const has = (t: string) => value.some((v) => v.toLowerCase() === t.toLowerCase());
@@ -117,7 +124,7 @@ export function TagInput({
               }
             }}
             placeholder={value.length ? "" : placeholder}
-            className="h-6 min-w-24 flex-1 rounded-none border-0 bg-transparent px-1 text-sm shadow-none placeholder:text-subtle-foreground focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+            className="h-6 min-w-24 flex-1 rounded-none border-0 bg-transparent px-1 text-sm shadow-none placeholder:text-placeholder focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
           />
         </div>
       </PopoverAnchor>
@@ -142,7 +149,7 @@ export function TagInput({
               }}
               onMouseEnter={() => setActive(i)}
               className={cn(
-                "flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm select-none",
+                "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm select-none",
                 i === current && "bg-muted text-foreground"
               )}
             >

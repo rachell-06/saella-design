@@ -575,7 +575,7 @@ export function TemplateLeaderboard({
                       <div className="flex min-w-0 flex-col">
                         <Link
                           href={r.href!}
-                          className="truncate font-medium underline-offset-4 hover:underline"
+                          className="-mx-0.5 truncate rounded-sm px-0.5 font-medium hover:bg-muted"
                           title={r.name}
                         >
                           {r.name}
@@ -753,7 +753,7 @@ export function TemplatesInCampaign({ rows }: { rows: GroupRow[] }) {
             <TableRow key={r.id}>
               <TableCell>{i < placed.length ? <Place i={i} medals /> : null}</TableCell>
               <TableCell className="truncate" title={r.name}>
-                <Link href={r.href!} className="font-medium underline-offset-4 hover:underline">
+                <Link href={r.href!} className="-mx-0.5 rounded-sm px-0.5 font-medium hover:bg-muted">
                   {r.name}
                 </Link>
               </TableCell>

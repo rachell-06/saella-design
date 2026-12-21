@@ -11,10 +11,11 @@ export const dataTableMeta: ComponentMeta = {
     loading: "Skeleton rows with the real column count.",
     emptyState: "Shown when data is empty: why it is empty + one next action.",
     "columns[].meta.align='end'": "Numeric columns: tabular-nums. Left-aligned like every column (PATTERNS 9.1).",
+    rowLimit: "Only the first N rows after sorting, no pager; the screen adds its own \"Show N more\" button (Insights › Posts: 5).",
     revealOnRowHover: "className for row actions: always visible, muted, darken on row hover. Never hide them: a hidden actions column reads as empty.",
   },
   relationships: {
-    usedIn: ["Leads (companies, contacts)", "Templates", "Batch recipients"],
+    usedIn: ["Leads (companies, contacts)", "Templates", "Batch recipients", "Social › Insights"],
     preferInstead: {
       "filters / search": "FilterBar above the table; filter data before passing it in (PATTERNS.md §9.1)",
       "rate columns": "RateCell (components/saella/rate-meter)",
